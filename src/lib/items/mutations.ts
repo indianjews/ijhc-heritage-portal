@@ -200,6 +200,13 @@ export interface CreateItemInput {
    * `sourceUrl` is set (a YouTube-only item from the bulk upload).
    */
   files: CreateFileInput[];
+  /** The archive batch this item belongs to (/archive-upload, 0044). */
+  archiveBatchId?: string | null;
+  /**
+   * The sanitised folder it came from (0044). Stored apart from `items`, in
+   * item_archive_paths, because every column of a published row is public.
+   */
+  folderPath?: string | null;
   /** A dating the uploader entered (bulk upload by a content expert). Never the model's. */
   period?: string | null;
 }
@@ -256,6 +263,7 @@ export async function createItem(input: CreateItemInput): Promise<Item> {
       contributor_description: input.contributorDescription,
       contributor_keywords: input.contributorKeywords,
       ...(input.period !== undefined ? { period: input.period } : {}),
+      ...(input.archiveBatchId ? { archive_batch_id: input.archiveBatchId } : {}),
       status: 'pending',
       access: 'public',
     })
@@ -288,6 +296,15 @@ export async function createItem(input: CreateItemInput): Promise<Item> {
     // Leave nothing half-created: a record with no file is unreviewable.
     await admin.from('items').delete().eq('id', item.id);
     throw fileError;
+  }
+
+  if (input.folderPath) {
+    const { error: pathError } = await admin.from('item_archive_paths').insert({ item_id: item.id, folder_path: input.folderPath });
+    if (pathError) {
+      // The reading's context is part of what was asked for; the uploader can retry.
+      await admin.from('items').delete().eq('id', item.id);
+      throw pathError;
+    }
   }
 
   // One analysis row per file, tied to the file it looked at. Page four's OCR

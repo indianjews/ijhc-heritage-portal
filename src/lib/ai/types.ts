@@ -22,6 +22,8 @@ export interface AnalysisInput {
    * that they exist and reads only the file and the note it was given.
    */
   attachedMedia?: import('./prompt').AttachedMedia;
+  /** The folder an archive item came from, and whether `known` is its .txt (0044). */
+  archiveContext?: import('./prompt').ArchiveContext;
   /** The language the reading should come back in. */
   language?: string;
   /**

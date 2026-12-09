@@ -78,6 +78,7 @@ npx vercel --prod --yes --scope indianjews
 
 | Migration | What it did | To undo |
 |---|---|---|
+| 0044 | `archive_batches` (one per `/archive-upload` submission: pause, Israel-time active hours, `last_processed_at`; RLS experts read/update four columns, no anon/pending access), `items.archive_batch_id`, and `item_archive_paths` (each archive item's folder path — its own experts-only table, because every column of a published `items` row is readable by `anon`). **Not applied automatically** — until it is, `/archive-upload` answers 503 `migration_required` when it starts a batch, `/review/upload-status` shows the "apply 0044" notice, and the queue cron reads as before with no batch filter | `begin; drop table if exists public.item_archive_paths; alter table public.items drop column if exists archive_batch_id; drop table if exists public.archive_batches; commit;` — forgets every batch, its hours and pause, and every folder path; items and readings stay. The code then behaves as before 0044 except that `/archive-upload` cannot start a batch: roll the code back too |
 | 0043 | `profiles.archive_upload_from` / `archive_upload_until` (date, check: both null or both set with from ≤ until) and `public.can_archive_upload()` (SECURITY DEFINER, authenticated only): experts/admins always, `pending` only when the Israel date is inside the window. **Not applied automatically** — until it is, experts and admins can still use `/archive-upload` and every pending account is refused; saving a window in /manage/accounts fails | `begin; drop function if exists public.can_archive_upload(); alter table public.profiles drop constraint if exists profiles_archive_upload_window, drop column if exists archive_upload_from, drop column if exists archive_upload_until; commit;` — pending accounts lose their windows; items already uploaded stay, as `pending` |
 | 0042 | `record_reports` table (private problem reports from record pages): RLS experts read + decide open rows, no anon grant, no view. **Not applied automatically** — until it is, sending a report fails with the ordinary "could not be sent" message; comments and corrections are unaffected | `begin; drop table if exists public.record_reports; commit;` — **destroys received reports; export them first** |
 | 0041 | `queued` added to the `analysis_status` enum (bulk upload). Not wrapped in a transaction (ALTER TYPE ADD VALUE). **Not applied automatically** — until it is, `/api/items/bulk-upload-item` answers 503 `migration_required` and saves nothing | An enum value cannot be dropped. Retire it with `update public.ai_analyses set status = 'failed', error = 'Queued reading cancelled.' where status = 'queued';` — then it is unused |
@@ -117,15 +118,37 @@ itself destructive.
 
 ### The quiet-hours AI queue (`/api/cron/process-pending-ai`, 23:30 UTC)
 
-Items from `/review/bulk-upload` are saved without calling the model; each
-image's and PDF's `ai_analyses` row is `queued`. This cron reads a few of them each
-night. Only on the deployment with `CRON_HOME=1`, only with `CRON_SECRET`.
+Items from `/review/bulk-upload` and `/archive-upload` are saved without
+calling the model; each image's and PDF's `ai_analyses` row is `queued`. This
+cron reads a few of them each night. Only on the deployment with `CRON_HOME=1`,
+only with `CRON_SECRET`. A record with any reading still `queued` (and none
+failed) is kept off `/review` until it is read; `/review/upload-status` shows
+the waiting ones, batch by batch.
+
+**Archive batches (0044).** A reading in an archive batch is tried only when
+the batch is not paused and the Israel hour of the run is inside the batch's
+active hours (`09–17` = 09:00–17:59; `22–07` wraps midnight; empty = any
+hour). Readings with no batch (bulk upload) are always eligible. The run's
+allowance is shared round-robin: no-batch first, then batches by
+`last_processed_at`, oldest first. Experts pause, resume and set hours on
+`/review/upload-status`.
+
+The schedule is **once a night**, 23:30 UTC = 01:30 Israel time in winter,
+02:30 in summer. A batch whose hours do not include that hour is never read
+until they do (the status screen warns as the hours are chosen). Every
+cron in `vercel.json` is daily; an hourly schedule needs a Vercel plan that
+allows it (Hobby refuses to deploy one) — check the plan before changing it.
+
+Each reading is **one file**, not one item: a ten-page letter is ten readings.
+A long `.txt` is given to the model cut at 20,000 characters; the stored text
+is never shortened.
 
 It answers with one of:
 
 | Answer | Meaning | What to do |
 |---|---|---|
 | `attempted: N` | read N queued images or PDFs (each one model call) | nothing |
+| `batches: { eligible, paused, outOfHours, read }`, `israelHour` | how the batch windows were judged this run | if `outOfHours` stays high, the batches' hours miss 01:30/02:30 Israel time |
 | `skipped: "busy"` | ≥ `AI_QUEUE_BUSY_THRESHOLD` (default 2) live readings in the last 20 minutes — people come first | nothing; tomorrow's run tries again |
 | `skipped: "quota_reserve"` | today's usage (US Pacific day, counted from `ai_analyses` like `npm run quota`) plus this run would eat into `AI_QUEUE_RESERVE` (default 8) of `AI_DAILY_BUDGET` (default 20) | nothing, or raise `AI_DAILY_BUDGET` once billing is on |
 | `skipped: "disabled"` | `AI_QUEUE_PER_RUN=0` | — |

@@ -10,7 +10,7 @@ import {
   type FieldSuggestion,
 } from '@/lib/fields/suggestions';
 import { CATEGORIES, type ItemCategory } from '@/lib/types';
-import { buildAttachedMediaNote, buildContributorNote, buildInstructions } from './prompt';
+import { buildArchiveContextNote, buildAttachedMediaNote, buildContributorNote, buildInstructions } from './prompt';
 import type { AIProvider, AnalysisInput, AnalysisResult } from './types';
 
 /**
@@ -517,6 +517,7 @@ export function createGeminiProvider(): AIProvider {
               { text: buildContributorNote(input.title, input.fileName, input.known, input.communityHint) },
               // Archive-written facts about the record, never contributor text.
               ...(buildAttachedMediaNote(input.attachedMedia) ? [{ text: buildAttachedMediaNote(input.attachedMedia) }] : []),
+              ...(buildArchiveContextNote(input.archiveContext) ? [{ text: buildArchiveContextNote(input.archiveContext) }] : []),
             ],
           },
         ],

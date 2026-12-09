@@ -10,7 +10,7 @@ import { bulkFileAccepted } from '@/lib/items/bulk-upload';
  *   wedding_1954__1.jpg  ┐
  *   wedding_1954__2.jpg  ├─ one item, "wedding_1954", pages in order 1, 2, 10
  *   wedding_1954__10.jpg ┘
- *   wedding_1954.txt     ── its description; the item skips the AI reading
+ *   wedding_1954.txt     ── its description, also given to the AI reading as context
  *   photo_1954.jpg       ── an item of its own
  *   photo_1955.jpg       ── another: a single underscore is part of the name
  *
@@ -36,8 +36,8 @@ export interface ArchiveGroup<T extends PairableFile> {
   media: T[];
   /** The matching `.txt`, if any. Its text becomes the item's description. */
   text: T | null;
-  /** True when a `.txt` describes the item: no AI reading is queued for it. */
-  skipAi: boolean;
+  /** True when a `.txt` describes the item. Its images and PDFs are still read, with the text as context. */
+  hasText: boolean;
 }
 
 export interface ArchiveGrouping<T extends PairableFile> {
@@ -132,7 +132,7 @@ export function groupArchiveFiles<T extends PairableFile>(files: T[]): ArchiveGr
       .sort((a, b) => (a.page ?? -1) - (b.page ?? -1) || a.order - b.order)
       .map((entry) => entry.file),
     text: group.text,
-    skipAi: Boolean(group.text),
+    hasText: Boolean(group.text),
   }));
   return { items, orphanTextFiles, skipped };
 }

@@ -49,3 +49,52 @@ A `.txt` beside the media means the person has already described the item: no
 AI reading is created for it. Without one, images and PDFs are `queued` for the
 quiet-hours reader (0041). Videos are never read. Nothing calls Gemini while the
 person waits.
+
+---
+
+# Archive batches and the background reading (09.12.2026, migration 0044)
+
+The request that introduced archive batches (מאגרים) and `/review/upload-status`.
+
+## Who may do what
+
+| | Anonymous | `pending` (with or without a window) | `volunteer` | `admin` |
+|---|---|---|---|---|
+| Upload to `/archive-upload` (starts a batch) | no | only inside its window (0043) | yes | yes |
+| See batches, their progress, items and folder paths | no | **no** | yes | yes |
+| Pause/resume a batch, set its active hours, rename it | no | **no** | yes, any batch | yes, any batch |
+
+Enforced three times: RLS on `archive_batches` / `item_archive_paths`
+(`is_volunteer()`, column grants for the four changeable columns, no anon
+grant), the routes (`getArchiveUploader` to create, `getCurrentVolunteer` to
+change), and the render (`/review/upload-status` refuses a pending account; the
+Archive menu link is shown to experts only).
+
+## A .txt no longer skips the reading
+
+Superseding 26.11.2026: images and PDFs are **always** queued for the
+background reading. A `.txt` beside them is kept, unchanged, as the item's
+`contributor_description` (what experts see as the source text) and is given to
+the reading as context, with the folder path. Videos are still never read.
+
+## The folder path is internal
+
+`internal_folder_path` lives in `item_archive_paths`, not on `items`: the anon
+key is public, and `items_public_select` lets anyone read every column of a
+published row through PostgREST. The path is shown in the expert workbench and
+on the status screen, sent to the model, and nowhere else.
+
+## /review waits for the reading
+
+A record with a `queued` reading and no failed one is left out of `/review`
+until it is read; a banner says how many wait and links to the status screen.
+A failed reading, or none at all (a video), always shows — nothing is left
+invisible.
+
+## Throughput is the system's, not the batch's
+
+A batch chooses *when* it may be read; the run decides *how much*:
+`AI_QUEUE_PER_RUN` (default 4), the daily room `AI_DAILY_BUDGET − AI_QUEUE_RESERVE`
+(20 − 8), the busy check, and a 200-second start budget inside the 300-second
+function. With the current once-a-night schedule (23:30 UTC), only hours that
+include 01:30 (winter) / 02:30 (summer) Israel time ever meet a run.

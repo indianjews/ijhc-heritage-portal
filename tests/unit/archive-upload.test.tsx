@@ -27,6 +27,8 @@ const m = vi.hoisted(() => ({
   rpc: { data: false as unknown, error: null as null | { message: string } },
   createItem: vi.fn(async (input: Record<string, unknown>) => ({ id: 'item-1', title: String(input.title) })),
   setWindow: vi.fn(async () => true),
+  /** Does the batch belong to the caller? */
+  ownsBatch: vi.fn(async () => true),
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => m.pathname, useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), redirect: vi.fn() }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => [], set: () => {}, get: () => undefined }) }));
@@ -39,6 +41,7 @@ vi.mock('@supabase/ssr', () => ({
 }));
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: english, language: { code: 'en' } }) }));
 vi.mock('@/lib/items/mutations', () => ({ createItem: m.createItem }));
+vi.mock('@/lib/batches/mutations', () => ({ ownsArchiveBatch: m.ownsBatch, createArchiveBatch: vi.fn(), updateArchiveBatch: vi.fn(), markBatchesProcessed: vi.fn() }));
 vi.mock('@/lib/vocabulary/mutations', () => ({ setArchiveWindow: m.setWindow, setAccountRole: vi.fn(), setAccountNotices: vi.fn(), declineAccount: vi.fn() }));
 vi.mock('@/lib/files/upload', () => ({ uploadSignedFile: vi.fn(async () => ({ error: null })) }));
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key-for-grants');
@@ -87,10 +90,10 @@ describe('pairing files into archive items', () => {
     const { items, orphanTextFiles } = groupArchiveFiles([f('ketuba__1.tif'), f('ketuba__2.tif'), f('KETUBA.txt', 'text/plain'), f('letter.pdf')]);
     const ketuba = items.find((i) => i.displayName === 'ketuba')!;
     expect(ketuba.text?.name).toBe('KETUBA.txt');
-    expect(ketuba.skipAi).toBe(true);
+    expect(ketuba.hasText).toBe(true);
     const letter = items.find((i) => i.displayName === 'letter')!;
     expect(letter.text).toBeNull();
-    expect(letter.skipAi).toBe(false);
+    expect(letter.hasText).toBe(false);
     expect(orphanTextFiles).toEqual([]);
   });
 
@@ -110,8 +113,8 @@ describe('pairing files into archive items', () => {
   it('keeps the same name in different folders apart', () => {
     const { items } = groupArchiveFiles([f('a.jpg', '', 'box1/a.jpg'), f('a.jpg', '', 'box2/a.jpg'), f('a.txt', '', 'box1/a.txt')]);
     expect(items).toHaveLength(2);
-    expect(items.find((i) => i.key.startsWith('box1'))!.skipAi).toBe(true);
-    expect(items.find((i) => i.key.startsWith('box2'))!.skipAi).toBe(false);
+    expect(items.find((i) => i.key.startsWith('box1'))!.hasText).toBe(true);
+    expect(items.find((i) => i.key.startsWith('box2'))!.hasText).toBe(false);
     expect(parseArchiveName(f('x__3.jpg', '', 'Box/x__3.jpg'))).toEqual({ key: 'box/x', displayName: 'x', page: 3 });
   });
 
@@ -200,13 +203,14 @@ describe('who may use the archive upload', () => {
 
 // ── Part 5: the route ──────────────────────────────────────────────────────
 describe('POST /api/items/archive-upload', () => {
+  const BATCH = '7f8c1b2e-0d4a-4b6e-9a51-2f3c4d5e6f70';
   const file = (name: string, mimeType: string) => {
     const path = `uploads/2026/11/x-${name}`;
     return { path, ...issueGrant(path), fileName: name, mimeType, byteSize: 100 };
   };
   const post = (body: Record<string, unknown>) => archiveUpload(new NextRequest('https://a.example/api/items/archive-upload', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.3.0.${Math.floor(Math.random() * 250)}` },
-    body: JSON.stringify({ name: 'wedding_1954', skipAi: false, periodUnknown: true, creditRequired: false, consentVersion: '2026-09-07',
+    body: JSON.stringify({ name: 'wedding_1954', hasText: false, batchId: BATCH, periodUnknown: true, creditRequired: false, consentVersion: '2026-09-07',
       files: [file('w__1.jpg', 'image/jpeg'), file('w.mp4', 'video/mp4')], ...body }),
   }));
 
@@ -217,12 +221,21 @@ describe('POST /api/items/archive-upload', () => {
     expect(m.createItem).not.toHaveBeenCalled();
   });
 
-  it('with a .txt: stores the text and queues no AI reading at all', async () => {
+  it('with a .txt: keeps the text as written and still queues the image for the reading (0044)', async () => {
     signIn(profile('admin')); m.rpc = { data: true, error: null };
-    expect((await post({ skipAi: true, description: 'Wedding in Mumbai, 1954.' })).status).toBe(201);
+    expect((await post({ hasText: true, description: 'Wedding in Mumbai, 1954.' })).status).toBe(201);
     const input = m.createItem.mock.calls[0][0] as { files: Record<string, unknown>[] } & Record<string, unknown>;
-    expect(input).toMatchObject({ contributorDescription: 'Wedding in Mumbai, 1954.', title: 'wedding 1954', uploadedBy: 'admin-1', contributorEmail: null });
-    expect(input.files.every((f) => f.noAnalysis === true && f.analysisQueued === false)).toBe(true);
+    expect(input).toMatchObject({ contributorDescription: 'Wedding in Mumbai, 1954.', title: 'wedding 1954', uploadedBy: 'admin-1', contributorEmail: null, archiveBatchId: BATCH });
+    expect(input.files.map((f) => [f.mimeType, f.analysisQueued, f.noAnalysis])).toEqual([['image/jpeg', true, false], ['video/mp4', false, true]]);
+  });
+
+  it('stores the folder sanitised, and only joins the caller’s own batch', async () => {
+    signIn(profile('volunteer')); m.rpc = { data: true, error: null };
+    await post({ folderPath: '..\\C:/1954/./Bombay//Wedding/' });
+    expect(m.createItem.mock.calls[0][0]).toMatchObject({ folderPath: '1954/Bombay/Wedding' });
+    m.ownsBatch.mockResolvedValueOnce(false);
+    expect((await post({})).status).toBe(403);
+    expect(m.createItem).toHaveBeenCalledTimes(1);
   });
 
   it('without a .txt: queues the image, never the video', async () => {
@@ -241,9 +254,9 @@ describe('POST /api/items/archive-upload', () => {
     expect(m.createItem.mock.calls[0][0]).not.toHaveProperty('status');
   });
 
-  it('refuses skipping the AI without text, and unanswered batch fields', async () => {
+  it('refuses "has text" without text, and unanswered batch fields', async () => {
     signIn(profile('admin')); m.rpc = { data: true, error: null };
-    const res = await post({ skipAi: true, description: '  ', periodUnknown: false });
+    const res = await post({ hasText: true, description: '  ', periodUnknown: false });
     expect(res.status).toBe(400);
     expect((await res.json()).error.fields).toMatchObject({ description: 'archive.err.noText', period: 'bulk.err.period' });
     const noCredit = await post({ creditRequired: undefined });
@@ -363,10 +376,12 @@ describe('/archive-upload screen', () => {
     expect(button).toBeEnabled();
   });
 
-  it('sends each item once, the .txt item with its text and skipAi, the other queued', async () => {
+  it('starts one batch, then sends each item once with its text, batch and folder', async () => {
     const posted: Record<string, unknown>[] = [];
+    const batches: Record<string, unknown>[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       if (url === '/api/uploads/sign') { const p = `uploads/x/${Math.random()}`; return new Response(JSON.stringify({ ok: true, data: { path: p, token: 't', ...issueGrant(p) } })); }
+      if (url === '/api/archive-batches') { batches.push(JSON.parse(init.body as string)); return new Response(JSON.stringify({ ok: true, data: { id: 'batch-1', name: 'x' } }), { status: 201 }); }
       posted.push(JSON.parse(init.body as string));
       return new Response(JSON.stringify({ ok: true, data: { id: `id-${posted.length}`, title: 'x', receipt: 'r' } }), { status: 201 });
     }));
@@ -380,8 +395,10 @@ describe('/archive-upload screen', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(HE['bulk.consentLink']) }));
     fireEvent.click(screen.getByRole('button', { name: format(HE['archive.upload'], { count: 2 }) }));
     await waitFor(() => expect(posted).toHaveLength(2));
-    expect(posted[0]).toMatchObject({ name: 'a', skipAi: true, description: 'Notes about a', periodUnknown: true, creditRequired: false, consentVersion: '2026-09-07' });
-    expect(posted[1]).toMatchObject({ name: 'b', skipAi: false });
+    expect(batches).toHaveLength(1);
+    expect(batches[0].name).toMatch(/^Archive upload \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(posted[0]).toMatchObject({ name: 'a', hasText: true, batchId: 'batch-1', description: 'Notes about a', periodUnknown: true, creditRequired: false, consentVersion: '2026-09-07' });
+    expect(posted[1]).toMatchObject({ name: 'b', hasText: false, batchId: 'batch-1' });
     expect(posted[1].description).toBeUndefined();
     expect((posted[1].files as { mimeType: string }[])[0].mimeType).toBe('image/tiff');
     vi.unstubAllGlobals();

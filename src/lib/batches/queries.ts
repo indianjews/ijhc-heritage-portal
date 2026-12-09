@@ -1,0 +1,113 @@
+import 'server-only';
+import { createServerSupabase } from '@/lib/supabase/server';
+import { readPages } from '@/lib/items/queries';
+import { REVIEW_QUEUE_STATUSES } from '@/lib/items/status';
+import type { ArchiveBatch, ItemStatus } from '@/lib/types';
+import { batchItemState, type BatchItemState } from './progress';
+
+/**
+ * Reads for /review/upload-status, through the expert's own session: RLS
+ * (is_volunteer(), 0044) returns no batch, no item and no folder path to
+ * anyone else, whatever the page above asked for.
+ */
+
+export interface BatchItemRow {
+  id: string;
+  title: string;
+  status: ItemStatus;
+  folderPath: string | null;
+  state: BatchItemState;
+  error: string | null;
+}
+
+export interface BatchProgress {
+  batch: ArchiveBatch;
+  uploader: string | null;
+  total: number;
+  done: number;
+  waiting: number;
+  failed: number;
+  items: BatchItemRow[];
+}
+
+export interface UploadStatus {
+  batches: BatchProgress[];
+  /** Items waiting for a reading that belong to no batch (the experts' bulk upload). */
+  unbatchedWaiting: number;
+  totals: { waiting: number; done: number; failed: number };
+}
+
+export { isMigrationMissing } from './errors';
+
+export async function readUploadStatus(): Promise<UploadStatus> {
+  const db = await createServerSupabase();
+
+  const [batches, items, unbatched] = await Promise.all([
+    readPages((from, to) => db.from('archive_batches').select('*')
+      .order('created_at', { ascending: false }).order('id').range(from, to)),
+    readPages((from, to) => db.from('items')
+      .select('id, title, status, archive_batch_id, ai_analyses(status, error, created_at)')
+      .not('archive_batch_id', 'is', null)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: true }).order('id').range(from, to)),
+    db.from('items').select('id, ai_analyses!inner(id)', { count: 'exact', head: true })
+      .is('archive_batch_id', null)
+      .is('deleted_at', null)
+      .in('status', REVIEW_QUEUE_STATUSES)
+      .eq('ai_analyses.status', 'queued'),
+  ]);
+  if (unbatched.error) throw unbatched.error;
+
+  const ids = items.map((item) => item.id as string);
+  const paths = new Map<string, string>();
+  for (let at = 0; at < ids.length; at += 100) {
+    const { data, error } = await db.from('item_archive_paths').select('item_id, folder_path').in('item_id', ids.slice(at, at + 100));
+    if (error) throw error;
+    for (const row of data ?? []) paths.set(row.item_id as string, row.folder_path as string);
+  }
+
+  const creators = [...new Set(batches.map((b) => b.created_by as string | null).filter((id): id is string => Boolean(id)))];
+  const names = new Map<string, string>();
+  if (creators.length) {
+    const { data, error } = await db.from('profiles').select('id, full_name, email').in('id', creators);
+    if (error) throw error;
+    for (const p of data ?? []) names.set(p.id as string, (p.full_name as string | null) || (p.email as string));
+  }
+
+  const byBatch = new Map<string, BatchItemRow[]>();
+  for (const item of items) {
+    const analyses = (item.ai_analyses ?? []) as { status: string; error: string | null }[];
+    const { state, error } = batchItemState(analyses);
+    const row: BatchItemRow = {
+      id: item.id as string, title: item.title as string, status: item.status as ItemStatus,
+      folderPath: paths.get(item.id as string) ?? null, state, error,
+    };
+    const list = byBatch.get(item.archive_batch_id as string) ?? [];
+    list.push(row);
+    byBatch.set(item.archive_batch_id as string, list);
+  }
+
+  const progress = (batches as ArchiveBatch[]).map((batch) => {
+    const rows = byBatch.get(batch.id) ?? [];
+    return {
+      batch,
+      uploader: batch.created_by ? names.get(batch.created_by) ?? null : null,
+      total: rows.length,
+      done: rows.filter((r) => r.state === 'done').length,
+      waiting: rows.filter((r) => r.state === 'waiting').length,
+      failed: rows.filter((r) => r.state === 'failed').length,
+      items: rows,
+    };
+  });
+
+  const unbatchedWaiting = unbatched.count ?? 0;
+  return {
+    batches: progress,
+    unbatchedWaiting,
+    totals: {
+      waiting: progress.reduce((n, b) => n + b.waiting, 0) + unbatchedWaiting,
+      done: progress.reduce((n, b) => n + b.done, 0),
+      failed: progress.reduce((n, b) => n + b.failed, 0),
+    },
+  };
+}

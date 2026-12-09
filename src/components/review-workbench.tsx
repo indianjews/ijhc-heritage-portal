@@ -10,7 +10,7 @@ import { ReviewServerActions } from '@/components/review-server-actions';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
 import { communityKey } from '@/lib/i18n/labels';
-import { ArrowLeft, Check, EyeOff, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, FolderTree, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
 import { BackgroundNote } from '@/components/background-note';
 import { DescriptionOrigin } from '@/components/description-origin';
 import { EvidenceLedger } from '@/components/evidence-ledger';
@@ -307,6 +307,17 @@ export function ReviewWorkbench({
             )}
           </span>
         </div>
+
+        {/* Where an archive item was kept before it was uploaded (0044).
+            Internal: experts only, never shown on the public record. */}
+        {item.internal_folder_path && (
+          <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-paper-2 px-3 py-1 text-muted">
+              <FolderTree size={14} aria-hidden /> {t('wb.folderPath')}
+            </span>
+            <bdi dir="auto" className="machine break-all">{item.internal_folder_path}</bdi>
+          </p>
+        )}
 
         {(item.contributor_description ||
           item.contributor_keywords.length > 0 ||

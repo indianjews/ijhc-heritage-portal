@@ -24,6 +24,8 @@ export interface Profile {
 
 export interface Item {
   contributor_language?: string | null;
+  /** The archive batch it was uploaded in (0044), if any. Expert screens only. */
+  archive_batch_id?: string | null;
   collector_name?: string | null;
   collector_credit_required?: boolean;
   id: string;
@@ -230,6 +232,25 @@ export interface ItemDetail extends Item {
   fields: ItemField[];
   /** Who sent it, with the families they are known to belong to. Null if they left no address. */
   contributor: ContributorDetail | null;
+  /**
+   * The folder it was uploaded from ("1954/Bombay/Wedding"), from
+   * item_archive_paths (0044). Experts only: RLS returns nothing to anyone
+   * else, and no public query reads that table.
+   */
+  internal_folder_path?: string | null;
+}
+
+/** An archive upload batch, מאגר (0044). Experts and administrators only. */
+export interface ArchiveBatch {
+  id: string;
+  name: string;
+  source: 'browser' | 'google_drive';
+  created_by: string | null;
+  created_at: string;
+  is_paused: boolean;
+  active_from_hour: number | null;
+  active_until_hour: number | null;
+  last_processed_at: string | null;
 }
 
 export const CATEGORY_LABELS: Record<ItemCategory, string> = {

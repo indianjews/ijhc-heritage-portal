@@ -45,6 +45,8 @@ export interface PendingReading {
   language?: string;
   /** Recordings on the record that the model is not sent (bulk upload queue). */
   attachedMedia?: import('@/lib/ai/prompt').AttachedMedia;
+  /** Archive upload: the folder path and whether `known` is the .txt (0044). */
+  archiveContext?: import('@/lib/ai/prompt').ArchiveContext;
   files: PendingFile[];
 }
 
@@ -94,6 +96,7 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
         communityHint: job.communityHint,
         language: job.language,
         attachedMedia: job.attachedMedia,
+        archiveContext: job.archiveContext,
         vocabulary,
         deadline,
       });

@@ -79,10 +79,16 @@ src/app/                      pages and API routes (App Router)
                               from /review and from the Archive menu (site-nav.tsx, experts/admins only)
   review/corrections/         private problem reports (0042: resolve/dismiss) and public corrections
                               awaiting a decision (from → to diff); linked from /review and the Archive menu
+  review/upload-status/       background reading by archive batch (0044): counters, each batch's
+                              progress, pause/resume and Israel-time hours (batch-controls.tsx),
+                              its items with folder path and AI state; linked from the Archive menu,
+                              /review and its "N waiting for AI" banner. Experts/admins only
   archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
-                              pages in numeric order; `x.txt` = its description and NO AI reading;
-                              without a .txt images/PDFs are `queued` (0041), videos never read;
+                              pages in numeric order; `x.txt` = its description, and context for the
+                              reading; images/PDFs are always `queued` (0041), videos never read;
+                              each submission is one archive batch (0044) and each item keeps its
+                              folder path (internal);
                               orphan .txt files warned beside the button. Experts/admins always;
                               a `pending` account only inside its admin-set window (0043). Linked from
                               the Archive menu (experts) or the main bar after Contribute (windowed
@@ -136,11 +142,15 @@ src/lib/
                               (Apps Script Web App; secret in the JSON body, redacted from every error)
   upload/                     archive-pairing.ts (pure grouping), archive-access.ts (pure mirror of
                               can_archive_upload(), Israel date; decides nav only), archive-access-server.ts
-                              (getArchiveUploader: asks the DB), archive-item.ts (route body, Zod), drop.ts (files from a drop; walks dropped
+                              (getArchiveUploader: asks the DB), archive-item.ts (route body, Zod), batch-schedule.ts (Israel-hour windows, round-robin,
+                              folder-path sanitising, default batch name), drop.ts (files from a drop; walks dropped
                               folders with webkitGetAsEntry so relativePath matches <input webkitdirectory>)
+  batches/                    archive batches (0044): queries.ts (upload-status reads, as the expert),
+                              mutations.ts (create = service role; update = expert session), progress.ts
+  items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0043, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0044, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
 docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisions), phase reports
@@ -152,7 +162,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 
 | Table | What | Who reads / writes |
 |---|---|---|
-| `items` | the record. `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required` | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
+| `items` | the record. `archive_batch_id` (0044) = the archive batch it came in; `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required` | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
 | `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040) | via items |
 | `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease) | experts only |
 | `item_fields` | catalogue values, `source` contributor/ai/expert | experts write (0036) |
@@ -164,10 +174,12 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `record_comments` (+ view `public_record_comments` without email) | public comments | public reads the view; writes only via route |
 | `record_corrections` | proposed corrections, objections | experts only; writes only via route |
 | `record_reports` | private "report a problem" from a record page (reason, details, reporter); open/resolved/dismissed (0042) | experts read and decide; writes only via route; **never** shown publicly, no anon grant |
+| `archive_batches` | one per `/archive-upload` submission (מאגר): name, `source` browser/google_drive, `created_by`, `is_paused`, `active_from_hour`/`active_until_hour` (Israel time, inclusive, NULL = any hour, wraps midnight), `last_processed_at` (0044) | experts read; experts update name/pause/hours only (column grants); created by the upload route as the service role; **no** anon or pending access |
+| `item_archive_paths` | an archive item's sanitised folder path ("1954/Bombay/Wedding") (0044). Not a column of `items` on purpose: every `items` column of a published row is readable by `anon` through PostgREST | experts read (workbench, status screen); written by the service role; **never** public |
 | `profiles` | `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
 | `problems` | error log with codes (E-XXXXXX) | admins |
 
-Roles: `pending` (no rights — except `/archive-upload` while an administrator's dated window is open; it never opens `/review`, `/manage`, bulk upload or anyone's items, and what they upload enters as `pending`; see `docs/decisions-archive-upload.md`), `volunteer` (shown as **Content expert / מומחה תוכן**), `admin` (= "super admin"; there is no separate role — Inon's decision 20.10.2026).
+Roles: `pending` (no rights — no archive batches either — except `/archive-upload` while an administrator's dated window is open; it never opens `/review`, `/manage`, bulk upload or anyone's items, and what they upload enters as `pending`; see `docs/decisions-archive-upload.md`), `volunteer` (shown as **Content expert / מומחה תוכן**), `admin` (= "super admin"; there is no separate role — Inon's decision 20.10.2026).
 
 ---
 
@@ -182,10 +194,12 @@ Roles: `pending` (no rights — except `/archive-upload` while an administrator'
 | `PUT/DELETE /api/items/[id]/draft` | review drafts | expert, own |
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
 | `/api/items/[id]/reread`, `/api/cron/reread` | retry a failed reading (cron daily 01:15 UTC, ≤ `AI_RETRY_DAILY`, 3 tries max) | expert / cron secret |
-| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; `skipAi` (a .txt was found) → description = the text and no reading at all; otherwise images/PDFs `queued`, videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
+| `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Archive upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
+| `PATCH /api/archive-batches/[id]` | pause/resume, rename, or set active hours (`hours: {from, until}`, both or neither, 0–23) | expert (`getCurrentVolunteer`) + RLS `archive_batches_expert_update` + column grants |
+| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
 | `PATCH /api/manage/accounts/[id]` `{archiveUploadFrom, archiveUploadUntil}` | set or clear a pending account's archive-upload window; both dates or neither, from ≤ until; 409 if the account is not pending | admin |
 | `POST /api/items/bulk-upload-item` | one item of an expert bulk upload: Zod (`src/lib/items/bulk-upload.ts`, shared with the screen), granted files only, forces `pending`, no category, `uploaded_by` = expert, period/credit from the expert; images and PDFs get a `queued` reading, videos none; 503 `migration_required` until 0041 | expert (`getCurrentVolunteer`) |
-| `GET /api/cron/process-pending-ai` | reads queued analyses at quiet hours (23:30 UTC): skips if ≥ `AI_QUEUE_BUSY_THRESHOLD` live readings in 20 min (`busy`) or if today's Pacific-day usage would eat into `AI_QUEUE_RESERVE` of `AI_DAILY_BUDGET` (`quota_reserve`); ≤ `AI_QUEUE_PER_RUN` per run; sends the expert's notes and an `<attached-media>` note for video/YouTube, never video bytes (`src/lib/items/ai-queue*.ts`) | cron secret + `CRON_HOME=1` |
+| `GET /api/cron/process-pending-ai` | reads queued analyses at quiet hours (23:30 UTC, once a night); archive-batch readings only when the batch is unpaused and the Israel hour is in its window, shared round-robin across batches (`ai-queue-plan.ts`), `last_processed_at` stamped; archive items get an `<archive-context>` block (folder path, .txt marker) and the .txt, cut at 20,000 characters, as the note; skips if ≥ `AI_QUEUE_BUSY_THRESHOLD` live readings in 20 min (`busy`) or if today's Pacific-day usage would eat into `AI_QUEUE_RESERVE` of `AI_DAILY_BUDGET` (`quota_reserve`); ≤ `AI_QUEUE_PER_RUN` per run; sends the expert's notes and an `<attached-media>` note for video/YouTube, never video bytes (`src/lib/items/ai-queue*.ts`) | cron secret + `CRON_HOME=1` |
 | `GET /api/cron/backup` | nightly off-site copy (21:45 UTC): Google Drive via the Apps Script bridge (`src/lib/backup/gdrive-bridge.ts`) when `BACKUP_GDRIVE_*` is set, else S3 (`src/lib/backup/s3.ts`); every table live-counted and read in 1000-row pages; Drive gets a manifest last and keeps 14 runs, then copies media files incrementally to a permanent `files/` folder (`item_files.backed_up_at`, migration 0040; ≤ 20 files and 25 MB each per run; `src/lib/backup/drive-files.ts`) | cron secret + `CRON_HOME=1` |
 | `/api/records/[id]/feedback` | public comment, correction, or private problem report (`reason`, 0042; mailed to the approving expert only, never the uploader) (honeypot, timing, rate limit) | public |
 | `/api/reports/[id]/decision` | resolve/dismiss a private report | expert (+ RLS: open rows, decided_by = caller) |
