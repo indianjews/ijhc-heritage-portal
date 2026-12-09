@@ -6,7 +6,7 @@ import { Loader2, Pause, Play } from 'lucide-react';
 import { buttonClass } from '@/components/primitives';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
-import { cronIsraelHours, QUEUE_CRON_UTC, validateHours, windowMeetsCron } from '@/lib/upload/batch-schedule';
+import { validateHours } from '@/lib/upload/batch-schedule';
 import type { ArchiveBatch } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -67,7 +67,6 @@ export function BatchControls({ batch }: { batch: Pick<ArchiveBatch, 'id' | 'nam
   }
 
   const invalid = Boolean(error) && busy === null && validateHours(fromHour, untilHour) !== null;
-  const missesCron = validateHours(fromHour, untilHour) === null && !windowMeetsCron(fromHour, untilHour);
 
   return (
     <div className="mt-4 space-y-4">
@@ -114,10 +113,6 @@ export function BatchControls({ batch }: { batch: Pick<ArchiveBatch, 'id' | 'nam
             {t('batches.anyHour')}
           </button>
         </div>
-        {/* Live, so the consequence of a choice is said before it is saved. */}
-        <p aria-live="polite" className="text-sm text-caution">
-          {missesCron ? t('batches.missesCron', { hours: cronIsraelHours().map((h) => `${String(h).padStart(2, '0')}:${String(QUEUE_CRON_UTC.minute).padStart(2, '0')}`).join(' / ') }) : ''}
-        </p>
       </fieldset>
 
       {error && <p id={errorId} role="alert" className="text-sm text-critical">{error}</p>}

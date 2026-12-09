@@ -4,8 +4,8 @@ import { en, format } from '@/lib/i18n/messages';
 import he from '@/lib/i18n/locales/he.json';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import {
-  batchEligible, cronIsraelHours, defaultBatchName, folderOfRelativePath, hourInWindow, israelHour,
-  roundRobin, sanitizeFolderPath, validateHours, windowMeetsCron,
+  batchEligible, defaultBatchName, folderOfRelativePath, hourInWindow, israelHour,
+  roundRobin, sanitizeFolderPath, validateHours,
 } from '@/lib/upload/batch-schedule';
 import { planQueue, type PlannedBatch, type QueuedCandidate } from '@/lib/items/ai-queue-plan';
 import { batchItemState } from '@/lib/batches/progress';
@@ -125,14 +125,8 @@ describe('a batch’s active hours (Israel time)', () => {
   it('reads the hour in Jerusalem, across daylight saving', () => {
     expect(israelHour(new Date('2026-12-09T23:30:00Z'))).toBe(1); // UTC+2
     expect(israelHour(new Date('2026-07-01T23:30:00Z'))).toBe(2); // UTC+3
-    expect(cronIsraelHours()).toEqual([1, 2]);
   });
 
-  it('says when a window can never meet the nightly run', () => {
-    expect(windowMeetsCron(9, 17)).toBe(false);
-    expect(windowMeetsCron(22, 7)).toBe(true);
-    expect(windowMeetsCron(null, null)).toBe(true);
-  });
 
   it('validates an expert’s hours', () => {
     expect(validateHours(null, null)).toBeNull();
@@ -317,11 +311,13 @@ describe('batch controls', () => {
     vi.unstubAllGlobals();
   });
 
-  it('says, before saving, when the chosen hours will never meet the nightly run', () => {
+  it('daytime hours are an ordinary choice now that the queue runs hourly: no warning, no alert', () => {
     show();
     fireEvent.change(screen.getByLabelText(HE['batches.fromHour']), { target: { value: '9' } });
     fireEvent.change(screen.getByLabelText(HE['batches.untilHour']), { target: { value: '17' } });
-    expect(screen.getByText(format(HE['batches.missesCron'], { hours: '01:30 / 02:30' }))).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.text-caution')).toBeNull();
+    expect('batches.missesCron' in HE).toBe(false);
   });
 
   it('saves and announces the change', async () => {
