@@ -26,6 +26,19 @@ export function readingState(item: Pick<Waiting, 'analysis' | 'otherReadings'>):
   return 'ready';
 }
 
+/**
+ * Still waiting for the background reading: some page is `queued` and none
+ * has failed. Such an item is kept out of the review queue until its reading
+ * finishes, so a 2,000-scan archive upload does not bury the queue overnight.
+ * A failed page, or no reading at all (a video), always shows: nothing is
+ * left invisible. A page being read right now (`pending`) does not hide an
+ * item on its own — an abandoned claim must not hide it forever.
+ */
+export function awaitingBackgroundReading(item: Pick<Waiting, 'analysis' | 'otherReadings'>): boolean {
+  const states = [stateOf(item.analysis?.status), ...(item.otherReadings ?? []).map(stateOf)];
+  return states.includes('queued') && !states.includes('failed');
+}
+
 export function reviewOrder<T extends Waiting>(items: T[]): T[] {
   return [...items].sort((a, b) =>
     Number(readingState(a) !== 'ready') - Number(readingState(b) !== 'ready') ||

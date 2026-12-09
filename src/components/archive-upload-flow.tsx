@@ -14,16 +14,19 @@ import { validateFile } from '@/lib/files/validate';
 import { cardErrors, isVideo, type CardErrorKey, type CardField } from '@/lib/items/bulk-upload';
 import { MAX_SIDECAR_CHARS, groupArchiveFiles, mediaType, sidecarText, type ArchiveGroup } from '@/lib/upload/archive-pairing';
 import type { DroppedFile } from '@/lib/upload/drop';
+import { defaultBatchName, folderOfRelativePath } from '@/lib/upload/batch-schedule';
 import { cn } from '@/lib/utils';
 
 /**
  * The archive upload: a folder (or a handful of files) in, archive items out,
  * paired by name (src/lib/upload/archive-pairing.ts).
  *
- * Nothing here calls the model. An item with a .txt beside it is described by
- * that text and skips the reading; an item without one is queued for the
- * quiet-hours reading. Items go one request each, so a large folder never
- * meets the platform's time limit and a failure costs one item, not the batch.
+ * Nothing here calls the model. Images and PDFs are queued for the
+ * background reading, which is given the .txt beside them (if any) and the
+ * folder they came from as context. The whole upload is one archive batch
+ * (0044), created when sending starts and reused on a retry. Items go one
+ * request each, so a large folder never meets the platform's time limit and
+ * a failure costs one item, not the batch.
  */
 
 interface Picked {
@@ -55,6 +58,11 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [batchName, setBatchName] = useState('');
+  const [sendError, setSendError] = useState<string | null>(null);
+  const batchId = useRef<string | null>(null);
+  // Rendered from state: the name is fixed once the batch exists.
+  const [batchStarted, setBatchStarted] = useState(false);
   const uploads = useRef(new Map<string, { path: string; grant: string; expiresAt: number; durationMs: number | null; mimeType: string }>());
 
   // A folder picker is a non-standard attribute React does not know; set it on the element.
@@ -64,6 +72,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
   }, []);
 
   const grouping = useMemo(() => groupArchiveFiles(picked), [picked]);
+  const suggestedName = useMemo(() => defaultBatchName(picked.map((p) => p.relativePath)), [picked]);
   const errors = cardErrors({ fileCount: 1, youtubeUrl: '', period, periodUnknown, creditRequired, collectorName });
   const shown = (field: CardField): string | undefined => (showErrors && errors[field] ? t(errors[field] as CardErrorKey) : undefined);
   const pendingItems = grouping.items.filter((item) => outcomes[item.key]?.status !== 'done');
@@ -128,7 +137,8 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
     const response = await fetch('/api/items/archive-upload', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: item.displayName, description, skipAi: item.skipAi && Boolean(description),
+        name: item.displayName, description, hasText: Boolean(description), batchId: batchId.current,
+        folderPath: folderOfRelativePath(item.media[0]?.relativePath) ?? undefined,
         period: periodUnknown ? undefined : period.trim(), periodUnknown, creditRequired,
         collectorName: creditRequired ? collectorName.trim() : undefined, consentVersion, files,
       }),
@@ -146,8 +156,23 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
     setShowErrors(true);
     if (Object.keys(errors).length || !consented || !pendingItems.length) return;
     setRunning(true);
+    setSendError(null);
     const queue = pendingItems;
     try {
+      // One batch per upload, kept across retries so a retried item joins the same one.
+      if (!batchId.current) {
+        const response = await fetch('/api/archive-batches', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: batchName.trim() || suggestedName }),
+        });
+        const result = await response.json().catch(() => null);
+        if (!result?.ok) {
+          setSendError(result?.error?.message ?? t('archive.err.batch'));
+          return;
+        }
+        batchId.current = result.data.id as string;
+        setBatchStarted(true);
+      }
       for (let index = 0; index < queue.length; index++) {
         const item = queue[index];
         setProgress({ index: index + 1, total: queue.length });
@@ -182,7 +207,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
               onChange={(e) => { add(pickedFrom(e.target.files)); e.target.value = ''; }} />
           </label>
           {picked.length > 0 && !running && (
-            <button type="button" className={buttonClass('quiet')} onClick={() => { setPicked([]); setOutcomes({}); uploads.current.clear(); }}>
+            <button type="button" className={buttonClass('quiet')} onClick={() => { setPicked([]); setOutcomes({}); uploads.current.clear(); batchId.current = null; setBatchStarted(false); setSendError(null); }}>
               <Trash2 size={18} aria-hidden /> {t('archive.clear')}
             </button>
           )}
@@ -198,13 +223,17 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
                   <li key={item.key} className={cn('card min-w-0 p-4', outcome?.status === 'error' && 'border-critical')}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <h3 className="me-auto min-w-0 break-words font-medium" dir="auto">{item.displayName}</h3>
-                      {item.skipAi ? (
+                      {item.media.every((f) => isVideo(mediaType(f))) ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-paper-2 px-3 py-1 text-sm text-muted">
+                          {t('archive.noTextVideo')}
+                        </span>
+                      ) : item.hasText ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-sage-wash px-3 py-1 text-sm text-sage">
                           <FileText size={14} aria-hidden /> {t('archive.hasText')}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-wash px-3 py-1 text-sm text-primary-strong">
-                          <Sparkles size={14} aria-hidden /> {item.media.every((f) => isVideo(mediaType(f))) ? t('archive.noTextVideo') : t('archive.noText')}
+                          <Sparkles size={14} aria-hidden /> {t('archive.noText')}
                         </span>
                       )}
                     </div>
@@ -239,6 +268,15 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
       {/* ── 2. for the whole batch ───────────────────────────────────── */}
       <section aria-labelledby={`${id}-batch`} className="space-y-5">
         <h2 id={`${id}-batch`} className="font-display text-2xl">{t('archive.batch')}</h2>
+        <div className="space-y-1.5">
+          <label htmlFor={`${id}-batch-name`} className="block font-medium">{t('archive.batchName')}</label>
+          <p id={`${id}-batch-name-hint`} className="text-sm text-muted">
+            {t('archive.batchNameHint')} <bdi dir="auto" className="font-medium text-ink">{suggestedName}</bdi>
+          </p>
+          <input id={`${id}-batch-name`} type="text" dir="auto" maxLength={200} value={batchName}
+            className={cn(inputClass, 'max-w-xl')} disabled={running || batchStarted}
+            aria-describedby={`${id}-batch-name-hint`} onChange={(e) => setBatchName(e.target.value)} />
+        </div>
         <fieldset className="space-y-2" disabled={running}>
           <legend className="font-medium">{t('bulk.dating')} <span className="text-critical">*</span></legend>
           <label htmlFor={`${id}-period`} className="block text-sm text-muted">{t('bulk.datingHint')}</label>
@@ -314,6 +352,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
             {failed > 0 && <> {t('bulk.summaryFailed', { count: failed })}</>}
           </p>
         )}
+        {sendError && <p role="alert" className="text-sm text-critical">{sendError}</p>}
         <div className="flex flex-wrap items-start gap-4">
           <button type="button" onClick={submit} disabled={running || !pendingItems.length}
             aria-describedby={grouping.orphanTextFiles.length ? orphanId : undefined} className={buttonClass('primary')}>
@@ -328,7 +367,10 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
             </div>
           )}
         </div>
-        <p className="text-sm text-muted">{t(expert ? 'archive.afterExpert' : 'archive.afterWindow')}</p>
+        <p className="text-sm text-muted">
+          {t(expert ? 'archive.afterExpert' : 'archive.afterWindow')}
+          {expert && <>{' '}<Link href="/review/upload-status" className="underline underline-offset-2">{t('nav.uploadStatus')}</Link></>}
+        </p>
       </section>
     </div>
   );

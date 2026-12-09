@@ -36,11 +36,12 @@ vi.mock('@/lib/supabase/admin', () => ({
         neq(column: string, value: unknown) { filters.push([`!${column}`, value]); return chain; },
         gte(column: string, value: unknown) { filters.push([`>=${column}`, value]); return chain; },
         is() { return chain; },
-        in() { return chain; },
+        in(column: string, values: unknown[]) { filters.push([`in:${column}`, values]); return chain; },
         order() { return chain; },
         async range() {
           if (table === 'item_files') return { data: queue.files.filter((f) => filters.some(([c, v]) => c === 'item_id' && v === f.item_id)), error: null };
-          return { data: queue.rows, error: null };
+          // The plan's light read (0044): id, age, batch. Rows here have no batch.
+          return { data: queue.rows.map((row, i) => ({ created_at: `2026-11-25T10:00:0${i}Z`, ...row, items: { archive_batch_id: null, ...(row.items as object) } })), error: null };
         },
         update(values: Record<string, unknown>) {
           return {
@@ -57,6 +58,9 @@ vi.mock('@/lib/supabase/admin', () => ({
           };
         },
         then(resolve: (v: unknown) => void) {
+          // The plan's full read of the readings it chose, by id.
+          const ids = filters.find(([c]) => c === 'in:id')?.[1] as string[] | undefined;
+          if (!head && table === 'ai_analyses' && ids) return resolve({ data: queue.rows.filter((row) => ids.includes(row.id as string)), error: null });
           if (!head) return resolve({ data: [], error: null });
           // The clock is pinned at 23:30 UTC: "recent" looks back to 23:10, "today" to 08:00.
           const since = String(filters.find(([c]) => c === '>=created_at')?.[1] ?? '');

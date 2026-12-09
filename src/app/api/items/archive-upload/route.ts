@@ -8,6 +8,9 @@ import { receiptFor } from '@/lib/items/receipt';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { getArchiveUploader } from '@/lib/upload/archive-access-server';
 import { ArchiveItemBody, archiveItemValues } from '@/lib/upload/archive-item';
+import { ownsArchiveBatch } from '@/lib/batches/mutations';
+import { isMigrationMissing } from '@/lib/batches/errors';
+import { sanitizeFolderPath } from '@/lib/upload/batch-schedule';
 
 /**
  * One item of an archive upload (/archive-upload).
@@ -20,9 +23,14 @@ import { ArchiveItemBody, archiveItemValues } from '@/lib/upload/archive-item';
  * (createItem), `uploaded_by` = the person, every file granted to this caller
  * by /api/uploads/sign, and the consent version recorded with its time.
  *
- * The AI: never called here. An item with a .txt (`skipAi`) gets no
- * ai_analyses row at all — its description is the text. Without one, images
- * and PDFs are `queued` for the quiet-hours cron (0041) and videos get none.
+ * The AI: never called here. Images and PDFs are always `queued` for the
+ * background reading (0041); videos get no reading. A .txt beside the item is
+ * kept, unchanged, as `contributor_description` (what experts see as the
+ * source text) and is given to the reading as context, with the folder path.
+ *
+ * The batch (0044): every item names the batch its upload started, and it
+ * must be the caller's own. The folder path is sanitised here and stored in
+ * item_archive_paths, never on `items`, so it is never public.
  */
 export const maxDuration = 300;
 
@@ -40,6 +48,10 @@ export async function POST(request: NextRequest) {
     const body = parsed.data;
     if (body.files.some((file) => !verifyGrant(file.path, file.expiresAt, file.grant))) {
       return fail(403, 'forbidden', t('err.oneUploadNotOurs'));
+    }
+
+    if (!(await ownsArchiveBatch(body.batchId, uploader.profile.id))) {
+      return fail(403, 'forbidden', t('archive.err.batch'));
     }
 
     const values = archiveItemValues(body);
@@ -61,6 +73,8 @@ export async function POST(request: NextRequest) {
       collectorName: values.collectorName,
       collectorCreditRequired: values.collectorCreditRequired,
       period: values.period,
+      archiveBatchId: body.batchId,
+      folderPath: sanitizeFolderPath(body.folderPath),
       files: body.files.map((file) => ({
         storagePath: file.path,
         fileName: file.fileName,
@@ -72,14 +86,15 @@ export async function POST(request: NextRequest) {
         previewPath: null,
         analysis: null,
         analysisError: null,
-        analysisQueued: !body.skipAi && !isVideo(file.mimeType),
-        noAnalysis: body.skipAi || isVideo(file.mimeType),
+        analysisQueued: !isVideo(file.mimeType),
+        noAnalysis: isVideo(file.mimeType),
       })),
     });
 
     return ok({ id: item.id, title: item.title, receipt: receiptFor(item.id) }, { status: 201 });
   } catch (error) {
     if ((error as { code?: string } | null)?.code === '22P02') return fail(503, 'migration_required', t('bulk.err.migration'));
+    if (isMigrationMissing(error)) return fail(503, 'migration_required', t('batches.migration'));
     return unexpected(error, '/api/items/archive-upload');
   }
 }

@@ -2,12 +2,13 @@ import { ReviewQueue } from '@/components/review-queue';
 import { canEditRecord } from '@/lib/items/edit-permission';
 import { listReviewDrafts } from '@/lib/items/queries';
 import Link from 'next/link';
+import { Clock } from 'lucide-react';
 import type { Metadata } from 'next';
 import { FilePreview } from '@/components/file-preview';
 import { EmptyState, StatusPill, buttonClass } from '@/components/primitives';
 import { Reveal } from '@/components/reveal';
 import { AwaitingApproval } from '@/components/awaiting-approval';
-import { readingLabelKey, readingState, waitingDays } from '@/lib/items/review-order';
+import { awaitingBackgroundReading, readingLabelKey, readingState, waitingDays } from '@/lib/items/review-order';
 import { listReviewQueue, listUncataloguedPublished } from '@/lib/items/queries';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
 import { type AiAnalysis, type Item, type ItemFile } from '@/lib/types';
@@ -38,7 +39,11 @@ export default async function ReviewPage() {
     if (profile) return <AwaitingApproval email={profile.email} />;
   }
 
-  const [items, uncatalogued, drafts] = await Promise.all([listReviewQueue(), volunteer ? listUncataloguedPublished() : [], volunteer ? listReviewDrafts() : []]);
+  const [queue, uncatalogued, drafts] = await Promise.all([listReviewQueue(), volunteer ? listUncataloguedPublished() : [], volunteer ? listReviewDrafts() : []]);
+  // Records still waiting for their background reading stay off the queue
+  // until it finishes or fails (0044); the banner says how many and where to look.
+  const items = queue.filter((item) => !awaitingBackgroundReading(item));
+  const awaiting = queue.length - items.length;
 
 
   return (
@@ -62,9 +67,24 @@ export default async function ReviewPage() {
             <Link href="/review/corrections" className={buttonClass('quiet')}>
               {t('nav.corrections')}
             </Link>
+            <Link href="/review/upload-status" className={buttonClass('quiet')}>
+              {t('nav.uploadStatus')}
+            </Link>
           </div>
         )}
       </header>
+
+      {awaiting > 0 && (
+        <div role="status" className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-rule border-s-4 border-s-primary-strong bg-primary-wash px-5 py-4">
+          <Clock size={20} className="shrink-0 text-primary-strong" aria-hidden />
+          <p className="min-w-0 flex-1">
+            {t('queue.awaitingAi', { count: awaiting })}{' '}
+            <Link href="/review/upload-status" className="font-medium text-primary-strong underline underline-offset-2">
+              {t('queue.awaitingAiLink')}
+            </Link>
+          </p>
+        </div>
+      )}
 
       <section className="mb-8 rounded-2xl border border-rule bg-paper-2 p-5">
         <h2 className="font-display text-2xl">{t('review3.myDrafts')}</h2>

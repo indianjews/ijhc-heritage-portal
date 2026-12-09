@@ -16,8 +16,12 @@ export const ArchiveItemBody = z
     name: z.string().trim().min(1).max(200),
     /** The sidecar .txt, when there is one. */
     description: z.string().max(MAX_SIDECAR_CHARS).optional(),
-    /** True when a .txt describes the item: no AI reading is queued. */
-    skipAi: z.boolean(),
+    /** True when a .txt was found beside the item; `description` then carries it. */
+    hasText: z.boolean(),
+    /** The batch this upload belongs to (POST /api/archive-batches). */
+    batchId: z.string().uuid(),
+    /** The folder the files came from, as the browser gave it. Sanitised by the route. */
+    folderPath: z.string().max(2000).optional(),
     period: z.string().trim().max(40).optional(),
     periodUnknown: z.boolean(),
     creditRequired: z.boolean({ message: 'bulk.err.credit' }),
@@ -34,8 +38,8 @@ export const ArchiveItemBody = z
       ctx.addIssue({ code: 'custom', path: [field === 'collector' ? 'collectorName' : field], message: key });
     }
     if (body.periodUnknown && body.period?.trim()) ctx.addIssue({ code: 'custom', path: ['period'], message: 'bulk.err.periodBoth' });
-    // Skipping the reading is only justified by a description to read instead.
-    if (body.skipAi && !body.description?.trim()) ctx.addIssue({ code: 'custom', path: ['description'], message: 'archive.err.noText' });
+    // "Has text" with no text would tell the reading there is context when there is none.
+    if (body.hasText && !body.description?.trim()) ctx.addIssue({ code: 'custom', path: ['description'], message: 'archive.err.noText' });
   });
 
 export type ArchiveItem = z.infer<typeof ArchiveItemBody>;

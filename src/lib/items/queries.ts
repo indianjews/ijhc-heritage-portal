@@ -441,8 +441,13 @@ export async function getItemDetail(id: string): Promise<ItemDetail | null> {
   const files = orderedFiles(item_files as FileRow[]);
   const row = item as Item;
 
+  // The folder it was uploaded from (0044). RLS returns it to experts only;
+  // before 0044 the table does not exist, and the row simply has none.
+  const { data: path } = await supabase.from('item_archive_paths').select('folder_path').eq('item_id', id).maybeSingle();
+
   return {
     ...row,
+    internal_folder_path: (path?.folder_path as string | undefined) ?? null,
     file: files[0] ?? null,
     files,
     analysis: analysisFor((ai_analyses as AiAnalysis[]) ?? [], files[0] ?? null),
@@ -488,14 +493,27 @@ export async function listItemEvents(itemId: string): Promise<ItemEvent[]> {
   return (data ?? []) as ItemEvent[];
 }
 
-/** Counts for the review queue badge. */
+/**
+ * Counts for the review queue badge: the queue as /review shows it, without
+ * items still waiting for their background reading. (An item with one failed
+ * page and one queued page is shown but not counted; the badge errs low.)
+ */
 export async function countReviewQueue(): Promise<number> {
   const supabase = await createServerSupabase();
-  const { count, error } = await supabase
-    .from('items')
-    .select('id', { count: 'exact', head: true })
-    .in('status', REVIEW_QUEUE_STATUSES)
-    .is('deleted_at', null);
+  const [all, awaiting] = await Promise.all([
+    supabase.from('items').select('id', { count: 'exact', head: true })
+      .in('status', REVIEW_QUEUE_STATUSES).is('deleted_at', null),
+    countAwaitingBackgroundReading(),
+  ]);
+  if (all.error) throw all.error;
+  return Math.max(0, (all.count ?? 0) - awaiting);
+}
+
+/** Records in the review queue with a reading still `queued` (hidden from /review until read). */
+export async function countAwaitingBackgroundReading(): Promise<number> {
+  const supabase = await createServerSupabase();
+  const { count, error } = await supabase.from('items').select('id, ai_analyses!inner(id)', { count: 'exact', head: true })
+    .in('status', REVIEW_QUEUE_STATUSES).is('deleted_at', null).eq('ai_analyses.status', 'queued');
   if (error) throw error;
   return count ?? 0;
 }

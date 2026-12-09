@@ -10,6 +10,11 @@ import {
   readingLanguage,
   type QueueSettings,
 } from './ai-queue-policy';
+import { planQueue, type PlannedBatch, type QueuedCandidate } from './ai-queue-plan';
+import { readPages } from './queries';
+import { israelHour } from '@/lib/upload/batch-schedule';
+import { markBatchesProcessed } from '@/lib/batches/mutations';
+import { isMigrationMissing } from '@/lib/batches/errors';
 
 /**
  * The quiet-hours reading of queued analyses (bulk upload, 0041).
@@ -75,22 +80,82 @@ interface QueuedRow {
   id: string;
   item_id: string;
   file_id: string;
-  items: { title: string; contributor_description: string | null; source_url: string | null; contributor_language: string | null };
+  items: {
+    title: string; contributor_description: string | null; source_url: string | null;
+    contributor_language: string | null; archive_batch_id?: string | null;
+  };
   item_files: { storage_path: string; file_name: string; mime_type: string };
 }
 
-/** The oldest queued readings, a page at a time. */
-async function nextQueued(admin: Admin, limit: number): Promise<QueuedRow[]> {
-  const { data, error } = await admin.from('ai_analyses')
-    .select('id, item_id, file_id, items!inner(title, contributor_description, source_url, contributor_language, status, deleted_at), item_files!inner(storage_path, file_name, mime_type)')
+/**
+ * Every queued reading on a record still waiting for review, as id, age and
+ * batch only — 1000 rows a page. Before 0044 there is no batch column: every
+ * reading is then "no batch", exactly the behaviour before batches existed.
+ */
+async function queuedCandidates(admin: Admin): Promise<{ candidates: QueuedCandidate[]; batched: boolean }> {
+  const load = (columns: string) => readPages((from, to) => admin.from('ai_analyses')
+    .select(columns)
     .eq('status', 'queued')
     .is('items.deleted_at', null)
     .in('items.status', ['pending', 'shadow_gallery'])
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
-    .range(0, Math.max(0, limit - 1));
+    .range(from, to)) as unknown as Promise<{ id: string; created_at: string; items: { archive_batch_id?: string | null } }[]>;
+  try {
+    const rows = await load('id, created_at, items!inner(archive_batch_id, status, deleted_at)');
+    return { batched: true, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: r.items.archive_batch_id ?? null })) };
+  } catch (error) {
+    if (!isMigrationMissing(error)) throw error;
+    const rows = await load('id, created_at, items!inner(status, deleted_at)');
+    return { batched: false, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: null })) };
+  }
+}
+
+async function readBatches(admin: Admin, ids: string[]): Promise<PlannedBatch[]> {
+  const out: PlannedBatch[] = [];
+  for (let at = 0; at < ids.length; at += 100) {
+    const { data, error } = await admin.from('archive_batches')
+      .select('id, is_paused, active_from_hour, active_until_hour, last_processed_at')
+      .in('id', ids.slice(at, at + 100));
+    if (error) throw error;
+    out.push(...((data ?? []) as PlannedBatch[]));
+  }
+  return out;
+}
+
+/** Full rows for the planned readings, in the plan's order. */
+async function plannedRows(admin: Admin, ids: string[], batched: boolean): Promise<QueuedRow[]> {
+  if (!ids.length) return [];
+  const { data, error } = await admin.from('ai_analyses')
+    .select(`id, item_id, file_id, items!inner(title, contributor_description, source_url, contributor_language${batched ? ', archive_batch_id' : ''}), item_files!inner(storage_path, file_name, mime_type)`)
+    .in('id', ids);
   if (error) throw error;
-  return (data ?? []) as unknown as QueuedRow[];
+  const byId = new Map(((data ?? []) as unknown as QueuedRow[]).map((row) => [row.id, row]));
+  return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+}
+
+/** The folder each archive item came from (experts-only table, read here as the service role). */
+async function folderPaths(admin: Admin, itemIds: string[]): Promise<Map<string, string>> {
+  const paths = new Map<string, string>();
+  if (!itemIds.length) return paths;
+  const { data, error } = await admin.from('item_archive_paths').select('item_id, folder_path').in('item_id', [...new Set(itemIds)]);
+  if (error) {
+    if (isMigrationMissing(error)) return paths;
+    throw error;
+  }
+  for (const row of data ?? []) paths.set(row.item_id as string, row.folder_path as string);
+  return paths;
+}
+
+/**
+ * A .txt can hold a whole transcription (100,000 characters). The reading
+ * gets the first 20,000 — plenty to date and place a scan — and is told it
+ * was cut. The stored text is never shortened.
+ */
+export const MAX_CONTEXT_CHARS = 20_000;
+export function contextText(text: string | null): string | undefined {
+  if (!text?.trim()) return undefined;
+  return text.length > MAX_CONTEXT_CHARS ? `${text.slice(0, MAX_CONTEXT_CHARS)} […]` : text;
 }
 
 /** Takes the row for this run, or returns null if another run already did. */
@@ -120,6 +185,9 @@ async function attachedMedia(admin: Admin, itemId: string, sourceUrl: string | n
 
 export interface QueueRunResult {
   skipped?: 'busy' | 'quota_reserve' | 'disabled';
+  /** The Israel hour the batch windows were judged at. */
+  israelHour?: number;
+  batches?: { eligible: number; paused: number; outOfHours: number; read: number };
   attempted: number;
   allowance: number;
   recentLive: number;
@@ -148,9 +216,17 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     return { ...base, skipped: decision.reason, attempted: 0, allowance: 0, remainingPending: await countQueued(admin) };
   }
 
+  const hour = israelHour(new Date(started));
+  const { candidates, batched } = await queuedCandidates(admin);
+  const batchIds = [...new Set(candidates.map((c) => c.batchId).filter((id): id is string => Boolean(id)))];
+  const plan = planQueue(candidates, batched ? await readBatches(admin, batchIds) : [], hour, decision.allowance + 5);
+  const rows = await plannedRows(admin, plan.order, batched);
+  const paths = await folderPaths(admin, rows.filter((r) => r.items.archive_batch_id).map((r) => r.item_id));
+  const touched = new Set<string>();
+
   let attempted = 0;
-  // A few extra rows, in case some are claimed by an overlapping run.
-  for (const row of await nextQueued(admin, decision.allowance + 5)) {
+  // A few extra rows were planned, in case some are claimed by an overlapping run.
+  for (const row of rows) {
     if (attempted >= decision.allowance || now() - started > QUEUE_START_BUDGET_MS) break;
 
     if (isVideo(row.item_files.mime_type)) {
@@ -164,11 +240,17 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     const lease = await claim(admin, row.id);
     if (!lease) continue;
     attempted += 1;
+    const batchId = row.items.archive_batch_id ?? null;
+    if (batchId) touched.add(batchId);
 
     await readInBackground({
       itemId: row.item_id,
       title: row.items.title,
-      known: row.items.contributor_description ?? undefined,
+      known: contextText(row.items.contributor_description),
+      // Archive items only: the folder, and that the note is the .txt beside the scan.
+      archiveContext: batchId
+        ? { folderPath: paths.get(row.item_id) ?? null, textFromSidecar: Boolean(row.items.contributor_description?.trim()) }
+        : undefined,
       language: readingLanguage(row.items.contributor_language),
       attachedMedia: await attachedMedia(admin, row.item_id, row.items.source_url),
       files: [{
@@ -182,5 +264,11 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     }, started);
   }
 
-  return { ...base, attempted, allowance: decision.allowance, remainingPending: await countQueued(admin) };
+  await markBatchesProcessed([...touched], new Date(now()));
+
+  return {
+    ...base, attempted, allowance: decision.allowance, israelHour: hour,
+    batches: { eligible: plan.eligibleBatches, paused: plan.pausedBatches, outOfHours: plan.outOfHoursBatches, read: touched.size },
+    remainingPending: await countQueued(admin),
+  };
 }
