@@ -96,5 +96,6 @@ invisible.
 A batch chooses *when* it may be read; the run decides *how much*:
 `AI_QUEUE_PER_RUN` (default 4), the daily room `AI_DAILY_BUDGET − AI_QUEUE_RESERVE`
 (20 − 8), the busy check, and a 200-second start budget inside the 300-second
-function. With the current once-a-night schedule (23:30 UTC), only hours that
-include 01:30 (winter) / 02:30 (summer) Israel time ever meet a run.
+function. The queue runs every hour (GitHub Actions, 09.12.2026; the daily
+Vercel cron stays as a fallback), so any batch hours are met by a run; the
+daily room still caps how much is read per day.

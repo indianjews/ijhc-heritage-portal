@@ -116,7 +116,7 @@ order they appear in `TABLES` in `scripts/backup.ts` (parents before children).
 **Take a fresh backup before restoring anything.** A restore over live data is
 itself destructive.
 
-### The quiet-hours AI queue (`/api/cron/process-pending-ai`, 23:30 UTC)
+### The quiet-hours AI queue (`/api/cron/process-pending-ai`, hourly)
 
 Items from `/review/bulk-upload` and `/archive-upload` are saved without
 calling the model; each image's and PDF's `ai_analyses` row is `queued`. This
@@ -133,11 +133,39 @@ allowance is shared round-robin: no-batch first, then batches by
 `last_processed_at`, oldest first. Experts pause, resume and set hours on
 `/review/upload-status`.
 
-The schedule is **once a night**, 23:30 UTC = 01:30 Israel time in winter,
-02:30 in summer. A batch whose hours do not include that hour is never read
-until they do (the status screen warns as the hours are chosen). Every
-cron in `vercel.json` is daily; an hourly schedule needs a Vercel plan that
-allows it (Hobby refuses to deploy one) — check the plan before changing it.
+The schedule is **every hour**, from the GitHub Actions workflow
+`.github/workflows/ai-queue.yml` (`0 * * * *`), so daytime hours such as
+09–17 work. The daily Vercel cron (`vercel.json`, 23:30 UTC) stays as a
+fallback; Vercel's free plan allows only daily crons. Two runs at once are
+harmless: each reading is claimed with a conditional update, and the
+workflow's `concurrency: ai-queue` keeps its own runs from overlapping.
+
+Running hourly does not raise the daily spend: every run still obeys
+`AI_QUEUE_PER_RUN` (4), the daily room `AI_DAILY_BUDGET − AI_QUEUE_RESERVE`
+(20 − 8 = 12) and the busy check. Hourly runs spread those 12 across the day,
+inside each batch's hours. To read more per day, raise `AI_DAILY_BUDGET` —
+only once Gemini billing allows it.
+
+**Setting up the workflow (once).** In GitHub: the repository → Settings →
+Secrets and variables → Actions → New repository secret, twice:
+
+| Secret | Value |
+|---|---|
+| `PRODUCTION_URL` | `https://archive.indianjews.org` (no trailing path) |
+| `CRON_SECRET` | the same value as `CRON_SECRET` in the Vercel project's environment variables |
+
+**Testing it.** Actions → "AI queue (hourly)" → Run workflow (on `master`).
+The run's log and summary show the route's answer — `attempted`,
+`skipped`, `remainingPending`, `israelHour`, `batches` — never the secret.
+A missing secret fails the first step and names it; a wrong `CRON_SECRET`
+fails with `unauthenticated` (401); `skipped: "not the cron home"` means
+`PRODUCTION_URL` points at a deployment without `CRON_HOME=1`.
+
+GitHub's own limits: a scheduled workflow runs only from the default branch
+(`master`), so nothing runs hourly until this is merged; runs on the hour
+are often a few minutes late at busy times; and in a public repository
+GitHub disables schedules after 60 days with no commits — re-enable it under
+Actions if that happens.
 
 Each reading is **one file**, not one item: a ten-page letter is ten readings.
 A long `.txt` is given to the model cut at 20,000 characters; the stored text
@@ -153,9 +181,10 @@ It answers with one of:
 | `skipped: "quota_reserve"` | today's usage (US Pacific day, counted from `ai_analyses` like `npm run quota`) plus this run would eat into `AI_QUEUE_RESERVE` (default 8) of `AI_DAILY_BUDGET` (default 20) | nothing, or raise `AI_DAILY_BUDGET` once billing is on |
 | `skipped: "disabled"` | `AI_QUEUE_PER_RUN=0` | — |
 
-`remainingPending` is how many queued readings are left. At the default four
-a night, 40 queued files take ten nights; raise `AI_QUEUE_PER_RUN` (max 10)
-or run the cron by hand at a quiet hour:
+`remainingPending` is how many queued readings are left. At the default
+limits (12 a day), 120 queued files take about ten days; raise
+`AI_DAILY_BUDGET` (and `AI_QUEUE_PER_RUN`, max 10) once billing allows, or
+run it by hand — "Run workflow" in Actions, or:
 
 ```bash
 curl -s -H "Authorization: Bearer $CRON_SECRET" https://archive.indianjews.org/api/cron/process-pending-ai

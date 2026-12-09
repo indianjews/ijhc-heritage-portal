@@ -46,23 +46,6 @@ export function validateHours(from: number | null, until: number | null): HoursE
 }
 
 /**
- * The cron's schedule (vercel.json, `30 23 * * *`), as the Israel hours it
- * lands on. Israel is UTC+2 in winter and UTC+3 in summer, so a 23:30 UTC run
- * is 01:30 or 02:30. Shown on the status screen so a window that never meets
- * a run is visible before anyone waits for it.
- */
-export const QUEUE_CRON_UTC = { hour: 23, minute: 30 } as const;
-
-export function cronIsraelHours(): number[] {
-  return [2, 3].map((offset) => (QUEUE_CRON_UTC.hour + offset) % 24);
-}
-
-/** True when a batch with these hours can ever be reached by the current schedule. */
-export function windowMeetsCron(from: number | null, until: number | null): boolean {
-  return cronIsraelHours().some((hour) => hourInWindow(from, until, hour));
-}
-
-/**
  * Round-robin over lanes: one from each in turn, until `cap` are taken or
  * every lane is empty. Lanes are served in the order given — the caller puts
  * the batch served longest ago first — so a large batch cannot starve a small
