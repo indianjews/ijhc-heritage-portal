@@ -7,12 +7,13 @@ import { getMessages } from '@/lib/i18n';
 /**
  * The quiet-hours reading of queued analyses (bulk upload, 0041).
  *
- * Called every hour by the GitHub Actions workflow .github/workflows/ai-queue.yml,
+ * Called every 10 minutes by the GitHub Actions workflow .github/workflows/ai-queue.yml,
  * and once a night by vercel.json (23:30 UTC) as a fallback. Overlapping calls
  * are safe: each reading is claimed with a conditional update. Guarded twice
  * more inside: it skips when people are using the archive (`busy`) or when
  * today's allowance is down to the reserve kept for them (`quota_reserve`),
- * so calling it hourly never spends more per day. See
+ * so calling it often never spends more per day. A run stops claiming work
+ * after AI_QUEUE_SOFT_LIMIT_MS (220 s; maxDuration is 300). See
  * src/lib/items/ai-queue-policy.ts and docs/RUNBOOK.md.
  */
 export const maxDuration = 300;

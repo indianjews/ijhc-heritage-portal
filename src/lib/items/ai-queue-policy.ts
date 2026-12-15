@@ -21,13 +21,30 @@ export interface QueueSettings {
   dailyBudget: number;
   /** Of those, kept back for live contributors. */
   reserve: number;
-  /** At most this many queued readings per run. */
+  /** At most this many queued readings per run (0–20). */
   perRun: number;
+  /**
+   * Stop claiming new work this long after the run began (ms). The route has
+   * 300 s; a reading started just before this still ends by its own 280 s
+   * deadline (background-reading.ts). Optional so a hand-built settings object
+   * gets the default.
+   */
+  softLimitMs?: number;
   /** This many live readings in the window means someone is using the archive. */
   busyThreshold: number;
   /** How far back "recent" looks. */
   recentWindowMs: number;
 }
+
+/**
+ * When a background reading must be done, counted from the start of the
+ * function that runs it: 280 s, against the platform's 300. The queue run
+ * bounds every model call by it; background-reading.ts uses the same number.
+ */
+export const RUN_DEADLINE_MS = 280_000;
+
+/** 220 s: leaves 80 s before Vercel's 300 s, and 60 s before every reading's own 280 s deadline. */
+export const DEFAULT_SOFT_LIMIT_MS = 220_000;
 
 function int(raw: string | undefined, fallback: number, min: number, max: number): number {
   if (!raw?.trim()) return fallback;
@@ -40,9 +57,12 @@ export function queueSettings(env: Record<string, string | undefined> = process.
   return {
     dailyBudget: int(env.AI_DAILY_BUDGET, 20, 0, 10_000),
     reserve: int(env.AI_QUEUE_RESERVE, 8, 0, 10_000),
-    perRun: int(env.AI_QUEUE_PER_RUN, 4, 0, 10),
+    // Up to 20 (15.12.2026: was 10). The soft time limit, not this number,
+    // is what keeps a heavy run inside the function's five minutes.
+    perRun: int(env.AI_QUEUE_PER_RUN, 4, 0, 20),
     busyThreshold: int(env.AI_QUEUE_BUSY_THRESHOLD, 2, 1, 1_000),
     recentWindowMs: 20 * 60_000,
+    softLimitMs: int(env.AI_QUEUE_SOFT_LIMIT_MS, DEFAULT_SOFT_LIMIT_MS, 30_000, 260_000),
   };
 }
 

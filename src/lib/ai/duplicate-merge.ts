@@ -104,7 +104,11 @@ export function compareResultFrom(raw: Record<string, unknown>): CompareResult {
   return { hasNewInfo: raw.hasNewInfo, whatsNew: raw.hasNewInfo ? whatsNew : [], mergedDraft };
 }
 
-export async function compareTexts(input: DuplicateTexts, signal?: AbortSignal): Promise<CompareResult> {
+/**
+ * `deadline`, when given, is when the caller's function must have its answer
+ * (the queue run's own); the call never runs past it, nor past 90 s.
+ */
+export async function compareTexts(input: DuplicateTexts, signal?: AbortSignal, deadline?: number): Promise<CompareResult> {
   const { response } = await withFallback(client(), (model) => ({
     model,
     contents: [{ role: 'user', parts: blocks(input) }],
@@ -122,7 +126,7 @@ export async function compareTexts(input: DuplicateTexts, signal?: AbortSignal):
       },
       temperature: 0.1,
     },
-  }), Date.now() + DEADLINE_MS, signal);
+  }), Math.min(Date.now() + DEADLINE_MS, deadline ?? Infinity), signal);
   return compareResultFrom(parse(response.text));
 }
 

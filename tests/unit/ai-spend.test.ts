@@ -16,12 +16,28 @@ const st = vi.hoisted(() => ({
   rows: [] as { id: string; created_at: string; uploaded_by: string | null }[],
   counts: { recent: 0, created: 0, retried: 0, expertCreated: 0, expertRetried: 0 },
   jobs: [] as Row[],
+  /** The run's clock (ms) for the soft time guard; each reading or check advances it by tickMs. */
+  clock: 0,
+  tickMs: 0,
+  /** Duplicate texts queued for the background check (0046). */
+  enrichments: [] as { id: string; created_at: string; submitted_by: string | null }[],
+  compareDeadlines: [] as (number | undefined)[],
+  /** Every update to ai_analyses: claims only, never a failure for what was left. */
+  analysisUpdates: [] as Row[],
   mail: vi.fn(async (mail: { to: string; subject: string }) => Boolean(mail)),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {} }), headers: async () => new Headers() }));
 vi.mock('@/lib/mail', () => ({ sendMail: st.mail, mailConfigured: () => true }));
-vi.mock('@/lib/items/background-reading', () => ({ readInBackground: vi.fn(async (job: Row) => { st.jobs.push(job); }) }));
+vi.mock('@/lib/items/background-reading', () => ({
+  readInBackground: vi.fn(async (job: Row) => { st.jobs.push(job); st.clock += st.tickMs; }),
+}));
+vi.mock('@/lib/ai/duplicate-merge', () => ({
+  compareTexts: vi.fn(async (_input: unknown, _signal: unknown, deadline?: number) => {
+    st.compareDeadlines.push(deadline); st.clock += st.tickMs;
+    return { hasNewInfo: false, whatsNew: [], mergedDraft: '' };
+  }),
+}));
 vi.mock('@/lib/batches/mutations', () => ({ markBatchesProcessed: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => {
   type Filter = [string, string, unknown];
@@ -53,7 +69,10 @@ vi.mock('@/lib/supabase/admin', () => {
         if (since >= '2026-12-15T09') return { count: st.counts.recent, error: null };
         return { count: experts ? st.counts.expertCreated : st.counts.created, error: null };
       }
-      if (q.op === 'update') return { data: q.returning ? [{ retry_count: 0, last_retry_at: '2026-12-15T10:00:00Z' }] : null, error: null };
+      if (q.op === 'update') {
+        st.analysisUpdates.push(q.values!);
+        return { data: q.returning ? [{ retry_count: 0, last_retry_at: '2026-12-15T10:00:00Z' }] : null, error: null };
+      }
       const ids = has('in', 'id')?.[2] as string[] | undefined;
       if (ids) {
         return {
@@ -69,6 +88,15 @@ vi.mock('@/lib/supabase/admin', () => {
         return { data: st.rows.slice(range[0], range[1] + 1).map((r) => ({ id: r.id, created_at: r.created_at, items: { archive_batch_id: null, uploaded_by: r.uploaded_by } })), error: null };
       }
     }
+    if (table === 'duplicate_enrichments') {
+      if (q.head) return { count: 0, error: null };
+      if (q.op === 'update') {
+        const id = has('eq', 'id')?.[2];
+        return { data: q.returning ? [{ id, new_text: 'New.', existing_item_id: 'item-x' }] : [], error: null };
+      }
+      if (range) return { data: st.enrichments.slice(range[0], range[1] + 1).map((e) => ({ ...e, archive_batch_id: null })), error: null };
+    }
+    if (table === 'items') return { data: single ? { title: 'x', description: 'Old.', contributor_description: null } : [], error: null };
     return { data: [], error: null };
   };
   const chain = (table: string) => {
@@ -81,6 +109,7 @@ vi.mock('@/lib/supabase/admin', () => {
       is(k: string, v: unknown) { q.filters.push(['is', k, v]); return c; },
       in(k: string, v: unknown) { q.filters.push(['in', k, v]); return c; },
       gte(k: string, v: unknown) { q.filters.push(['gte', k, v]); return c; },
+      or() { return c; },
       order() { return c; },
       range(from: number, to: number) { return Promise.resolve(resolve(table, q, false, [from, to])); },
       maybeSingle() { return Promise.resolve(resolve(table, q, true)); },
@@ -122,6 +151,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   st.spend.clear(); st.ledgerMissing = false; st.rows = []; st.jobs = [];
+  st.clock = NOW.getTime(); st.tickMs = 0; st.enrichments = []; st.compareDeadlines = []; st.analysisUpdates = [];
   st.profiles = [
     { id: 'admin-1', email: 'admin@example.org', role: 'admin' },
     { id: 'admin-2', email: 'second@example.org', role: 'admin' },
@@ -284,5 +314,53 @@ describe('which files of an item are duplicates', () => {
   it('leaves out known checksums and repeats within the item, keeping order', () => {
     expect(splitDuplicates(['a', 'b', 'a', 'c', 'd'], new Set(['c']))).toEqual({ keep: [0, 1, 4], skipped: [2, 3] });
     expect(splitDuplicates(['x'], new Set(['x']))).toEqual({ keep: [], skipped: [0] });
+  });
+});
+
+// ── the soft time guard (220 s) ────────────────────────────────────────────
+describe('the soft time guard', () => {
+  const experts = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, created_at: `2026-12-01T00:00:0${i}Z`, uploaded_by: 'exp-1' }));
+  const run = (extra: Partial<typeof QUIET> & { softLimitMs?: number } = {}) =>
+    processQueuedReadings({ settings: { ...QUIET, perRun: 20, ...extra }, now: () => st.clock });
+
+  it('stops claiming once 220 s have passed, and leaves the rest queued — nothing marked failed', async () => {
+    st.rows = experts(6);
+    st.tickMs = 100_000; // each reading takes 100 s
+    const result = await run();
+    // Claimed at 0 s, 100 s and 200 s; at 300 s the guard stops it.
+    expect(result).toMatchObject({ attempted: 3, stopReason: 'time_budget_reached', elapsedMs: 300_000 });
+    expect(st.jobs).toHaveLength(3);
+    expect(st.analysisUpdates).toHaveLength(3);
+    expect(st.analysisUpdates.every((u) => u.status === 'pending')).toBe(true);
+  });
+
+  it('stops at exactly the limit, and the limit can be set', async () => {
+    st.rows = experts(6);
+    st.tickMs = 110_000;
+    expect(await run()).toMatchObject({ attempted: 2, stopReason: 'time_budget_reached' });
+    st.jobs = []; st.clock = NOW.getTime(); st.analysisUpdates = [];
+    expect(await run({ softLimitMs: 60_000 })).toMatchObject({ attempted: 1, stopReason: 'time_budget_reached' });
+  });
+
+  it('guards duplicate-text checks too, and bounds their model call by the run’s 280 s deadline', async () => {
+    st.rows = experts(1);
+    st.enrichments = [
+      { id: 'e1', created_at: '2026-12-01T00:00:05Z', submitted_by: 'exp-1' },
+      { id: 'e2', created_at: '2026-12-01T00:00:06Z', submitted_by: 'exp-1' },
+    ];
+    st.tickMs = 115_000;
+    const started = st.clock;
+    const result = await run();
+    // Reading at 0 s, check e1 at 115 s; at 230 s e2 is left queued for the next run.
+    expect(result).toMatchObject({ attempted: 2, stopReason: 'time_budget_reached', enrichments: { dismissed: 1 } });
+    expect(st.compareDeadlines).toEqual([started + 280_000]);
+  });
+
+  it('a light run ends with the plan, or with the per-run cap', async () => {
+    st.rows = experts(2);
+    expect(await run()).toMatchObject({ attempted: 2, stopReason: 'plan_done' });
+    st.jobs = [];
+    st.rows = experts(6);
+    expect(await run({ perRun: 4 })).toMatchObject({ attempted: 4, stopReason: 'per_run_cap' });
   });
 });

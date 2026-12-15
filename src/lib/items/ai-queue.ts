@@ -4,6 +4,8 @@ import { youtubeVideoId } from '@/lib/links/youtube';
 import { readInBackground } from './background-reading';
 import { isVideo } from './bulk-upload';
 import {
+  DEFAULT_SOFT_LIMIT_MS,
+  RUN_DEADLINE_MS,
   decideRun,
   pacificDayStart,
   queueSettings,
@@ -215,6 +217,9 @@ async function attachedMedia(admin: Admin, itemId: string, sourceUrl: string | n
 }
 
 export interface QueueRunResult {
+  stopReason?: StopReason;
+  /** How long the run spent before it stopped claiming (ms). */
+  elapsedMs?: number;
   /** Duplicate texts checked this run (0046): dismissed as nothing new, or sent to review. */
   enrichments?: { dismissed: number; forReview: number; failed: number };
   remainingEnrichments?: number;
@@ -234,8 +239,15 @@ export interface QueueRunResult {
   settings: QueueSettings;
 }
 
-/** Stop starting readings this long after the run began (route limit is 300 s). */
-export const QUEUE_START_BUDGET_MS = 200_000;
+/**
+ * Why a run stopped claiming work, when it stopped early or emptied the plan.
+ *   time_budget_reached  the soft time limit passed (AI_QUEUE_SOFT_LIMIT_MS, 220 s)
+ *   per_run_cap          AI_QUEUE_PER_RUN readings were started
+ *   cap_reached          the daily USD cap was reached mid-run
+ *   plan_done            nothing eligible was left in this run's plan
+ * Nothing left behind is marked: it stays queued for the next run.
+ */
+export type StopReason = 'time_budget_reached' | 'per_run_cap' | 'cap_reached' | 'plan_done';
 
 export async function processQueuedReadings(options: { now?: () => number; settings?: QueueSettings } = {}): Promise<QueueRunResult> {
   const now = options.now ?? Date.now;
@@ -277,16 +289,22 @@ export async function processQueuedReadings(options: { now?: () => number; setti
   const touched = new Set<string>();
 
   let attempted = 0;
+  let stopReason: StopReason = 'plan_done';
+  const softLimitMs = settings.softLimitMs ?? DEFAULT_SOFT_LIMIT_MS;
+  // When this function must have finished: every model call is bounded by it.
+  const runDeadline = started + RUN_DEADLINE_MS;
   // A few extra rows were planned, in case some are claimed by an overlapping run.
   for (const plannedId of plan.order) {
-    if (attempted >= decision.perRun || now() - started > QUEUE_START_BUDGET_MS) break;
+    if (attempted >= decision.perRun) { stopReason = 'per_run_cap'; break; }
+    // The soft time guard, checked before every claim — readings and duplicate checks alike.
+    if (now() - started >= softLimitMs) { stopReason = 'time_budget_reached'; break; }
     // The cap may be reached mid-run, by this run or by people uploading now.
-    if (attempted > 0 && (await checkSpendCap(new Date(now()))).capped) break;
+    if (attempted > 0 && (await checkSpendCap(new Date(now()))).capped) { stopReason = 'cap_reached'; break; }
 
     if (plannedId.startsWith(ENRICHMENT_PREFIX)) {
-      const checked = await checkEnrichment(admin, plannedId, new Date(now()));
+      const checked = await checkEnrichment(admin, plannedId, new Date(now()), runDeadline);
       if (checked === 'claimed_elsewhere') continue;
-      if (checked === 'cap_reached') break;
+      if (checked === 'cap_reached') { stopReason = 'cap_reached'; break; }
       attempted += 1;
       const batchOf = plan.batchOf.get(plannedId);
       if (batchOf) touched.add(batchOf);
@@ -337,6 +355,7 @@ export async function processQueuedReadings(options: { now?: () => number; setti
 
   return {
     ...base, attempted, allowance: decision.perRun, budgetRoom: decision.budgetRoom, israelHour: hour,
+    stopReason, elapsedMs: now() - started,
     batches: { eligible: plan.eligibleBatches, paused: plan.pausedBatches, outOfHours: plan.outOfHoursBatches, read: touched.size },
     remainingPending: await countQueued(admin),
     enrichments,

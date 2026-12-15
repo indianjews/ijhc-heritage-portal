@@ -311,7 +311,7 @@ describe('batch controls', () => {
     vi.unstubAllGlobals();
   });
 
-  it('daytime hours are an ordinary choice now that the queue runs hourly: no warning, no alert', () => {
+  it('daytime hours are an ordinary choice now that the queue runs every 10 minutes: no warning, no alert', () => {
     show();
     fireEvent.change(screen.getByLabelText(HE['batches.fromHour']), { target: { value: '9' } });
     fireEvent.change(screen.getByLabelText(HE['batches.untilHour']), { target: { value: '17' } });

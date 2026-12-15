@@ -18,6 +18,21 @@ describe('queueSettings', () => {
   });
 });
 
+describe('the per-run cap and the soft time limit', () => {
+  it('AI_QUEUE_PER_RUN goes up to 20 (15 recommended); the default stays 4', () => {
+    expect(queueSettings({}).perRun).toBe(4);
+    expect(queueSettings({ AI_QUEUE_PER_RUN: '15' }).perRun).toBe(15);
+    expect(queueSettings({ AI_QUEUE_PER_RUN: '20' }).perRun).toBe(20);
+    expect(queueSettings({ AI_QUEUE_PER_RUN: '21' }).perRun).toBe(4);
+  });
+
+  it('AI_QUEUE_SOFT_LIMIT_MS defaults to 220 s and stays between 30 s and 260 s', () => {
+    expect(queueSettings({}).softLimitMs).toBe(220_000);
+    expect(queueSettings({ AI_QUEUE_SOFT_LIMIT_MS: '180000' }).softLimitMs).toBe(180_000);
+    for (const nonsense of ['290000', '1000', 'soon']) expect(queueSettings({ AI_QUEUE_SOFT_LIMIT_MS: nonsense }).softLimitMs).toBe(220_000);
+  });
+});
+
 describe('decideQueue', () => {
   it('runs a full chunk on a quiet night with room to spare', () => {
     expect(decideQueue({ recentLive: 0, usedToday: 3, settings })).toEqual({ action: 'run', allowance: 4 });
