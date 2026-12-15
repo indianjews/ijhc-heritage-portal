@@ -249,7 +249,7 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
       const dropped = skipped.map((index) => input.files[index].storagePath);
       // The copies were uploaded before the check; they belong to nothing now.
       await admin.storage.from('heritage').remove(dropped).catch((error: unknown) => console.error('[items] duplicate copies not removed', error));
-      if (!keep.length) throw new AllFilesDuplicate(skippedDuplicates);
+      if (!keep.length) throw new AllFilesDuplicate(skippedDuplicates, checksums);
       input = { ...input, files: keep.map((index) => input.files[index]) };
       checksums = keep.map((index) => checksums[index]);
     }

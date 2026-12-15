@@ -53,6 +53,7 @@ export function MastheadShell({
   language,
   profile,
   queueCount,
+  duplicatesCount = 0,
   archiveUpload = false,
 }: {
   /** The mark and the Center's name, as a link home. */
@@ -63,6 +64,7 @@ export function MastheadShell({
   language: React.ReactNode;
   profile: Profile | null;
   queueCount: number;
+  duplicatesCount?: number;
   /** A pending account with an archive-upload window open today (0043). */
   archiveUpload?: boolean;
 }) {
@@ -245,7 +247,7 @@ export function MastheadShell({
           >
             <div className="min-h-0 overflow-hidden">
               <div className="mx-auto flex min-h-12 max-w-6xl items-center justify-center gap-4 px-6 py-1.5">
-                <ArchiveNav profile={profile} queueCount={queueCount} layout="bar" />
+                <ArchiveNav profile={profile} queueCount={queueCount} duplicatesCount={duplicatesCount} layout="bar" />
                 <PendingNotice profile={profile} />
                 <button
                   type="button"
@@ -273,7 +275,7 @@ export function MastheadShell({
         >
           <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4">
             <PrimaryNav layout="panel" archiveUpload={archiveUpload} />
-            <ArchiveNav profile={profile} queueCount={queueCount} layout="panel" />
+            <ArchiveNav profile={profile} queueCount={queueCount} duplicatesCount={duplicatesCount} layout="panel" />
             <PendingNotice profile={profile} />
             <div className="border-t border-rule pt-3">
               <AccountNav profile={profile} layout="panel" />

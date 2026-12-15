@@ -79,6 +79,12 @@ src/app/                      pages and API routes (App Router)
                               from /review and from the Archive menu (site-nav.tsx, experts/admins only)
   review/corrections/         private problem reports (0042: resolve/dismiss) and public corrections
                               awaiting a decision (from → to diff); linked from /review and the Archive menu
+  review/duplicates/          duplicate texts (0046): a known file sent again with different text. Card: the
+                              record's media on top; its text at inline-start; the new text, "what's new",
+                              and an editable draft at inline-end; Scan & Merge (AI), Merge & Enrich from
+                              Web (AI + Search grounding), Approve & update item (→ items.description,
+                              audited), Reject. Experts/admins only; linked from the Archive menu (badge)
+                              and a /review banner
   review/upload-status/       background reading by archive batch (0044): counters, each batch's
                               progress, pause/resume and Israel-time hours (batch-controls.tsx),
                               its items with folder path and AI state; linked from the Archive menu,
@@ -149,12 +155,18 @@ src/lib/
                               (getArchiveUploader: asks the DB), archive-item.ts (route body, Zod), batch-schedule.ts (Israel-hour windows, round-robin,
                               folder-path sanitising, default batch name), drop.ts (files from a drop; walks dropped
                               folders with webkitGetAsEntry so relativePath matches <input webkitdirectory>)
+  duplicates/                 duplicate texts (0046): record.ts (the three stages, service role), background.ts
+                              (the cron's check: claim, one compare call, auto_dismissed or pending_review),
+                              queries.ts / mutations.ts (the review screen, as the expert), guard.ts
+  text/normalize.ts           normalizeText / normalizedTextHash / duplicateStage (pure)
+  ai/duplicate-merge.ts       compareTexts (one structured call) and enrichFromWeb (Search grounding; sources
+                              from the grounding record); both through meteredClient
   batches/                    archive batches (0044): queries.ts (upload-status reads, as the expert),
                               mutations.ts (create = service role; update = expert session), progress.ts
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0045, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0046, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  hourly call of /api/cron/process-pending-ai (secrets PRODUCTION_URL, CRON_SECRET; RUNBOOK)
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
@@ -180,6 +192,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `record_corrections` | proposed corrections, objections | experts only; writes only via route |
 | `record_reports` | private "report a problem" from a record page (reason, details, reporter); open/resolved/dismissed (0042) | experts read and decide; writes only via route; **never** shown publicly, no anon grant |
 | `archive_batches` | one per `/archive-upload` submission (מאגר): name, `source` browser/google_drive, `created_by`, `is_paused`, `active_from_hour`/`active_until_hour` (Israel time, inclusive, NULL = any hour, wraps midnight), `last_processed_at` (0044) | experts read; experts update name/pause/hours only (column grants); created by the upload route as the service role; **no** anon or pending access |
+| `duplicate_enrichments` | a known file's new text, against the existing record (0046): `source` standard/archive_upload, `status` queued_ai → pending_review / auto_dismissed → merged / rejected; AI `ai_whats_new`, `ai_merged_draft`, `ai_web_enriched_draft` + `ai_web_sources`; unique (record, normalized-text hash) | experts and administrators only (RLS); written by the upload routes and the cron as the service role |
 | `ai_daily_spend` | one row per Israel date: input/output tokens, `estimated_usd`, `cap_alert_sent_at` (0045); added to only by `increment_ai_daily_spend()` | administrators read; service role writes; **never** anon, pending or experts |
 | `item_archive_paths` | an archive item's sanitised folder path ("1954/Bombay/Wedding") (0044). Not a column of `items` on purpose: every `items` column of a published row is readable by `anon` through PostgREST | experts read (workbench, status screen); written by the service role; **never** public |
 | `profiles` | `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
@@ -201,10 +214,12 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
 | `/api/items/[id]/reread`, `/api/cron/reread` | retry a failed reading (cron daily 01:15 UTC, ≤ `AI_RETRY_DAILY`, 3 tries max) | expert / cron secret |
 | `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Archive upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
+| `POST /api/items/archive-upload/enrichment` | an archive item whose files the pre-check found already in the archive: its .txt only, no upload — the three stages; answers the stage, never the record; 409 `not_duplicate` → the browser uploads as usual | whoever may archive-upload, into their own batch |
+| `POST /api/duplicates/[id]/scan-merge`, `/web-enrich`, `/approve`, `/reject` | the expert's actions on a duplicate text: one metered compare call; one metered Search-grounded call; the edited text onto `items.description` (canEditRecord + RLS, audited `edited`); set aside | expert (`getCurrentVolunteer`): 401 signed out, 403 pending; AI routes 429 `cap_reached` at the daily cap |
 | `DELETE /api/archive-batches/[id]` | cancel & delete a batch: its unpublished items (and their files, readings, folder paths) are deleted, published ones kept and detached; answers `{deleted, kept, storageLeft}` | admin (`getCurrentAdmin`) + `cancel_archive_batch()` checks `is_admin()` (0045) + page shows the button to admins only |
 | `POST /api/items/archive-upload/duplicates` | which of up to 500 SHA-256 checksums the archive already holds (live records' files, or queued readings) — checksums only, never which record | whoever may archive-upload |
 | `PATCH /api/archive-batches/[id]` | pause/resume, rename, or set active hours (`hours: {from, until}`, both or neither, 0–23) | expert (`getCurrentVolunteer`) + RLS `archive_batches_expert_update` + column grants |
-| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; files the archive already holds are left out (checked on the stored bytes; 409 `duplicate` when nothing is left) unless an **admin** sends `allowDuplicates`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
+| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; files the archive already holds are left out (checked on the stored bytes) unless an **admin** sends `allowDuplicates`; when every file is known, the three stages run on its text (0046) and the answer is `{ duplicate: no_text | identical | enrichment }`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
 | `PATCH /api/manage/accounts/[id]` `{archiveUploadFrom, archiveUploadUntil}` | set or clear a pending account's archive-upload window; both dates or neither, from ≤ until; 409 if the account is not pending | admin |
 | `POST /api/items/bulk-upload-item` | one item of an expert bulk upload: Zod (`src/lib/items/bulk-upload.ts`, shared with the screen), granted files only, forces `pending`, no category, `uploaded_by` = expert, period/credit from the expert; images and PDFs get a `queued` reading, videos none; 503 `migration_required` until 0041 | expert (`getCurrentVolunteer`) |
 | `GET /api/cron/process-pending-ai` | reads queued analyses every hour (GitHub Actions `.github/workflows/ai-queue.yml`; `vercel.json` 23:30 UTC as a daily fallback); archive-batch readings only when the batch is unpaused and the Israel hour is in its window, shared round-robin across batches (`ai-queue-plan.ts`), `last_processed_at` stamped; archive items get an `<archive-context>` block (folder path, .txt marker) and the .txt, cut at 20,000 characters, as the note; skips if ≥ `AI_QUEUE_BUSY_THRESHOLD` live readings in 20 min (`busy`) or if today's Pacific-day usage would eat into `AI_QUEUE_RESERVE` of `AI_DAILY_BUDGET` (`quota_reserve`); ≤ `AI_QUEUE_PER_RUN` per run; sends the expert's notes and an `<attached-media>` note for video/YouTube, never video bytes (`src/lib/items/ai-queue*.ts`) | cron secret + `CRON_HOME=1` |

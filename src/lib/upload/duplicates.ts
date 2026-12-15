@@ -37,10 +37,43 @@ export async function findArchivedChecksums(checksums: string[]): Promise<Set<st
   return found;
 }
 
+/**
+ * For each known checksum, the record that holds it — the oldest live one —
+ * for the duplicate-enrichment stages (0046). Server-side only: the answer
+ * names records, and it is never sent to a pending account or a visitor.
+ */
+export async function findArchivedMatches(checksums: string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(checksums.filter((c) => SHA256.test(c)))];
+  const matches = new Map<string, { itemId: string; at: string }>();
+  const keep = (checksum: string, itemId: string, at: string) => {
+    const known = matches.get(checksum);
+    if (!known || at < known.at) matches.set(checksum, { itemId, at });
+  };
+  const admin = createAdminSupabase();
+  for (let at = 0; at < wanted.length; at += 100) {
+    const chunk = wanted.slice(at, at + 100);
+    const [onRecords, queued] = await Promise.all([
+      admin.from('item_files').select('checksum, item_id, items!inner(status, deleted_at, created_at)')
+        .in('checksum', chunk).is('items.deleted_at', null).in('items.status', LIVE_STATUSES),
+      admin.from('ai_analyses').select('item_id, item_files!inner(checksum), items!inner(created_at, deleted_at)')
+        .eq('status', 'queued').in('item_files.checksum', chunk).is('items.deleted_at', null),
+    ]);
+    if (onRecords.error) throw onRecords.error;
+    if (queued.error) throw queued.error;
+    for (const row of (onRecords.data ?? []) as unknown as { checksum: string; item_id: string; items: { created_at: string } }[]) {
+      keep(row.checksum, row.item_id, row.items.created_at);
+    }
+    for (const row of (queued.data ?? []) as unknown as { item_id: string; item_files: { checksum: string }; items: { created_at: string } }[]) {
+      keep(row.item_files.checksum, row.item_id, row.items.created_at);
+    }
+  }
+  return new Map([...matches].map(([checksum, { itemId }]) => [checksum, itemId]));
+}
+
 /** Thrown by createItem when every file of an item is already in the archive. */
 export class AllFilesDuplicate extends Error {
   readonly code = 'duplicate';
-  constructor(readonly fileNames: string[]) {
+  constructor(readonly fileNames: string[], readonly checksums: string[] = []) {
     super('Every file of this item is already in the archive.');
     this.name = 'AllFilesDuplicate';
   }

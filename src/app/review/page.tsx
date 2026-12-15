@@ -2,7 +2,8 @@ import { ReviewQueue } from '@/components/review-queue';
 import { canEditRecord } from '@/lib/items/edit-permission';
 import { listReviewDrafts } from '@/lib/items/queries';
 import Link from 'next/link';
-import { Clock } from 'lucide-react';
+import { Clock, CopyCheck } from 'lucide-react';
+import { countPendingEnrichments } from '@/lib/duplicates/queries';
 import type { Metadata } from 'next';
 import { FilePreview } from '@/components/file-preview';
 import { EmptyState, StatusPill, buttonClass } from '@/components/primitives';
@@ -44,6 +45,7 @@ export default async function ReviewPage() {
   // until it finishes or fails (0044); the banner says how many and where to look.
   const items = queue.filter((item) => !awaitingBackgroundReading(item));
   const awaiting = queue.length - items.length;
+  const duplicates = volunteer ? await countPendingEnrichments() : 0;
 
 
   return (
@@ -74,6 +76,15 @@ export default async function ReviewPage() {
         )}
       </header>
 
+      {duplicates > 0 && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-rule border-s-4 border-s-primary-strong bg-primary-wash px-5 py-4">
+          <CopyCheck size={20} className="shrink-0 text-primary-strong" aria-hidden />
+          <p className="min-w-0 flex-1">
+            {t('dup.banner', { count: duplicates })}{' '}
+            <Link href="/review/duplicates" className="font-medium text-primary-strong underline underline-offset-2">{t('dup.bannerLink')}</Link>
+          </p>
+        </div>
+      )}
       {awaiting > 0 && (
         <div role="status" className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-rule border-s-4 border-s-primary-strong bg-primary-wash px-5 py-4">
           <Clock size={20} className="shrink-0 text-primary-strong" aria-hidden />

@@ -16,6 +16,8 @@ import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { FIELD_KEYS, isValidValue } from '@/lib/fields/registry';
 import { SUGGESTION_THRESHOLD } from '@/lib/fields/suggestions';
 import { createItem } from '@/lib/items/mutations';
+import { AllFilesDuplicate } from '@/lib/upload/duplicates';
+import { recordDuplicateText } from '@/lib/duplicates/record';
 import { readInBackground } from '@/lib/items/background-reading';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { CATEGORIES, COMMUNITIES } from '@/lib/types';
@@ -196,44 +198,69 @@ export async function POST(request: NextRequest) {
       return fail(403, 'forbidden', t('err.oneUploadNotOurs'));
     }
     const uploader = await getCurrentVolunteer();
-    const chosenKeywords = [...(body.contributorKeywords ?? []), ...body.suggestedKeywords];
-    const expertKeywords = uploader ? await ensureKeywords(chosenKeywords) : null;
-    const item = await createItem({
-      uploadedBy: uploader?.id ?? null,
-      contributorLanguage: body.contributorLanguage ?? null,
-      collectorName: body.collectorName || null,
-      collectorCreditRequired: body.collectorCreditRequired,
-      suggestedKeywords: uploader ? [] : body.suggestedKeywords,
-      title: body.title,
-      source: body.source?.trim() || null,
-      sourceUrl: body.sourceUrl?.trim() || null,
-      contributorEmail: body.contributorEmail?.trim() || null,
-      contributorFullName: body.contributorFullName?.trim() || null,
-      consentVersion: body.consentVersion,
-      contributorDescription: body.contributorDescription?.trim() || null,
-      contributorKeywords: expertKeywords ?? body.contributorKeywords ?? [],
-      aiRating: body.aiRating ?? null,
-      contributorFields: body.contributorFields ?? null,
-      files: body.files.map((file) => ({
-        storagePath: file.path,
-        fileName: file.fileName,
-        mimeType: file.mimeType,
-        byteSize: file.byteSize,
-        width: file.width ?? null,
-        height: file.height ?? null,
-        durationMs: file.durationMs ?? null,
-        previewPath: file.previewPath ?? null,
-        analysis: file.analysis as never,
-        analysisError: file.analysisError ?? null,
-        analysisPending: !file.analysis && file.analysisPending === true,
-        // A correction only means something beside a reading. Without one there
-        // is nothing to correct, and the text belongs in the description.
-        contributorText: file.analysis ? file.contributorText : undefined,
-        corrected: file.analysis
-          ? { ocrText: file.corrected?.ocrText || null, transcript: file.corrected?.transcript || null }
-          : null,
-      })),
-    });
+    /*
+     * A content expert's or an administrator's upload of a file the archive
+     * already holds (21.12.2026, 0046): no second record. The three stages —
+     * no text, the same text, new text kept for /review/duplicates. Anonymous
+     * and pending contributors keep their flow: they never query the archive
+     * (decision of PR #6), and a duplicate of theirs is flagged for experts
+     * on the record as before.
+     */
+    const createStandardItem = async () => {
+      const chosenKeywords = [...(body.contributorKeywords ?? []), ...body.suggestedKeywords];
+      const expertKeywords = uploader ? await ensureKeywords(chosenKeywords) : null;
+      return createItem({
+        uploadedBy: uploader?.id ?? null,
+        contributorLanguage: body.contributorLanguage ?? null,
+        collectorName: body.collectorName || null,
+        collectorCreditRequired: body.collectorCreditRequired,
+        suggestedKeywords: uploader ? [] : body.suggestedKeywords,
+        title: body.title,
+        source: body.source?.trim() || null,
+        sourceUrl: body.sourceUrl?.trim() || null,
+        contributorEmail: body.contributorEmail?.trim() || null,
+        contributorFullName: body.contributorFullName?.trim() || null,
+        consentVersion: body.consentVersion,
+        contributorDescription: body.contributorDescription?.trim() || null,
+        contributorKeywords: expertKeywords ?? body.contributorKeywords ?? [],
+        aiRating: body.aiRating ?? null,
+        contributorFields: body.contributorFields ?? null,
+        files: body.files.map((file) => ({
+          storagePath: file.path,
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          byteSize: file.byteSize,
+          width: file.width ?? null,
+          height: file.height ?? null,
+          durationMs: file.durationMs ?? null,
+          previewPath: file.previewPath ?? null,
+          analysis: file.analysis as never,
+          analysisError: file.analysisError ?? null,
+          analysisPending: !file.analysis && file.analysisPending === true,
+          // A correction only means something beside a reading. Without one there
+          // is nothing to correct, and the text belongs in the description.
+          contributorText: file.analysis ? file.contributorText : undefined,
+          corrected: file.analysis
+            ? { ocrText: file.corrected?.ocrText || null, transcript: file.corrected?.transcript || null }
+            : null,
+        })),
+        // Experts only (see above); everyone else's upload is created as before.
+        skipDuplicateFiles: Boolean(uploader),
+      });
+    };
+
+    let item;
+    try {
+      item = await createStandardItem();
+    } catch (error) {
+      if (!(error instanceof AllFilesDuplicate) || !uploader) throw error;
+      const duplicate = await recordDuplicateText({
+        checksums: error.checksums, text: body.contributorDescription, source: 'standard', submittedBy: uploader.id,
+      });
+      if (duplicate.outcome === 'not_duplicate') throw error;
+      return ok({ duplicate: { outcome: duplicate.outcome, itemIds: duplicate.itemIds } });
+    }
+
 
     // The contributor's way back to this submission. Handed over on screen,
     // and sent to the address they gave as well, so closing the tab does not
