@@ -127,6 +127,9 @@ describe('/review/upload-status', () => {
     m.volunteer = person(role); m.status = status;
     await show(UploadStatusPage());
     expect(screen.getByRole('heading', { level: 1, name: t('batches.title') })).toBeInTheDocument();
+    // The queue runs hourly (GitHub Actions): the schedule says so and names the system's caps.
+    expect(screen.getByText(t('batches.schedule', { perRun: 4, daily: 12 }))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/once a night|23:30/);
     const summary = screen.getByRole('heading', { level: 2, name: t('batches.summary') }).closest('section')!;
     expect(within(summary).getByText(t('batches.count.waiting')).nextElementSibling).toHaveTextContent('5');
     expect(within(summary).getByText(t('batches.count.done')).nextElementSibling).toHaveTextContent('1');

@@ -1,0 +1,76 @@
+# The background AI reading, every hour (docs/RUNBOOK.md → "The quiet-hours AI queue").
+#
+# Calls GET /api/cron/process-pending-ai on production, the same request the
+# daily Vercel cron in vercel.json makes; that one stays as a fallback.
+# Overlapping calls are safe: each reading is claimed with a conditional
+# update (queued → pending), so two runs never read the same file. The route
+# itself decides how much to read — per-run cap, daily room, the busy check
+# and each archive batch's Israel-time hours — so running it often never
+# spends more than those rules allow.
+#
+# Needs two repository secrets: PRODUCTION_URL (https://archive.indianjews.org)
+# and CRON_SECRET (the same value as the Vercel environment variable).
+
+name: AI queue (hourly)
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ai-queue
+  cancel-in-progress: false
+
+# Reads nothing from the repository and writes nothing to it.
+permissions: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # The route may take up to 300 s; this leaves room for it and the checks.
+    timeout-minutes: 8
+    steps:
+      - name: Check the secrets are set
+        env:
+          PRODUCTION_URL: ${{ secrets.PRODUCTION_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          missing=""
+          [ -n "$PRODUCTION_URL" ] || missing="$missing PRODUCTION_URL"
+          [ -n "$CRON_SECRET" ] || missing="$missing CRON_SECRET"
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing repository secret::Set$missing under Settings → Secrets and variables → Actions. See docs/RUNBOOK.md."
+            exit 1
+          fi
+          case "$PRODUCTION_URL" in
+            https://*) ;;
+            *) echo "::error title=PRODUCTION_URL::It must start with https:// (for example https://archive.indianjews.org)."; exit 1 ;;
+          esac
+
+      - name: Read the next queued files
+        env:
+          PRODUCTION_URL: ${{ secrets.PRODUCTION_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          url="${PRODUCTION_URL%/}/api/cron/process-pending-ai"
+          body="$(mktemp)"
+          # The header is passed on stdin, so the secret is never on a command line or in the log.
+          # --max-time 330: the route may legitimately run for 300 s (maxDuration).
+          if ! printf 'Authorization: Bearer %s\n' "$CRON_SECRET" \
+            | curl --fail-with-body --silent --show-error --max-time 330 --header @- --output "$body" "$url"; then
+            echo "::error title=AI queue::The request failed."
+            # The route's own error answer, if it gave one: a code and a sentence, never a secret.
+            jq -c '.error // .' "$body" 2>/dev/null || head -c 500 "$body"
+            exit 1
+          fi
+          # The route's summary: how many files were read, why a run skipped, what is left.
+          jq '.data | {skipped, attempted, allowance, remainingPending, israelHour, batches, recentLive, usedToday}' "$body" \
+            | tee summary.json
+          {
+            echo "### AI queue"
+            echo
+            echo '```json'
+            cat summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

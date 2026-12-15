@@ -9,7 +9,7 @@ import { readUploadStatus, type BatchProgress, type UploadStatus } from '@/lib/b
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { queueSettings } from '@/lib/items/ai-queue-policy';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
-import { cronIsraelHours, hourInWindow, isAnyHour, israelHour, QUEUE_CRON_UTC } from '@/lib/upload/batch-schedule';
+import { hourInWindow, isAnyHour, israelHour } from '@/lib/upload/batch-schedule';
 import { cn } from '@/lib/utils';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -58,8 +58,6 @@ export default async function UploadStatusPage() {
       <p className="mt-4 max-w-3xl leading-relaxed text-muted">{t('batches.intro')}</p>
       <p className="mt-3 max-w-3xl text-sm leading-relaxed">
         {t('batches.schedule', {
-          utc: `${pad(QUEUE_CRON_UTC.hour)}:${pad(QUEUE_CRON_UTC.minute)}`,
-          israel: cronIsraelHours().map((h) => `${pad(h)}:${pad(QUEUE_CRON_UTC.minute)}`).join(' / '),
           perRun: settings.perRun,
           daily: Math.max(0, settings.dailyBudget - settings.reserve),
         })}
