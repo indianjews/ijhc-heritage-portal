@@ -1521,6 +1521,13 @@ export const en = {
   'dup.err.searchOff': "Web search is switched off for this archive.",
   'dup.err.cannotEdit': "This record is published, and only an administrator or the expert who uploaded or approved it can change it.",
   'dup.err.empty': "The merged text is empty.",
+  // The vocabulary: experts place, merge and split (0047).
+  'vocab.merged': "“{from}” is now a spelling of “{into}”: {count} records moved to “{into}”.",
+  'vocab.err.notFound': "That term is no longer in the vocabulary.",
+  'vocab.err.notVariant': "That term is not a variant any more.",
+  'vocab.err.forbidden': "Only a content expert or an administrator can change a term.",
+  'vocab.err.migration': "Merging needs the database update 0047, which has not been applied yet.",
+  'vocab.split': "Separate “{variant}” from “{term}”",
 } as const;
 
 export type MessageKey = keyof typeof en;

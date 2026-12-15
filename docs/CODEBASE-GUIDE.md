@@ -166,7 +166,7 @@ src/lib/
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0046, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0047, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  every-10-minutes call of /api/cron/process-pending-ai (secrets PRODUCTION_URL, CRON_SECRET; RUNBOOK)
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
@@ -183,7 +183,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040) | via items |
 | `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease) | experts only |
 | `item_fields` | catalogue values, `source` contributor/ai/expert | experts write (0036) |
-| `keywords`, `keyword_translations`, `keyword_candidates` (`source` ai/contributor, `item_id`) | vocabulary | public reads keywords; experts judge candidates |
+| `keywords`, `keyword_translations`, `keyword_candidates` (`source` ai/contributor, `item_id`) | vocabulary; `preferred_id` makes a row a variant (spelling) of another (0021) | public reads keywords; experts add, place (`branch_key`) and merge/split (`preferred_id`) — only those two columns (0047); merging goes through `merge_keyword()`, which moves every record's spelling in one transaction (published ones too) and logs an `edited` event each; **delete is administrators only**; experts judge candidates |
 | `families`, `item_families`, `contributors`, `item_contributors` | people | contributors are experts-only |
 | `item_translations` | machine translations of record text | public reads for public items |
 | `item_duplicates` | suspected duplicate pairs, resolution | experts |
@@ -216,6 +216,7 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Archive upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
 | `POST /api/items/archive-upload/enrichment` | an archive item whose files the pre-check found already in the archive: its .txt only, no upload — the three stages; answers the stage, never the record; 409 `not_duplicate` → the browser uploads as usual | whoever may archive-upload, into their own batch |
 | `POST /api/duplicates/[id]/scan-merge`, `/web-enrich`, `/approve`, `/reject` | the expert's actions on a duplicate text: one metered compare call; one metered Search-grounded call; the edited text onto `items.description` (canEditRecord + RLS, audited `edited`); set aside | expert (`getCurrentVolunteer`): 401 signed out, 403 pending; AI routes 429 `cap_reached` at the daily cap |
+| `PATCH /api/manage/keywords` `{action: place \| merge \| split}` / `DELETE` | place a term in a branch, merge it into another (`merge_keyword()`, answers `{merged: {from, into, records}}`), split a variant off; 404 when nothing changed (never a silent OK), 409 with the 0021 trigger's reason, 403 if the database refuses, 503 before 0047 | PATCH: expert (`getCurrentVolunteer`) + RLS `keywords_expert_update` (0047); DELETE: admin + `keywords_admin_delete` |
 | `DELETE /api/archive-batches/[id]` | cancel & delete a batch: its unpublished items (and their files, readings, folder paths) are deleted, published ones kept and detached; answers `{deleted, kept, storageLeft}` | admin (`getCurrentAdmin`) + `cancel_archive_batch()` checks `is_admin()` (0045) + page shows the button to admins only |
 | `POST /api/items/archive-upload/duplicates` | which of up to 500 SHA-256 checksums the archive already holds (live records' files, or queued readings) — checksums only, never which record | whoever may archive-upload |
 | `PATCH /api/archive-batches/[id]` | pause/resume, rename, or set active hours (`hours: {from, until}`, both or neither, 0–23) | expert (`getCurrentVolunteer`) + RLS `archive_batches_expert_update` + column grants |

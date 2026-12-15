@@ -46,6 +46,8 @@ export function VocabularyManager({
   const [scope, setScope] = useState<Community | ''>('');
   const [branch, setBranch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Said after a merge: how many records now carry the preferred spelling (0047).
+  const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -55,12 +57,15 @@ export function VocabularyManager({
 
   async function send(url: string, init: RequestInit): Promise<boolean> {
     setError(null);
+    setNotice(null);
     const response = await fetch(url, init);
+    const body = await response.json().catch(() => null);
     if (!response.ok) {
-      const body = await response.json().catch(() => null);
       setError(body?.error?.message ?? t('error.didNotGoThrough'));
       return false;
     }
+    const merged = body?.data?.merged as { from: string; into: string; records: number } | undefined;
+    if (merged) setNotice(t('vocab.merged', { from: merged.from, into: merged.into, count: merged.records }));
     startTransition(() => router.refresh());
     return true;
   }
@@ -161,6 +166,9 @@ export function VocabularyManager({
             {error}
           </p>
         )}
+        <p role="status" className={notice ? 'mb-5 rounded-lg border-s-[3px] border-sage bg-sage-wash px-3 py-2 text-sm' : 'sr-only'}>
+          {notice ?? ''}
+        </p>
 
         {homeless.length > 0 && (
           <div className="mb-8 rounded-2xl border-s-[3px] border-caution bg-accent-wash px-4 py-4">
@@ -234,6 +242,19 @@ export function VocabularyManager({
                             also: {row.variants.join(', ')}
                           </span>
                         )}
+                        {/* Each real variant can be split off again (0047: experts too). */}
+                        {(row.spellings ?? []).map((spelling) => (
+                          <button
+                            key={spelling.id}
+                            type="button"
+                            onClick={() => amend({ action: 'split', id: spelling.id }, spelling.id)}
+                            disabled={busyId === spelling.id}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-full border border-rule px-2.5 text-xs text-muted transition-colors hover:border-accent-strong hover:text-ink disabled:opacity-40"
+                          >
+                            {busyId === spelling.id && <Loader2 size={12} className="animate-spin" aria-hidden />}
+                            {t('vocab.split', { variant: spelling.term, term: row.term })}
+                          </button>
+                        ))}
 
                         <span className="flex-1" />
 
@@ -282,10 +303,10 @@ export function VocabularyManager({
                             {t('common.remove')} <strong>{row.term}</strong> from the vocabulary? Records already
                             catalogued with it keep the word, but it can no longer be chosen — and
                             the next review saved on one of those records will drop it.
-                            {row.variants.length > 0 ? (
+                            {(row.spellings ?? []).length > 0 ? (
                               <>
-                                {' '}Its {row.variants.length === 1 ? 'variant' : 'variants'}{' '}
-                                <strong>{row.variants.join(', ')}</strong> go with it. A term that
+                                {' '}Its {row.spellings!.length === 1 ? 'variant' : 'variants'}{' '}
+                                <strong>{row.spellings!.map((s) => s.term).join(', ')}</strong> go with it. A term that
                                 already holds variants cannot be merged into another — split them
                                 off first if you want to keep them.
                               </>
@@ -332,7 +353,9 @@ export function VocabularyManager({
                           >
                             <option value="">{t('vocab.spellingOf')}</option>
                             {group.terms
-                              .filter((other) => other.id !== row.id && other.variants.length === 0)
+                              // Any other preferred term can take a variant; the database refuses
+                              // only a source that has variants of its own (0021).
+                              .filter((other) => other.id !== row.id)
                               .map((other) => (
                                 <option key={other.id} value={other.id}>
                                   {other.term}

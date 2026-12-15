@@ -88,74 +88,58 @@ async function acceptMatchingCandidates(vocabulary: VocabularyTerm[], chosen: st
 }
 
 /** Hangs a term on a branch of the tree, or moves it to another one. */
-export async function placeKeyword(id: string, branchKey: string) {
+/** Places a term in a branch. False when no row changed: no such term, or RLS refused (0047). */
+export async function placeKeyword(id: string, branchKey: string): Promise<boolean> {
   const supabase = await createServerSupabase();
-  const { error } = await supabase.from('keywords').update({ branch_key: branchKey }).eq('id', id);
+  const { data, error } = await supabase.from('keywords').update({ branch_key: branchKey }).eq('id', id).select('id');
   if (error) throw error;
+  return Boolean(data?.length);
+}
+
+export interface MergeResult {
+  from: string;
+  into: string;
+  /** Records moved from the old spelling to the preferred one. */
+  records: number;
 }
 
 /**
- * Makes one term a spelling of another, or gives a variant its independence
- * back when `intoId` is null.
+ * Makes one term a spelling of another, through `merge_keyword()` (0047).
  *
  * The operation the whole thesaurus exists for. Nothing is destroyed: both
  * spellings remain, both find the same records, and only the preferred one is
- * written from here on. Records already carrying the old spelling are moved
- * over, because a merge that leaves half the collection under the abandoned
- * word has not merged anything.
+ * written from here on. The database function links the variant and moves
+ * every record carrying the old spelling — published ones included — in one
+ * transaction, so a merge is whole or not at all (it used to be two steps,
+ * the second only reaching records the expert could edit). Each record moved
+ * gets an `edited` event.
  *
- * The database trigger from 0021 refuses a chain — a variant of a variant —
- * and refuses to demote a term that already has variants of its own. Both are
- * left to the trigger rather than checked here: it is the only place that sees
- * every writer.
+ * The trigger from 0021 still refuses a chain — a variant of a variant — and
+ * a term that already has variants of its own; its message comes back as the
+ * error. Null when either term does not exist.
  */
-export async function mergeKeyword(id: string, intoId: string | null) {
+export async function mergeKeyword(id: string, intoId: string): Promise<MergeResult | null> {
   const supabase = await createServerSupabase();
-
-  if (intoId) {
-    const { data: pair, error: readError } = await supabase
-      .from('keywords')
-      .select('id, term')
-      .in('id', [id, intoId]);
-
-    if (readError) throw readError;
-
-    const from = (pair ?? []).find((k) => (k as { id: string }).id === id) as
-      | { term: string }
-      | undefined;
-    const into = (pair ?? []).find((k) => (k as { id: string }).id === intoId) as
-      | { term: string }
-      | undefined;
-
-    if (!from || !into) throw new Error('One of those terms no longer exists.');
-
-    const { error } = await supabase.from('keywords').update({ preferred_id: intoId }).eq('id', id);
-    if (error) throw error;
-
-    // Records move to the preferred spelling. Done after the link so that a
-    // failure here leaves the vocabulary correct and the records catchable,
-    // rather than records pointing at a term that never became one.
-    const { data: affected } = await supabase
-      .from('items')
-      .select('id, keywords')
-      .contains('keywords', [from.term]);
-
-    for (const row of (affected ?? []) as { id: string; keywords: string[] }[]) {
-      const moved = [...new Set(row.keywords.map((k) => (k === from.term ? into.term : k)))];
-      await supabase.from('items').update({ keywords: moved }).eq('id', row.id);
-    }
-
-    return;
-  }
-
-  const { error } = await supabase.from('keywords').update({ preferred_id: null }).eq('id', id);
+  const { data, error } = await supabase.rpc('merge_keyword', { p_from: id, p_into: intoId });
   if (error) throw error;
+  return (data as MergeResult | null) ?? null;
 }
 
-export async function deleteKeyword(id: string) {
+/** Gives a variant its independence back. False when no row changed. */
+export async function splitKeyword(id: string): Promise<boolean> {
   const supabase = await createServerSupabase();
-  const { error } = await supabase.from('keywords').delete().eq('id', id);
+  const { data, error } = await supabase.from('keywords').update({ preferred_id: null })
+    .eq('id', id).not('preferred_id', 'is', null).select('id');
   if (error) throw error;
+  return Boolean(data?.length);
+}
+
+/** Removes a term. Administrators only (route and keywords_admin_delete). False when no row went. */
+export async function deleteKeyword(id: string): Promise<boolean> {
+  const supabase = await createServerSupabase();
+  const { data, error } = await supabase.from('keywords').delete().eq('id', id).select('id');
+  if (error) throw error;
+  return Boolean(data?.length);
 }
 
 /**

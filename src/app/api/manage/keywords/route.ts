@@ -5,7 +5,9 @@ import { fail, invalid, ok, readJson, unexpected } from '@/lib/api';
 import { FIELD_KEYS } from '@/lib/fields/registry';
 import { getCurrentAdmin, getCurrentVolunteer } from '@/lib/supabase/server';
 import { COMMUNITIES } from '@/lib/types';
-import { addKeyword, deleteKeyword, mergeKeyword, placeKeyword } from '@/lib/vocabulary/mutations';
+import { addKeyword, deleteKeyword, mergeKeyword, placeKeyword, splitKeyword } from '@/lib/vocabulary/mutations';
+import { isForbidden, isMigrationMissing } from '@/lib/batches/errors';
+import { getMessages } from '@/lib/i18n';
 
 /**
  * The controlled vocabulary.
@@ -13,6 +15,12 @@ import { addKeyword, deleteKeyword, mergeKeyword, placeKeyword } from '@/lib/voc
  * Adding is a volunteer act and removing is an admin act, because a delete
  * silently changes every record that already carries the term. Decided with the
  * client on 2026-08-27.
+ *
+ * Placing, merging and splitting are a content expert's acts as well as an
+ * administrator's — checked here, by RLS (keywords_expert_update, 0047) and
+ * on the page. Until 0047 the database let only an administrator update a
+ * term, so an expert's change matched no row and was reported as done; every
+ * write now says whether it changed anything (404 when it did not).
  *
  * Merging — making one term a variant of another — is a volunteer act too, and
  * deliberately so. It is the operation that keeps the vocabulary from
@@ -74,6 +82,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const { t } = await getMessages();
   try {
     const volunteer = await getCurrentVolunteer();
     if (!volunteer) return fail(401, 'unauthorised', 'Sign in as a volunteer to change a term.');
@@ -81,29 +90,34 @@ export async function PATCH(request: NextRequest) {
     const parsed = Amend.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
 
+    let merged = null;
     if (parsed.data.action === 'place') {
-      await placeKeyword(parsed.data.id, parsed.data.branchKey);
+      if (!(await placeKeyword(parsed.data.id, parsed.data.branchKey))) return fail(404, 'not_found', t('vocab.err.notFound'));
     } else if (parsed.data.action === 'merge') {
       if (parsed.data.id === parsed.data.intoId) {
         return fail(400, 'invalid_request', 'A term cannot be a spelling of itself.');
       }
-      await mergeKeyword(parsed.data.id, parsed.data.intoId);
+      merged = await mergeKeyword(parsed.data.id, parsed.data.intoId);
+      if (!merged) return fail(404, 'not_found', t('vocab.err.notFound'));
     } else {
-      await mergeKeyword(parsed.data.id, null);
+      if (!(await splitKeyword(parsed.data.id))) return fail(404, 'not_found', t('vocab.err.notVariant'));
     }
 
     revalidatePath('/manage/vocabulary');
-    return ok({ action: parsed.data.action });
+    return ok({ action: parsed.data.action, ...(merged ? { merged } : {}) });
   } catch (error) {
     // The trigger in 0021 refuses a chain of variants and a term that already
     // has variants of its own. Its message says which, and it is worth showing.
     const message = (error as { message?: string }).message ?? '';
     if (message.includes('variant')) return fail(409, 'invalid_merge', message);
+    if (isForbidden(error)) return fail(403, 'forbidden', t('vocab.err.forbidden'));
+    if (isMigrationMissing(error)) return fail(503, 'migration_required', t('vocab.err.migration'));
     return unexpected(error, '/api/manage/keywords');
   }
 }
 
 export async function DELETE(request: NextRequest) {
+  const { t } = await getMessages();
   try {
     const admin = await getCurrentAdmin();
     if (!admin) {
@@ -113,7 +127,7 @@ export async function DELETE(request: NextRequest) {
     const id = new URL(request.url).searchParams.get('id');
     if (!id) return fail(400, 'invalid_request', 'Which term?');
 
-    await deleteKeyword(id);
+    if (!(await deleteKeyword(id))) return fail(404, 'not_found', t('vocab.err.notFound'));
     revalidatePath('/manage/vocabulary');
     return ok({ deleted: true });
   } catch (error) {

@@ -26,6 +26,12 @@ export interface VocabularyTerm {
   term: string;
   /** Other ways of writing the same thing. Never stored on a record. */
   variants: string[];
+  /**
+   * The variant rows themselves — other keyword rows pointing here — with
+   * their ids, for splitting one off. Unlike `variants`, never a translation
+   * label (load.ts adds those to `variants` for searching).
+   */
+  spellings?: { id: string; term: string }[];
   /** The branch of the tree this term subdivides. Null while unplaced. */
   branchKey: string | null;
   community: Community | null;
@@ -60,6 +66,7 @@ export function buildVocabulary(rows: Keyword[]): VocabularyTerm[] {
       id: row.id,
       term: row.term,
       variants: [],
+      spellings: [],
       branchKey: row.branch_key,
       community: row.community,
       externalId: row.external_id,
@@ -71,11 +78,13 @@ export function buildVocabulary(rows: Keyword[]): VocabularyTerm[] {
     const parent = preferred.get(row.preferred_id);
     if (parent) {
       parent.variants.push(row.term);
+      parent.spellings!.push({ id: row.id, term: row.term });
     } else {
       preferred.set(row.id, {
         id: row.id,
         term: row.term,
         variants: [],
+        spellings: [],
         branchKey: row.branch_key,
         community: row.community,
         externalId: row.external_id,
@@ -84,7 +93,11 @@ export function buildVocabulary(rows: Keyword[]): VocabularyTerm[] {
   }
 
   return [...preferred.values()]
-    .map((t) => ({ ...t, variants: [...t.variants].sort((a, b) => a.localeCompare(b)) }))
+    .map((t) => ({
+      ...t,
+      variants: [...t.variants].sort((a, b) => a.localeCompare(b)),
+      spellings: [...(t.spellings ?? [])].sort((a, b) => a.term.localeCompare(b.term)),
+    }))
     .sort((a, b) => a.term.localeCompare(b.term));
 }
 
