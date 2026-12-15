@@ -22,6 +22,11 @@ export const ArchiveItemBody = z
     batchId: z.string().uuid(),
     /** The folder the files came from, as the browser gave it. Sanitised by the route. */
     folderPath: z.string().max(2000).optional(),
+    /**
+     * Keep files the archive already holds (test mode). Honoured for an
+     * administrator only; anyone else sending it is filtered as usual.
+     */
+    allowDuplicates: z.boolean().optional(),
     period: z.string().trim().max(40).optional(),
     periodUnknown: z.boolean(),
     creditRequired: z.boolean({ message: 'bulk.err.credit' }),

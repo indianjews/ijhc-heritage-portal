@@ -51,16 +51,21 @@ export function validateHours(from: number | null, until: number | null): HoursE
  * the batch served longest ago first — so a large batch cannot starve a small
  * one, and a run that is cut short still spreads what it did.
  */
-export function roundRobin<T>(lanes: T[][], cap: number): T[] {
+export function roundRobin<T>(lanes: T[][], cap: number, accept: (item: T) => boolean = () => true): T[] {
   const out: T[] = [];
   const cursors = lanes.map(() => 0);
   while (out.length < cap) {
     let took = false;
     for (let lane = 0; lane < lanes.length && out.length < cap; lane += 1) {
-      if (cursors[lane] < lanes[lane].length) {
-        out.push(lanes[lane][cursors[lane]]);
+      // A lane's turn goes to its next item the caller accepts; refused ones are passed over.
+      while (cursors[lane] < lanes[lane].length) {
+        const item = lanes[lane][cursors[lane]];
         cursors[lane] += 1;
-        took = true;
+        if (accept(item)) {
+          out.push(item);
+          took = true;
+          break;
+        }
       }
     }
     if (!took) break;

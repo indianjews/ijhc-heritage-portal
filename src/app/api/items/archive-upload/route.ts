@@ -11,6 +11,7 @@ import { ArchiveItemBody, archiveItemValues } from '@/lib/upload/archive-item';
 import { ownsArchiveBatch } from '@/lib/batches/mutations';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { sanitizeFolderPath } from '@/lib/upload/batch-schedule';
+import { AllFilesDuplicate } from '@/lib/upload/duplicates';
 
 /**
  * One item of an archive upload (/archive-upload).
@@ -27,6 +28,12 @@ import { sanitizeFolderPath } from '@/lib/upload/batch-schedule';
  * background reading (0041); videos get no reading. A .txt beside the item is
  * kept, unchanged, as `contributor_description` (what experts see as the
  * source text) and is given to the reading as context, with the folder path.
+ *
+ * Duplicates (15.12.2026): a file the archive already holds — on a live
+ * record, or queued for reading — is left out, checked on the stored bytes;
+ * an item with nothing left answers 409 `duplicate`. Only an administrator's
+ * `allowDuplicates` (the test-mode box) turns that off; from anyone else it
+ * is ignored.
  *
  * The batch (0044): every item names the batch its upload started, and it
  * must be the caller's own. The folder path is sanitised here and stored in
@@ -55,6 +62,7 @@ export async function POST(request: NextRequest) {
     }
 
     const values = archiveItemValues(body);
+    const allowDuplicates = body.allowDuplicates === true && uploader.profile.role === 'admin';
     const window = uploader.access === 'window';
     const item = await createItem({
       uploadedBy: uploader.profile.id,
@@ -75,6 +83,7 @@ export async function POST(request: NextRequest) {
       period: values.period,
       archiveBatchId: body.batchId,
       folderPath: sanitizeFolderPath(body.folderPath),
+      skipDuplicateFiles: !allowDuplicates,
       files: body.files.map((file) => ({
         storagePath: file.path,
         fileName: file.fileName,
@@ -91,8 +100,9 @@ export async function POST(request: NextRequest) {
       })),
     });
 
-    return ok({ id: item.id, title: item.title, receipt: receiptFor(item.id) }, { status: 201 });
+    return ok({ id: item.id, title: item.title, receipt: receiptFor(item.id), skippedDuplicates: item.skippedDuplicates ?? [] }, { status: 201 });
   } catch (error) {
+    if (error instanceof AllFilesDuplicate) return fail(409, 'duplicate', t('archive.err.allDuplicates'));
     if ((error as { code?: string } | null)?.code === '22P02') return fail(503, 'migration_required', t('bulk.err.migration'));
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('batches.migration'));
     return unexpected(error, '/api/items/archive-upload');

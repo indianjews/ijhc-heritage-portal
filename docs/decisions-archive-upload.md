@@ -99,3 +99,46 @@ A batch chooses *when* it may be read; the run decides *how much*:
 function. The queue runs every hour (GitHub Actions, 09.12.2026; the daily
 Vercel cron stays as a fallback), so any batch hours are met by a run; the
 daily room still caps how much is read per day.
+
+---
+
+# Spend cap, AI budget by role, duplicates, cancelling a batch (15.12.2026, migration 0045)
+
+## AI_DAILY_BUDGET by role
+
+| Whose record | Counted against `AI_DAILY_BUDGET` | Held by it |
+|---|---|---|
+| Anonymous contributor | yes | yes — live reading refused at the budget; queued readings only in the room above the reserve |
+| `pending` account (an archive batch in its window) | yes | yes |
+| `volunteer` (content expert), `admin` | no | no — the bulk upload and their archive batches may use the whole per-run cap |
+
+`AI_QUEUE_PER_RUN` stays for everyone: it is the function's time limit.
+Before this change the live reading had no budget at all; it now has one for
+anonymous and pending contributors, as asked. "Whose record" is
+`items.uploaded_by`'s role; no uploader means anonymous.
+
+## The hard USD cap
+
+Every Gemini call is metered (`meteredClient`). At `AI_DAILY_USD_CAP`
+(default $50) of estimated spend for the Israel date, every call stops —
+everyone's, experts' included — until midnight, and the administrators get one
+email. The ledger is readable by administrators only (RLS), shown to them on
+`/review/upload-status`; content experts see only that AI is paused.
+
+## Duplicates on the archive upload
+
+A file whose SHA-256 the archive already holds — on any record not binned or
+rejected, or queued for reading — is not uploaded and is reported as skipped.
+This is archive-wide, unlike the contributor's upload (PR #6), which warns about
+the uploader's own duplicates only. A pending account with a window learns no
+more than that its own file is already here: the check answers checksums, never
+which record or whose. Administrators — only they — may tick "Allow duplicate
+uploads (test mode)"; the route ignores the flag from anyone else.
+
+## Cancelling a batch
+
+Administrators only (the page, the route, and `cancel_archive_batch()`).
+Deletes the batch's unpublished items — every status but `accepted` — with
+their files, readings and folder paths, and the batch itself; a published item
+is never deleted: it stays, detached from the batch. Two confirmations: the
+dialog opens on "Don't cancel", and deleting needs an explicit tick.

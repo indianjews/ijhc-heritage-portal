@@ -1,4 +1,5 @@
 import 'server-only';
+import { meteredClient } from '@/lib/ai/spend';
 import { GoogleGenAI, Type } from '@google/genai';
 import { GEMINI_TRANSLATE_MODELS, geminiApiKey } from '@/lib/env';
 import { isPlausiblyIn, QuotaExhausted, retryAfterMs } from './plan';
@@ -192,7 +193,7 @@ export async function translateReading(
   sourceLanguage: string | null,
   options: { deadline?: number } = {},
 ): Promise<Partial<Record<ReadingBlock, string>>> {
-  const client = new GoogleGenAI({ apiKey: geminiApiKey() });
+  const client = meteredClient(new GoogleGenAI({ apiKey: geminiApiKey() }));
   const out: Partial<Record<ReadingBlock, string>> = {};
 
   for (const job of jobs) {
@@ -269,7 +270,7 @@ export async function translateReadingEverywhere(
    */
   if (total > BATCHABLE_CHARS) return {};
 
-  const client = new GoogleGenAI({ apiKey: geminiApiKey() });
+  const client = meteredClient(new GoogleGenAI({ apiKey: geminiApiKey() }));
 
   const properties: Record<
     string,

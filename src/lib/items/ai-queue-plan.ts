@@ -12,12 +12,17 @@ import { batchEligible, roundRobin, type BatchSchedule } from '@/lib/upload/batc
  *     The lane with no batch goes first, then batches by who was served
  *     longest ago (never first), so a 2,000-scan batch cannot starve a
  *     twenty-scan one, and the oldest reading in each lane goes first.
+ *   * A reading on a record that is not an expert's (`budgeted`) also needs
+ *     room in the day's AI_DAILY_BUDGET: at most `budgetRoom` of them per run.
+ *     An expert's readings are not counted against it (15.12.2026).
  */
 
 export interface QueuedCandidate {
   id: string;
   created_at: string;
   batchId: string | null;
+  /** True unless the record was uploaded by a content expert or an administrator. */
+  budgeted?: boolean;
 }
 
 export interface PlannedBatch extends BatchSchedule {
@@ -33,9 +38,13 @@ export interface QueuePlan {
   eligibleBatches: number;
   pausedBatches: number;
   outOfHoursBatches: number;
+  /** Eligible readings left out only because the budget room was used up. */
+  heldForBudget: number;
 }
 
-export function planQueue(candidates: QueuedCandidate[], batches: PlannedBatch[], hour: number, cap: number): QueuePlan {
+export function planQueue(
+  candidates: QueuedCandidate[], batches: PlannedBatch[], hour: number, cap: number, budgetRoom: number = cap,
+): QueuePlan {
   const byId = new Map(batches.map((b) => [b.id, b]));
   const unbatched: QueuedCandidate[] = [];
   const lanes = new Map<string, QueuedCandidate[]>();
@@ -65,12 +74,21 @@ export function planQueue(candidates: QueuedCandidate[], batches: PlannedBatch[]
     })
     .map(([, lane]) => lane);
 
-  const picked = roundRobin(unbatched.length ? [unbatched, ...batchLanes] : batchLanes, Math.max(0, cap));
+  let room = Math.max(0, budgetRoom);
+  let held = 0;
+  const lanesInOrder = unbatched.length ? [unbatched, ...batchLanes] : batchLanes;
+  const picked = roundRobin(lanesInOrder, Math.max(0, cap), (candidate) => {
+    if (!candidate.budgeted) return true;
+    if (room > 0) { room -= 1; return true; }
+    held += 1;
+    return false;
+  });
   return {
     order: picked.map((c) => c.id),
     batchOf: new Map(picked.map((c) => [c.id, c.batchId])),
     eligibleBatches: lanes.size,
     pausedBatches: paused.size,
     outOfHoursBatches: outOfHours.size,
+    heldForBudget: held,
   };
 }

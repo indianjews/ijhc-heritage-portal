@@ -125,6 +125,10 @@ src/lib/
   items/edit-permission.ts    the "uploaded or approved" rule in TypeScript (mirrors SQL)
   items/review-handler.ts     the single review decision path used by single AND bulk review
   items/background-reading.ts / retry-*.ts   reading after "send without waiting"; nightly retries
+  ai/spend*.ts, ai/live-gate.ts   the daily USD cap (0045): meteredClient wraps EVERY GoogleGenAI client
+                              (gemini.ts, translate/*): checks the cap before each call, records
+                              usageMetadata after; one admin email a day; live-gate = cap + role budget
+                              for /api/analyze
   ai/                         provider interface; gemini.ts, mock.ts (no key = labelled simulator),
                               prompt.ts (the reading prompt, incl. the community-terms rule)
   fields/registry.ts          the catalogue tree (every field, its group, its type)
@@ -150,7 +154,7 @@ src/lib/
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0044, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0045, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  hourly call of /api/cron/process-pending-ai (secrets PRODUCTION_URL, CRON_SECRET; RUNBOOK)
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
@@ -176,6 +180,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `record_corrections` | proposed corrections, objections | experts only; writes only via route |
 | `record_reports` | private "report a problem" from a record page (reason, details, reporter); open/resolved/dismissed (0042) | experts read and decide; writes only via route; **never** shown publicly, no anon grant |
 | `archive_batches` | one per `/archive-upload` submission (מאגר): name, `source` browser/google_drive, `created_by`, `is_paused`, `active_from_hour`/`active_until_hour` (Israel time, inclusive, NULL = any hour, wraps midnight), `last_processed_at` (0044) | experts read; experts update name/pause/hours only (column grants); created by the upload route as the service role; **no** anon or pending access |
+| `ai_daily_spend` | one row per Israel date: input/output tokens, `estimated_usd`, `cap_alert_sent_at` (0045); added to only by `increment_ai_daily_spend()` | administrators read; service role writes; **never** anon, pending or experts |
 | `item_archive_paths` | an archive item's sanitised folder path ("1954/Bombay/Wedding") (0044). Not a column of `items` on purpose: every `items` column of a published row is readable by `anon` through PostgREST | experts read (workbench, status screen); written by the service role; **never** public |
 | `profiles` | `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
 | `problems` | error log with codes (E-XXXXXX) | admins |
@@ -196,8 +201,10 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
 | `/api/items/[id]/reread`, `/api/cron/reread` | retry a failed reading (cron daily 01:15 UTC, ≤ `AI_RETRY_DAILY`, 3 tries max) | expert / cron secret |
 | `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Archive upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
+| `DELETE /api/archive-batches/[id]` | cancel & delete a batch: its unpublished items (and their files, readings, folder paths) are deleted, published ones kept and detached; answers `{deleted, kept, storageLeft}` | admin (`getCurrentAdmin`) + `cancel_archive_batch()` checks `is_admin()` (0045) + page shows the button to admins only |
+| `POST /api/items/archive-upload/duplicates` | which of up to 500 SHA-256 checksums the archive already holds (live records' files, or queued readings) — checksums only, never which record | whoever may archive-upload |
 | `PATCH /api/archive-batches/[id]` | pause/resume, rename, or set active hours (`hours: {from, until}`, both or neither, 0–23) | expert (`getCurrentVolunteer`) + RLS `archive_batches_expert_update` + column grants |
-| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
+| `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; files the archive already holds are left out (checked on the stored bytes; 409 `duplicate` when nothing is left) unless an **admin** sends `allowDuplicates`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
 | `PATCH /api/manage/accounts/[id]` `{archiveUploadFrom, archiveUploadUntil}` | set or clear a pending account's archive-upload window; both dates or neither, from ≤ until; 409 if the account is not pending | admin |
 | `POST /api/items/bulk-upload-item` | one item of an expert bulk upload: Zod (`src/lib/items/bulk-upload.ts`, shared with the screen), granted files only, forces `pending`, no category, `uploaded_by` = expert, period/credit from the expert; images and PDFs get a `queued` reading, videos none; 503 `migration_required` until 0041 | expert (`getCurrentVolunteer`) |
 | `GET /api/cron/process-pending-ai` | reads queued analyses every hour (GitHub Actions `.github/workflows/ai-queue.yml`; `vercel.json` 23:30 UTC as a daily fallback); archive-batch readings only when the batch is unpaused and the Israel hour is in its window, shared round-robin across batches (`ai-queue-plan.ts`), `last_processed_at` stamped; archive items get an `<archive-context>` block (folder path, .txt marker) and the .txt, cut at 20,000 characters, as the note; skips if ≥ `AI_QUEUE_BUSY_THRESHOLD` live readings in 20 min (`busy`) or if today's Pacific-day usage would eat into `AI_QUEUE_RESERVE` of `AI_DAILY_BUDGET` (`quota_reserve`); ≤ `AI_QUEUE_PER_RUN` per run; sends the expert's notes and an `<attached-media>` note for video/YouTube, never video bytes (`src/lib/items/ai-queue*.ts`) | cron secret + `CRON_HOME=1` |

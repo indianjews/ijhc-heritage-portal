@@ -1,4 +1,5 @@
 import 'server-only';
+import { meteredClient } from '@/lib/ai/spend';
 import { GoogleGenAI, Type } from '@google/genai';
 import { GEMINI_TRANSLATE_MODEL, geminiApiKey } from '@/lib/env';
 import { createAdminSupabase } from '@/lib/supabase/admin';
@@ -604,7 +605,7 @@ async function callModelForAll(
   sourceLanguage: string | null,
   deadline?: number,
 ): Promise<Record<string, Partial<Record<TranslatableField, string>>>> {
-  const client = new GoogleGenAI({ apiKey: geminiApiKey() });
+  const client = meteredClient(new GoogleGenAI({ apiKey: geminiApiKey() }));
 
   // One object per language, each holding the same fields.
   const properties: Record<string, { type: Type; properties: Record<string, { type: Type; description: string }> }> = {};
@@ -726,7 +727,7 @@ async function callModel(
   sourceLanguage: string | null,
   deadline?: number,
 ): Promise<Partial<Record<TranslatableField, string>>> {
-  const client = new GoogleGenAI({ apiKey: geminiApiKey() });
+  const client = meteredClient(new GoogleGenAI({ apiKey: geminiApiKey() }));
 
   const properties: Record<string, { type: Type; description: string }> = {};
   for (const job of jobs) {

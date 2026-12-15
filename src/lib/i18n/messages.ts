@@ -1449,6 +1449,28 @@ export const en = {
   'batches.forbidden': "Only content experts and administrators can change an archive batch.",
   'batches.notFound': "This batch was not found.",
   'batches.migration': "Archive batches are not set up yet: the database update they need (migration 0044) has not been applied.",
+  // AI spend cap, duplicate filtering and cancelling a batch (0045).
+  'err.spendCap': "The archive has reached today's spending limit for automatic reading. Your file is safely uploaded — describe it yourself below; reading resumes tomorrow.",
+  'archive.allowDuplicates': "Allow duplicate uploads (test mode)",
+  'archive.allowDuplicatesHint': "Administrators only. Files already in the archive are uploaded again instead of being skipped. Leave this off for real uploads.",
+  'archive.checkingDuplicates': "Checking which files are already in the archive…",
+  'archive.duplicatesSkipped': "{count} files were skipped because they are already in the archive:",
+  'archive.itemDuplicate': "Skipped: every file is already in the archive.",
+  'archive.err.allDuplicates': "Every file of this item is already in the archive, so nothing was added.",
+  'batches.cancel.button': "Cancel & delete upload",
+  'batches.cancel.title': "Cancel and delete “{name}”?",
+  'batches.cancel.body': "{count} items in this batch that are not published will be deleted for good, with their files and AI readings. This cannot be undone.",
+  'batches.cancel.kept': "{count} published items stay in the archive; they are only detached from the batch.",
+  'batches.cancel.confirm': "I understand this permanently deletes all unpublished items in this batch",
+  'batches.cancel.keep': "Don't cancel",
+  'batches.cancel.delete': "Delete permanently",
+  'batches.cancel.done': "“{name}” was cancelled: {deleted} items deleted, {kept} published items kept.",
+  'batches.cancel.forbidden': "Only an administrator can cancel and delete an archive batch.",
+  'batches.cancel.migration': "Cancelling a batch is not set up yet: the database update it needs (migration 0045) has not been applied.",
+  'spend.capReached': "Automatic reading is paused until tomorrow: today's AI spending limit is reached.",
+  'spend.amount': "${usd} of ${cap} today",
+  'spend.today': "Estimated AI spend (Israel date):",
+  'spend.notRecorded': "The AI spend ledger is not set up yet (migration 0045), so the daily limit is not enforced.",
 } as const;
 
 export type MessageKey = keyof typeof en;

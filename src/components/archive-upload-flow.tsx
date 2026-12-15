@@ -7,7 +7,7 @@ import { buttonClass } from '@/components/primitives';
 import { Dropzone } from '@/components/dropzone';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
-import { uploadSignBody } from '@/lib/files/hash';
+import { hashFile } from '@/lib/files/hash';
 import { uploadSignedFile } from '@/lib/files/upload';
 import { measureDuration } from '@/lib/files/measure';
 import { validateFile } from '@/lib/files/validate';
@@ -37,14 +37,15 @@ interface Picked {
   relativePath?: string;
 }
 
-type ItemStatus = 'waiting' | 'sending' | 'done' | 'error';
+/** `duplicate`: every file of the item is already in the archive; nothing was sent. */
+type ItemStatus = 'waiting' | 'sending' | 'done' | 'error' | 'duplicate';
 interface Outcome { status: ItemStatus; error?: string; link?: string }
 
 /** A grant this close to expiry is not reused on a retry. */
 const GRANT_MARGIN_MS = 5 * 60_000;
 const inputClass = 'min-h-11 w-full rounded-lg border border-control bg-paper px-3 py-2 text-start';
 
-export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: string; expert: boolean }) {
+export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { consentVersion: string; expert: boolean; admin?: boolean }) {
   const t = useMessages();
   const id = useId();
   const folderInput = useRef<HTMLInputElement>(null);
@@ -64,6 +65,12 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
   // Rendered from state: the name is fixed once the batch exists.
   const [batchStarted, setBatchStarted] = useState(false);
   const uploads = useRef(new Map<string, { path: string; grant: string; expiresAt: number; durationMs: number | null; mimeType: string }>());
+  // Duplicates (15.12.2026): each file's SHA-256, computed once; the names left out.
+  const hashes = useRef(new Map<string, string>());
+  const [checking, setChecking] = useState(false);
+  const [duplicateFiles, setDuplicateFiles] = useState<string[]>([]);
+  // Administrators only, off by default: keep files the archive already holds (test mode).
+  const [allowDuplicates, setAllowDuplicates] = useState(false);
 
   // A folder picker is a non-standard attribute React does not know; set it on the element.
   useEffect(() => {
@@ -75,9 +82,10 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
   const suggestedName = useMemo(() => defaultBatchName(picked.map((p) => p.relativePath)), [picked]);
   const errors = cardErrors({ fileCount: 1, youtubeUrl: '', period, periodUnknown, creditRequired, collectorName });
   const shown = (field: CardField): string | undefined => (showErrors && errors[field] ? t(errors[field] as CardErrorKey) : undefined);
-  const pendingItems = grouping.items.filter((item) => outcomes[item.key]?.status !== 'done');
+  const finished = (status: ItemStatus | undefined) => status === 'done' || status === 'duplicate';
+  const pendingItems = grouping.items.filter((item) => !finished(outcomes[item.key]?.status));
   const failed = grouping.items.filter((item) => outcomes[item.key]?.status === 'error').length;
-  const done = grouping.items.length - pendingItems.length;
+  const done = grouping.items.filter((item) => outcomes[item.key]?.status === 'done').length;
   const unsent = pendingItems.length > 0;
 
   useEffect(() => {
@@ -102,6 +110,33 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
     if (files.length) setPicked((previous) => [...previous, ...files]);
   }
 
+  async function hashOf(entry: Picked): Promise<string> {
+    const known = hashes.current.get(entry.id);
+    if (known) return known;
+    const hash = await hashFile(entry.file);
+    hashes.current.set(entry.id, hash);
+    return hash;
+  }
+
+  /**
+   * Which of these files the archive already holds, by checksum. Only a
+   * saving: the item route checks the stored bytes again whatever this says,
+   * so a failed check simply lets the files through to that one.
+   */
+  async function knownChecksums(entries: Picked[]): Promise<Set<string>> {
+    const checksums = [...new Set(await Promise.all(entries.map(hashOf)))];
+    const found = new Set<string>();
+    for (let at = 0; at < checksums.length; at += 500) {
+      const response = await fetch('/api/items/archive-upload/duplicates', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checksums: checksums.slice(at, at + 500) }),
+      }).catch(() => null);
+      const result = await response?.json().catch(() => null);
+      for (const checksum of (result?.ok ? result.data.duplicates : []) as string[]) found.add(checksum);
+    }
+    return found;
+  }
+
   async function uploadFile(entry: Picked) {
     const known = uploads.current.get(entry.id);
     if (known && known.expiresAt - Date.now() > GRANT_MARGIN_MS) return known;
@@ -111,7 +146,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
     // The browser may give no type for .tif or .mov; the name's is used instead.
     const signResponse = await fetch('/api/uploads/sign', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...(await uploadSignBody(entry.file)), mimeType }),
+      body: JSON.stringify({ fileName: entry.file.name, mimeType, byteSize: entry.file.size, checksum: await hashOf(entry) }),
     });
     const signed = await signResponse.json().catch(() => null);
     if (!signed?.ok) throw new Error(signed?.error?.message ?? t('bulk.err.upload'));
@@ -141,9 +176,17 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
         folderPath: folderOfRelativePath(item.media[0]?.relativePath) ?? undefined,
         period: periodUnknown ? undefined : period.trim(), periodUnknown, creditRequired,
         collectorName: creditRequired ? collectorName.trim() : undefined, consentVersion, files,
+        ...(admin && allowDuplicates ? { allowDuplicates: true } : {}),
       }),
     });
     const result = await response.json().catch(() => null);
+    // Every file was already here after all (the route checks the stored bytes).
+    if (result?.error?.code === 'duplicate') {
+      setDuplicateFiles((previous) => [...previous, ...item.media.map((m) => m.relativePath || m.name)]);
+      return { status: 'duplicate' };
+    }
+    const skipped = (result?.ok ? result.data.skippedDuplicates ?? [] : []) as string[];
+    if (skipped.length) setDuplicateFiles((previous) => [...previous, ...skipped]);
     if (!result?.ok) {
       const message = result?.error?.message as string | undefined;
       return { status: 'error', error: message && (message.startsWith('bulk.') || message.startsWith('archive.')) ? t(message as MessageKey) : message ?? t('bulk.err.failed') };
@@ -173,12 +216,32 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
         batchId.current = result.data.id as string;
         setBatchStarted(true);
       }
+
+      // Files the archive already holds are not uploaded at all — unless an
+      // administrator ticked the test-mode box.
+      let known = new Set<string>();
+      if (!(admin && allowDuplicates)) {
+        setChecking(true);
+        try { known = await knownChecksums(queue.flatMap((item) => item.media)); }
+        catch { /* the item route checks again */ }
+        finally { setChecking(false); }
+      }
+
       for (let index = 0; index < queue.length; index++) {
         const item = queue[index];
         setProgress({ index: index + 1, total: queue.length });
+        const fresh = item.media.filter((entry) => !known.has(hashes.current.get(entry.id) ?? ''));
+        if (fresh.length < item.media.length) {
+          const left = item.media.filter((entry) => !fresh.includes(entry)).map((entry) => entry.relativePath || entry.name);
+          setDuplicateFiles((previous) => [...previous, ...left]);
+        }
+        if (!fresh.length) {
+          setOutcomes((previous) => ({ ...previous, [item.key]: { status: 'duplicate' } }));
+          continue;
+        }
         setOutcomes((previous) => ({ ...previous, [item.key]: { status: 'sending' } }));
         let outcome: Outcome;
-        try { outcome = await sendOne(item); }
+        try { outcome = await sendOne({ ...item, media: fresh }); }
         catch (error) { outcome = { status: 'error', error: error instanceof Error ? error.message : t('bulk.err.failed') }; }
         setOutcomes((previous) => ({ ...previous, [item.key]: outcome }));
       }
@@ -207,7 +270,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
               onChange={(e) => { add(pickedFrom(e.target.files)); e.target.value = ''; }} />
           </label>
           {picked.length > 0 && !running && (
-            <button type="button" className={buttonClass('quiet')} onClick={() => { setPicked([]); setOutcomes({}); uploads.current.clear(); batchId.current = null; setBatchStarted(false); setSendError(null); }}>
+            <button type="button" className={buttonClass('quiet')} onClick={() => { setPicked([]); setOutcomes({}); uploads.current.clear(); hashes.current.clear(); setDuplicateFiles([]); batchId.current = null; setBatchStarted(false); setSendError(null); }}>
               <Trash2 size={18} aria-hidden /> {t('archive.clear')}
             </button>
           )}
@@ -250,6 +313,7 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
                       </p>
                     )}
                     {outcome?.status === 'error' && <p role="alert" className="mt-2 text-sm text-critical">{outcome.error}</p>}
+                    {outcome?.status === 'duplicate' && <p className="mt-2 text-sm text-muted">{t('archive.itemDuplicate')}</p>}
                   </li>
                 );
               })}
@@ -333,6 +397,18 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
           </label>
           {showErrors && !consented && <p id={`${id}-consent-error`} role="alert" className="text-sm text-critical">{t('bulk.err.consent')}</p>}
         </div>
+
+        {/* Administrators only: the route ignores the flag from anyone else. */}
+        {admin && (
+          <div className="rounded-lg border border-rule bg-paper-2 p-3">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-accent-strong)]" checked={allowDuplicates}
+                disabled={running} aria-describedby={`${id}-duplicates-hint`} onChange={(e) => setAllowDuplicates(e.target.checked)} />
+              <span className="text-start font-medium">{t('archive.allowDuplicates')}</span>
+            </label>
+            <p id={`${id}-duplicates-hint`} className="ms-8 text-sm text-muted">{t('archive.allowDuplicatesHint')}</p>
+          </div>
+        )}
       </section>
 
       {/* ── 3. send ──────────────────────────────────────────────────── */}
@@ -344,6 +420,13 @@ export function ArchiveUploadFlow({ consentVersion, expert }: { consentVersion: 
             <div className="h-3 w-full overflow-hidden rounded-full bg-paper-2" aria-hidden>
               <div className="h-full rounded-full bg-accent-strong transition-[width]" style={{ width: `${(progress.index / progress.total) * 100}%` }} />
             </div>
+          </div>
+        )}
+        {checking && <p role="status" className="text-sm">{t('archive.checkingDuplicates')}</p>}
+        {duplicateFiles.length > 0 && (
+          <div role="status" className="rounded-lg border border-rule bg-paper-2 p-3 text-sm">
+            <p className="font-medium">{t('archive.duplicatesSkipped', { count: duplicateFiles.length })}</p>
+            <ul className="mt-1 list-disc ps-6">{duplicateFiles.map((name, index) => <li key={`${name}-${index}`} dir="auto" className="break-all">{name}</li>)}</ul>
           </div>
         )}
         {!running && done > 0 && (

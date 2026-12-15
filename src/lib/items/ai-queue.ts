@@ -4,7 +4,7 @@ import { youtubeVideoId } from '@/lib/links/youtube';
 import { readInBackground } from './background-reading';
 import { isVideo } from './bulk-upload';
 import {
-  decideQueue,
+  decideRun,
   pacificDayStart,
   queueSettings,
   readingLanguage,
@@ -15,6 +15,7 @@ import { readPages } from './queries';
 import { israelHour } from '@/lib/upload/batch-schedule';
 import { markBatchesProcessed } from '@/lib/batches/mutations';
 import { isMigrationMissing } from '@/lib/batches/errors';
+import { checkSpendCap } from '@/lib/ai/spend';
 
 /**
  * The quiet-hours reading of queued analyses (bulk upload, 0041).
@@ -47,22 +48,45 @@ async function countRecentLive(admin: Admin, since: Date): Promise<number> {
   return count ?? 0;
 }
 
+/** Content experts and administrators: their uploads are not counted against AI_DAILY_BUDGET. */
+async function expertIds(admin: Admin): Promise<Set<string>> {
+  const { data, error } = await admin.from('profiles').select('id').in('role', ['volunteer', 'admin']);
+  if (error) throw error;
+  return new Set((data ?? []).map((row) => String((row as { id: string }).id)));
+}
+
 /**
- * Model calls today, deliberately counted high: every non-queued row created
- * today, plus every row whose retry or queued read started today. A row that
- * was created and retried today is counted twice, which errs towards leaving
- * more for people, never less.
+ * Model calls today on records that count against AI_DAILY_BUDGET, counted
+ * high: every non-queued row created today, plus every row whose retry or
+ * queued read started today, less the same two counts for records uploaded
+ * by experts (15.12.2026). A row created and retried today counts twice,
+ * which errs towards leaving more for people, never less.
  */
-async function countUsedToday(admin: Admin, dayStart: Date): Promise<number> {
-  const [created, retried] = await Promise.all([
-    admin.from('ai_analyses').select('id', { count: 'exact', head: true })
-      .gte('created_at', dayStart.toISOString()).neq('status', 'queued'),
-    admin.from('ai_analyses').select('id', { count: 'exact', head: true })
-      .gte('last_retry_at', dayStart.toISOString()),
+async function countUsedToday(admin: Admin, dayStart: Date, experts: Set<string>): Promise<number> {
+  const since = dayStart.toISOString();
+  const all = await Promise.all([
+    admin.from('ai_analyses').select('id', { count: 'exact', head: true }).gte('created_at', since).neq('status', 'queued'),
+    admin.from('ai_analyses').select('id', { count: 'exact', head: true }).gte('last_retry_at', since),
   ]);
-  if (created.error) throw created.error;
-  if (retried.error) throw retried.error;
-  return (created.count ?? 0) + (retried.count ?? 0);
+  const ids = [...experts];
+  const theirs = ids.length ? await Promise.all([
+    admin.from('ai_analyses').select('id, items!inner(uploaded_by)', { count: 'exact', head: true })
+      .gte('created_at', since).neq('status', 'queued').in('items.uploaded_by', ids),
+    admin.from('ai_analyses').select('id, items!inner(uploaded_by)', { count: 'exact', head: true })
+      .gte('last_retry_at', since).in('items.uploaded_by', ids),
+  ]) : [];
+  for (const result of [...all, ...theirs]) if (result.error) throw result.error;
+  const sum = (results: { count: number | null }[]) => results.reduce((n, r) => n + (r.count ?? 0), 0);
+  return Math.max(0, sum(all) - sum(theirs));
+}
+
+/**
+ * Today's readings that count against AI_DAILY_BUDGET (not an expert's
+ * records), for the live reading's gate in /api/analyze.
+ */
+export async function countBudgetedUsageToday(now: Date = new Date()): Promise<number> {
+  const admin = createAdminSupabase();
+  return countUsedToday(admin, pacificDayStart(now), await expertIds(admin));
 }
 
 /** Queued readings on records still waiting for review. */
@@ -92,7 +116,7 @@ interface QueuedRow {
  * batch only — 1000 rows a page. Before 0044 there is no batch column: every
  * reading is then "no batch", exactly the behaviour before batches existed.
  */
-async function queuedCandidates(admin: Admin): Promise<{ candidates: QueuedCandidate[]; batched: boolean }> {
+async function queuedCandidates(admin: Admin, experts: Set<string>): Promise<{ candidates: QueuedCandidate[]; batched: boolean }> {
   const load = (columns: string) => readPages((from, to) => admin.from('ai_analyses')
     .select(columns)
     .eq('status', 'queued')
@@ -100,14 +124,16 @@ async function queuedCandidates(admin: Admin): Promise<{ candidates: QueuedCandi
     .in('items.status', ['pending', 'shadow_gallery'])
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
-    .range(from, to)) as unknown as Promise<{ id: string; created_at: string; items: { archive_batch_id?: string | null } }[]>;
+    .range(from, to)) as unknown as Promise<{ id: string; created_at: string; items: { archive_batch_id?: string | null; uploaded_by?: string | null } }[]>;
+  // Not an expert's record — or nobody's (an anonymous contributor): counted against the budget.
+  const budgeted = (items: { uploaded_by?: string | null }) => !items.uploaded_by || !experts.has(items.uploaded_by);
   try {
-    const rows = await load('id, created_at, items!inner(archive_batch_id, status, deleted_at)');
-    return { batched: true, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: r.items.archive_batch_id ?? null })) };
+    const rows = await load('id, created_at, items!inner(archive_batch_id, uploaded_by, status, deleted_at)');
+    return { batched: true, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: r.items.archive_batch_id ?? null, budgeted: budgeted(r.items) })) };
   } catch (error) {
     if (!isMigrationMissing(error)) throw error;
-    const rows = await load('id, created_at, items!inner(status, deleted_at)');
-    return { batched: false, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: null })) };
+    const rows = await load('id, created_at, items!inner(uploaded_by, status, deleted_at)');
+    return { batched: false, candidates: rows.map((r) => ({ id: r.id, created_at: r.created_at, batchId: null, budgeted: budgeted(r.items) })) };
   }
 }
 
@@ -184,7 +210,11 @@ async function attachedMedia(admin: Admin, itemId: string, sourceUrl: string | n
 }
 
 export interface QueueRunResult {
-  skipped?: 'busy' | 'quota_reserve' | 'disabled';
+  skipped?: 'busy' | 'quota_reserve' | 'disabled' | 'cap_reached';
+  /** Of the allowance, how many anonymous/pending readings AI_DAILY_BUDGET still had room for. */
+  budgetRoom?: number;
+  /** Today's estimated Gemini spend and the cap (0045), in USD. */
+  spend?: { usd: number; capUsd: number };
   /** The Israel hour the batch windows were judged at. */
   israelHour?: number;
   batches?: { eligible: number; paused: number; outOfHours: number; read: number };
@@ -205,21 +235,32 @@ export async function processQueuedReadings(options: { now?: () => number; setti
   const settings = options.settings ?? queueSettings();
   const admin = createAdminSupabase();
 
+  // The hard USD cap first (0045): nothing is read once today's spend reaches it.
+  const spendNow = await checkSpendCap(new Date(started));
+  const spend = { usd: spendNow.usd, capUsd: spendNow.capUsd };
+  const experts = await expertIds(admin);
   const [recentLive, usedToday] = await Promise.all([
     countRecentLive(admin, new Date(started - settings.recentWindowMs)),
-    countUsedToday(admin, pacificDayStart(new Date(started))),
+    countUsedToday(admin, pacificDayStart(new Date(started)), experts),
   ]);
-  const decision = decideQueue({ recentLive, usedToday, settings });
-  const base = { recentLive, usedToday, settings };
+  const base = { recentLive, usedToday, settings, spend };
+  if (spendNow.capped) {
+    return { ...base, skipped: 'cap_reached', attempted: 0, allowance: 0, remainingPending: await countQueued(admin) };
+  }
 
+  const decision = decideRun({ recentLive, usedToday, settings });
   if (decision.action === 'skip') {
     return { ...base, skipped: decision.reason, attempted: 0, allowance: 0, remainingPending: await countQueued(admin) };
   }
 
   const hour = israelHour(new Date(started));
-  const { candidates, batched } = await queuedCandidates(admin);
+  const { candidates, batched } = await queuedCandidates(admin, experts);
   const batchIds = [...new Set(candidates.map((c) => c.batchId).filter((id): id is string => Boolean(id)))];
-  const plan = planQueue(candidates, batched ? await readBatches(admin, batchIds) : [], hour, decision.allowance + 5);
+  const plan = planQueue(candidates, batched ? await readBatches(admin, batchIds) : [], hour, decision.perRun + 5, decision.budgetRoom);
+  // Nothing an expert uploaded is waiting, and the budget has no room for the rest: as before 15.12.
+  if (!plan.order.length && plan.heldForBudget > 0) {
+    return { ...base, skipped: 'quota_reserve', attempted: 0, allowance: 0, budgetRoom: 0, remainingPending: await countQueued(admin) };
+  }
   const rows = await plannedRows(admin, plan.order, batched);
   const paths = await folderPaths(admin, rows.filter((r) => r.items.archive_batch_id).map((r) => r.item_id));
   const touched = new Set<string>();
@@ -227,7 +268,9 @@ export async function processQueuedReadings(options: { now?: () => number; setti
   let attempted = 0;
   // A few extra rows were planned, in case some are claimed by an overlapping run.
   for (const row of rows) {
-    if (attempted >= decision.allowance || now() - started > QUEUE_START_BUDGET_MS) break;
+    if (attempted >= decision.perRun || now() - started > QUEUE_START_BUDGET_MS) break;
+    // The cap may be reached mid-run, by this run or by people uploading now.
+    if (attempted > 0 && (await checkSpendCap(new Date(now()))).capped) break;
 
     if (isVideo(row.item_files.mime_type)) {
       // Never queued by the bulk route; refused here too, so video bytes never reach the model.
@@ -267,7 +310,7 @@ export async function processQueuedReadings(options: { now?: () => number; setti
   await markBatchesProcessed([...touched], new Date(now()));
 
   return {
-    ...base, attempted, allowance: decision.allowance, israelHour: hour,
+    ...base, attempted, allowance: decision.perRun, budgetRoom: decision.budgetRoom, israelHour: hour,
     batches: { eligible: plan.eligibleBatches, paused: plan.pausedBatches, outOfHours: plan.outOfHoursBatches, read: touched.size },
     remainingPending: await countQueued(admin),
   };
