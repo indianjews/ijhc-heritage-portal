@@ -178,3 +178,25 @@ published record only for someone who may edit it (an administrator, or the
 expert who uploaded or approved it). Every AI action is metered under the
 daily USD cap; the background check also obeys batch pause/hours, the role
 budget and the per-run cap.
+
+---
+
+# The vocabulary: experts place, merge and split (22.12.2026, migration 0047)
+
+Content experts (`volunteer`) as well as administrators may place a term in
+a branch, merge one term into another as a spelling of it, and split a
+spelling off again. Deleting a term stays an administrator's. This is what
+`/api/manage/keywords` and `/manage/vocabulary` always offered; the database
+(`keywords_admin_update`, 0007) let only administrators do it, so an
+expert's change matched no row and was reported as done. Now enforced in
+three places alike: RLS (`keywords_expert_update`, and only the
+`branch_key` and `preferred_id` columns), the route, and the page (delete
+shown to administrators only).
+
+**A merge moves every record**, published ones included, in one transaction
+with linking the variant (`merge_keyword()`): a change of spelling, not of
+content, so it is not limited to the records the expert could otherwise edit
+— that limit is what made the old two-step merge stop halfway. Each record
+moved gets an `edited` event naming the merge and who made it. A merge the
+0021 trigger refuses (a chain of variants, or a term that has variants of
+its own) changes nothing.

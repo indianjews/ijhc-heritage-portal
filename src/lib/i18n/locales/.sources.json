@@ -1267,7 +1267,13 @@
     "dup.err.capReached": "3559162475d6f289",
     "dup.err.searchOff": "c4ad384d63adda5b",
     "dup.err.cannotEdit": "d4ed68bc1156529c",
-    "dup.err.empty": "d12acf4b9e46adcb"
+    "dup.err.empty": "d12acf4b9e46adcb",
+    "vocab.merged": "d6d870cb670f24cd",
+    "vocab.err.notFound": "3329ef461aa59cc7",
+    "vocab.err.notVariant": "4337c674e3d36018",
+    "vocab.err.forbidden": "3447992a756efdd5",
+    "vocab.err.migration": "4b32af7bd5584433",
+    "vocab.split": "0be9af5ab3e1f497"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",
