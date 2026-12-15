@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { countPendingEnrichments } from '@/lib/duplicates/queries';
 import { emptyCommunityCounts } from '@/lib/communities';
 import { Logo } from '@/components/logo';
 import { LanguagePicker } from '@/components/language-picker';
@@ -34,6 +35,7 @@ export async function Masthead() {
   // has one.
   const approved = profile?.role === 'volunteer' || profile?.role === 'admin';
   const queueCount = approved ? await countReviewQueue().catch(() => 0) : 0;
+  const duplicatesCount = approved ? await countPendingEnrichments().catch(() => 0) : 0;
 
   return (
     <MastheadShell
@@ -62,6 +64,7 @@ export async function Masthead() {
       }
       profile={profile}
       queueCount={queueCount}
+      duplicatesCount={duplicatesCount}
       // Experts have it in the Archive menu; this is the pending account's own way in.
       archiveUpload={archiveUploadAccess(profile, israelToday()) === 'window'}
     />

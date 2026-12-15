@@ -16,6 +16,9 @@ import { israelHour } from '@/lib/upload/batch-schedule';
 import { markBatchesProcessed } from '@/lib/batches/mutations';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { checkSpendCap } from '@/lib/ai/spend';
+import {
+  ENRICHMENT_PREFIX, checkEnrichment, countEnrichmentChecksToday, countQueuedEnrichments, queuedEnrichmentCandidates,
+} from '@/lib/duplicates/background';
 
 /**
  * The quiet-hours reading of queued analyses (bulk upload, 0041).
@@ -77,7 +80,9 @@ async function countUsedToday(admin: Admin, dayStart: Date, experts: Set<string>
   ]) : [];
   for (const result of [...all, ...theirs]) if (result.error) throw result.error;
   const sum = (results: { count: number | null }[]) => results.reduce((n, r) => n + (r.count ?? 0), 0);
-  return Math.max(0, sum(all) - sum(theirs));
+  // Duplicate-text checks (0046) are model calls too.
+  const checks = await countEnrichmentChecksToday(admin, since, experts);
+  return Math.max(0, sum(all) - sum(theirs)) + checks;
 }
 
 /**
@@ -210,6 +215,9 @@ async function attachedMedia(admin: Admin, itemId: string, sourceUrl: string | n
 }
 
 export interface QueueRunResult {
+  /** Duplicate texts checked this run (0046): dismissed as nothing new, or sent to review. */
+  enrichments?: { dismissed: number; forReview: number; failed: number };
+  remainingEnrichments?: number;
   skipped?: 'busy' | 'quota_reserve' | 'disabled' | 'cap_reached';
   /** Of the allowance, how many anonymous/pending readings AI_DAILY_BUDGET still had room for. */
   budgetRoom?: number;
@@ -254,23 +262,41 @@ export async function processQueuedReadings(options: { now?: () => number; setti
   }
 
   const hour = israelHour(new Date(started));
-  const { candidates, batched } = await queuedCandidates(admin, experts);
+  const { candidates: readings, batched } = await queuedCandidates(admin, experts);
+  const candidates = [...readings, ...(batched ? await queuedEnrichmentCandidates(admin, experts) : [])];
   const batchIds = [...new Set(candidates.map((c) => c.batchId).filter((id): id is string => Boolean(id)))];
   const plan = planQueue(candidates, batched ? await readBatches(admin, batchIds) : [], hour, decision.perRun + 5, decision.budgetRoom);
   // Nothing an expert uploaded is waiting, and the budget has no room for the rest: as before 15.12.
   if (!plan.order.length && plan.heldForBudget > 0) {
     return { ...base, skipped: 'quota_reserve', attempted: 0, allowance: 0, budgetRoom: 0, remainingPending: await countQueued(admin) };
   }
-  const rows = await plannedRows(admin, plan.order, batched);
+  const rows = await plannedRows(admin, plan.order.filter((id) => !id.startsWith(ENRICHMENT_PREFIX)), batched);
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const enrichments = { dismissed: 0, forReview: 0, failed: 0 };
   const paths = await folderPaths(admin, rows.filter((r) => r.items.archive_batch_id).map((r) => r.item_id));
   const touched = new Set<string>();
 
   let attempted = 0;
   // A few extra rows were planned, in case some are claimed by an overlapping run.
-  for (const row of rows) {
+  for (const plannedId of plan.order) {
     if (attempted >= decision.perRun || now() - started > QUEUE_START_BUDGET_MS) break;
     // The cap may be reached mid-run, by this run or by people uploading now.
     if (attempted > 0 && (await checkSpendCap(new Date(now()))).capped) break;
+
+    if (plannedId.startsWith(ENRICHMENT_PREFIX)) {
+      const checked = await checkEnrichment(admin, plannedId, new Date(now()));
+      if (checked === 'claimed_elsewhere') continue;
+      if (checked === 'cap_reached') break;
+      attempted += 1;
+      const batchOf = plan.batchOf.get(plannedId);
+      if (batchOf) touched.add(batchOf);
+      if (checked === 'dismissed') enrichments.dismissed += 1;
+      else if (checked === 'for_review') enrichments.forReview += 1;
+      else enrichments.failed += 1;
+      continue;
+    }
+    const row = rowById.get(plannedId);
+    if (!row) continue;
 
     if (isVideo(row.item_files.mime_type)) {
       // Never queued by the bulk route; refused here too, so video bytes never reach the model.
@@ -313,5 +339,7 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     ...base, attempted, allowance: decision.perRun, budgetRoom: decision.budgetRoom, israelHour: hour,
     batches: { eligible: plan.eligibleBatches, paused: plan.pausedBatches, outOfHours: plan.outOfHoursBatches, read: touched.size },
     remainingPending: await countQueued(admin),
+    enrichments,
+    remainingEnrichments: await countQueuedEnrichments(admin),
   };
 }

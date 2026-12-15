@@ -17,7 +17,7 @@ import {
   FolderUp,
   UserPlus,
   Users,
-  Video, Activity } from 'lucide-react';
+  Video, Activity, CopyCheck } from 'lucide-react';
 import type { Profile } from '@/lib/types';
 import { useMessages } from '@/lib/i18n/provider';
 
@@ -47,6 +47,8 @@ export interface NavProps {
    */
   profile: Profile | null;
   queueCount: number;
+  /** Duplicate texts waiting for an expert (0046). */
+  duplicatesCount?: number;
 }
 
 type Layout = 'bar' | 'panel';
@@ -153,13 +155,13 @@ export function AccountNav({ profile, layout }: { profile: Profile | null; layou
  * By prefix, so /review/<id> keeps "Review" lit — except where a sub-path has
  * a link of its own: on /review/bulk-upload or /review/corrections only that link is lit.
  */
-const OWN_LINK_SUBPATHS = ['/review/bulk-upload', '/review/corrections', '/review/upload-status'];
+const OWN_LINK_SUBPATHS = ['/review/bulk-upload', '/review/corrections', '/review/upload-status', '/review/duplicates'];
 export function archiveLinkCurrent(href: string, pathname: string): boolean {
   if (!(pathname === href || pathname.startsWith(href + '/'))) return false;
   return !OWN_LINK_SUBPATHS.some((sub) => sub !== href && sub.startsWith(href + '/') && (pathname === sub || pathname.startsWith(sub + '/')));
 }
 
-export function ArchiveNav({ profile, queueCount, layout }: NavProps & { layout: Layout }) {
+export function ArchiveNav({ profile, queueCount, duplicatesCount = 0, layout }: NavProps & { layout: Layout }) {
   const t = useMessages();
   const pathname = usePathname();
   const approved = profile?.role === 'volunteer' || profile?.role === 'admin';
@@ -172,6 +174,7 @@ export function ArchiveNav({ profile, queueCount, layout }: NavProps & { layout:
     { href: '/review/corrections', label: t('nav.corrections'), icon: MessageSquareWarning },
     { href: '/archive-upload', label: t('nav.archiveUpload'), icon: FolderUp },
     { href: '/review/upload-status', label: t('nav.uploadStatus'), icon: Activity },
+    { href: '/review/duplicates', label: t('nav.duplicates'), icon: CopyCheck, count: duplicatesCount },
     { href: '/upload/recording', label: t('nav.addRecording'), icon: Video },
     { href: '/manage/vocabulary', label: t('nav.keywords'), icon: BookMarked },
     { href: '/manage/families', label: t('nav.families'), icon: Users },

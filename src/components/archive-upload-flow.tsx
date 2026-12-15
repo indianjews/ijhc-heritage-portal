@@ -37,8 +37,14 @@ interface Picked {
   relativePath?: string;
 }
 
-/** `duplicate`: every file of the item is already in the archive; nothing was sent. */
-type ItemStatus = 'waiting' | 'sending' | 'done' | 'error' | 'duplicate';
+/**
+ * Every file of the item is already in the archive (0046):
+ *   duplicate  and no text came with it — nothing was sent
+ *   identical  with the same text the archive holds — nothing was kept
+ *   enriched   with new text — the text went to the experts, the files did not
+ */
+type ItemStatus = 'waiting' | 'sending' | 'done' | 'error' | 'duplicate' | 'identical' | 'enriched';
+const DUPLICATE_STATUS: Record<string, ItemStatus> = { no_text: 'duplicate', identical: 'identical', enrichment: 'enriched' };
 interface Outcome { status: ItemStatus; error?: string; link?: string }
 
 /** A grant this close to expiry is not reused on a retry. */
@@ -82,7 +88,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const suggestedName = useMemo(() => defaultBatchName(picked.map((p) => p.relativePath)), [picked]);
   const errors = cardErrors({ fileCount: 1, youtubeUrl: '', period, periodUnknown, creditRequired, collectorName });
   const shown = (field: CardField): string | undefined => (showErrors && errors[field] ? t(errors[field] as CardErrorKey) : undefined);
-  const finished = (status: ItemStatus | undefined) => status === 'done' || status === 'duplicate';
+  const finished = (status: ItemStatus | undefined) => status === 'done' || status === 'duplicate' || status === 'identical' || status === 'enriched';
   const pendingItems = grouping.items.filter((item) => !finished(outcomes[item.key]?.status));
   const failed = grouping.items.filter((item) => outcomes[item.key]?.status === 'error').length;
   const done = grouping.items.filter((item) => outcomes[item.key]?.status === 'done').length;
@@ -180,7 +186,11 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
       }),
     });
     const result = await response.json().catch(() => null);
-    // Every file was already here after all (the route checks the stored bytes).
+    // Every file was already here after all (the route checks the stored bytes): the stages ran on the text.
+    if (result?.ok && result.data.duplicate) {
+      setDuplicateFiles((previous) => [...previous, ...item.media.map((m) => m.relativePath || m.name)]);
+      return { status: DUPLICATE_STATUS[result.data.duplicate] ?? 'duplicate' };
+    }
     if (result?.error?.code === 'duplicate') {
       setDuplicateFiles((previous) => [...previous, ...item.media.map((m) => m.relativePath || m.name)]);
       return { status: 'duplicate' };
@@ -192,6 +202,20 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
       return { status: 'error', error: message && (message.startsWith('bulk.') || message.startsWith('archive.')) ? t(message as MessageKey) : message ?? t('bulk.err.failed') };
     }
     return { status: 'done', link: expert ? `/review/${result.data.id}` : `/receipt/${result.data.id}?t=${encodeURIComponent(result.data.receipt)}` };
+  }
+
+  /** The text of an item whose files are all in the archive already; falls back to a full send if they are not. */
+  async function sendTextOnly(item: ArchiveGroup<Picked>): Promise<Outcome> {
+    const description = item.text ? sidecarText(await item.text.file.text()) : '';
+    if (description.length > MAX_SIDECAR_CHARS) return { status: 'error', error: t('archive.err.textTooLong') };
+    const response = await fetch('/api/items/archive-upload/enrichment', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batchId: batchId.current, description, checksums: await Promise.all(item.media.map(hashOf)) }),
+    });
+    const result = await response.json().catch(() => null);
+    if (result?.error?.code === 'not_duplicate') return sendOne(item);
+    if (!result?.ok) return { status: 'error', error: result?.error?.message ?? t('bulk.err.failed') };
+    return { status: DUPLICATE_STATUS[result.data.duplicate] ?? 'duplicate' };
   }
 
   async function submit() {
@@ -235,8 +259,17 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           const left = item.media.filter((entry) => !fresh.includes(entry)).map((entry) => entry.relativePath || entry.name);
           setDuplicateFiles((previous) => [...previous, ...left]);
         }
-        if (!fresh.length) {
+        if (!fresh.length && !item.text) {
           setOutcomes((previous) => ({ ...previous, [item.key]: { status: 'duplicate' } }));
+          continue;
+        }
+        if (!fresh.length) {
+          // Known files with a .txt: send the text only (0046); the files stay where they are.
+          setOutcomes((previous) => ({ ...previous, [item.key]: { status: 'sending' } }));
+          let outcome: Outcome;
+          try { outcome = await sendTextOnly(item); }
+          catch (error) { outcome = { status: 'error', error: error instanceof Error ? error.message : t('bulk.err.failed') }; }
+          setOutcomes((previous) => ({ ...previous, [item.key]: outcome }));
           continue;
         }
         setOutcomes((previous) => ({ ...previous, [item.key]: { status: 'sending' } }));
@@ -314,6 +347,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
                     )}
                     {outcome?.status === 'error' && <p role="alert" className="mt-2 text-sm text-critical">{outcome.error}</p>}
                     {outcome?.status === 'duplicate' && <p className="mt-2 text-sm text-muted">{t('archive.itemDuplicate')}</p>}
+                    {outcome?.status === 'identical' && <p className="mt-2 text-sm text-muted">{t('archive.itemIdentical')}</p>}
+                    {outcome?.status === 'enriched' && <p className="mt-2 text-sm text-sage">{t('archive.itemEnriched')}</p>}
                   </li>
                 );
               })}

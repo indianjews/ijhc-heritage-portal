@@ -142,3 +142,39 @@ Deletes the batch's unpublished items — every status but `accepted` — with
 their files, readings and folder paths, and the batch itself; a published item
 is never deleted: it stays, detached from the batch. Two confirmations: the
 dialog opens on "Don't cancel", and deleting needs an explicit tick.
+
+---
+
+# Duplicates with new text (21.12.2026, migration 0046)
+
+A file the archive already holds (by SHA-256: on a live record, or queued for
+reading) arrives again. Unless an administrator ticked the archive upload's
+test mode:
+
+| Stage | What came with it | What happens | Cost |
+|---|---|---|---|
+| 1 | no text | skipped | no record, no AI call; on /archive-upload no upload either |
+| 2 | the same text as the record's (`contributor_description` or `description`), or as any text already sent for it — compared after normalization (NFC, line endings, trailing spaces, blank lines) | skipped, reported as already there | no record, no AI call |
+| 3 | different text | no record and no second copy of the file; one `duplicate_enrichments` row on the existing record | archive upload: `queued_ai`, one background AI call; standard: `pending_review`, none |
+
+**Who it applies to.** `/archive-upload`: everyone who may use it (the answer
+names no record, so a pending account learns only that its own file is
+there). `/upload`: **content experts and administrators only** — the
+Center's choice of 21.12.2026, keeping PR #6's rule that anonymous and
+pending contributors never query the archive; their duplicates still become
+records that the existing duplicate flag shows to experts. On `/upload` the
+file is already uploaded and read live before it is submitted, so stage 1–2
+there save the record and the second copy (removed), not the upload or the
+live reading.
+
+**When every file of an archive item is known**, the text is all that is
+kept. When only some are, the new files make a record as before and the
+text goes with it.
+
+**Who sees and decides.** `/review/duplicates`, the routes and RLS: content
+experts and administrators. "Approve & update item" writes the expert's text
+to `items.description` — a human decision, so allowed by rule 1 — and on a
+published record only for someone who may edit it (an administrator, or the
+expert who uploaded or approved it). Every AI action is metered under the
+daily USD cap; the background check also obeys batch pause/hours, the role
+budget and the per-run cap.

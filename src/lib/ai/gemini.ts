@@ -242,7 +242,7 @@ async function discard(client: GoogleGenAI, name: string | null): Promise<void> 
  * list its sources writes plausible addresses, and the grounding record is the
  * list of what was fetched.
  */
-function groundingSources(
+export function groundingSources(
   response: Awaited<ReturnType<GoogleGenAI['models']['generateContent']>>,
 ): BackgroundSource[] {
   const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
@@ -380,7 +380,7 @@ function floorConfidence(suggestions: FieldSuggestion[]): number {
  * fallback that swallowed real errors would turn one broken upload into three
  * wasted calls and the same failure.
  */
-async function withFallback(
+export async function withFallback(
   client: GoogleGenAI,
   request: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0],
   deadline: number,

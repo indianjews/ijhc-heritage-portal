@@ -284,6 +284,9 @@ export function UploadFlow({
   // contributor — who has no account and never will — come back to what they
   // sent, so it is kept alongside the id rather than thrown away.
   const [created, setCreated] = useState<{ id: string; receipt: string }[]>([]);
+  // An expert's upload of a file the archive already holds (0046): no new
+  // record; the outcome and the record it belongs to.
+  const [duplicates, setDuplicates] = useState<{ outcome: 'no_text' | 'identical' | 'enrichment'; itemIds: string[] }[]>([]);
 
   /*
    * A reading that takes longer than SLOW_READING_MS (Inon, 25.09.2026).
@@ -383,6 +386,7 @@ export function UploadFlow({
     setShowPreReview(true);
     setAiRating(null);
     setCreated([]);
+    setDuplicates([]);
     setError(null);
     setProgress(null);
     setPhase('describe');
@@ -732,6 +736,7 @@ export function UploadFlow({
 
     try {
       const made: { id: string; receipt: string }[] = [];
+      const found: typeof duplicates = [];
       for (const entries of records) {
         const res = await fetch('/api/items', {
           method: 'POST',
@@ -775,9 +780,11 @@ export function UploadFlow({
         const body = await res.json().catch(() => null);
         if (!body) throw new Error(t('error.didNotGoThrough'));
         if (!body.ok) throw new Error(readableError(body.error));
+        if (body.data.duplicate) { found.push(body.data.duplicate); continue; }
         made.push({ id: body.data.id, receipt: body.data.receipt });
       }
       setCreated(made);
+      setDuplicates(found);
       setSentAlone(true);
       setPhase('done');
     } catch (e) {
@@ -865,6 +872,7 @@ export function UploadFlow({
 
     try {
       const made: { id: string; receipt: string }[] = [];
+      const found: typeof duplicates = [];
 
       for (const payload of payloads) {
         const draft = drafts[payload.draftKey];
@@ -913,10 +921,12 @@ export function UploadFlow({
 
         const body = await res.json();
         if (!body.ok) throw new Error(readableError(body.error));
+        if (body.data.duplicate) { found.push(body.data.duplicate); continue; }
         made.push({ id: body.data.id, receipt: body.data.receipt });
       }
 
       setCreated(made);
+      setDuplicates(found);
       setPhase('done');
     } catch (e) {
       setError(withProblemCode(e instanceof Error ? e.message : t('upload.error.save'), e, 'upload/save'));
@@ -932,10 +942,26 @@ export function UploadFlow({
           <Check size={28} strokeWidth={2.2} />
         </RingMark>
         <h2 className="mt-4 font-display text-xl sm:text-2xl">
-          {created.length > 1
-            ? t('upload.done.many', { count: created.length })
-            : t('upload.done.one')}
+          {!created.length && duplicates.length
+            ? t('upload.known.heading')
+            : created.length > 1
+              ? t('upload.done.many', { count: created.length })
+              : t('upload.done.one')}
         </h2>
+        {/* Experts only: the route answers this to nobody else (0046). */}
+        {duplicates.length > 0 && (
+          <ul className="mx-auto mt-4 max-w-md space-y-2 text-start">
+            {duplicates.map((duplicate, index) => (
+              <li key={index} className="rounded-lg border border-rule bg-paper px-3 py-2.5 text-sm">
+                {t(duplicate.outcome === 'enrichment' ? 'upload.known.enrichment' : duplicate.outcome === 'identical' ? 'upload.known.identical' : 'upload.known.noText')}
+                {duplicate.itemIds.map((itemId) => (
+                  <Link key={itemId} href={`/review/${itemId}`} className="ms-2 underline underline-offset-2">{t('upload.known.open')}</Link>
+                ))}
+                {duplicate.outcome === 'enrichment' && <Link href="/review/duplicates" className="ms-2 underline underline-offset-2">{t('nav.duplicates')}</Link>}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="mx-auto mt-2 max-w-md leading-relaxed text-muted">
           {t(sentAlone ? 'upload.done.bodyAlone' : 'upload.done.body')}
         </p>

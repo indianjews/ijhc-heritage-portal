@@ -39,6 +39,8 @@ vi.mock('@/lib/supabase/admin', () => ({
         in(column: string, values: unknown[]) { filters.push([`in:${column}`, values]); return chain; },
         order() { return chain; },
         async range() {
+          // No duplicate texts waiting in these tests (0046).
+          if (table === 'duplicate_enrichments') return { data: [], error: null };
           if (table === 'item_files') return { data: queue.files.filter((f) => filters.some(([c, v]) => c === 'item_id' && v === f.item_id)), error: null };
           // The plan's light read (0044): id, age, batch. Rows here have no batch.
           return { data: queue.rows.map((row, i) => ({ created_at: `2026-11-25T10:00:0${i}Z`, ...row, items: { archive_batch_id: null, ...(row.items as object) } })), error: null };
@@ -62,6 +64,7 @@ vi.mock('@/lib/supabase/admin', () => ({
           const ids = filters.find(([c]) => c === 'in:id')?.[1] as string[] | undefined;
           if (!head && table === 'ai_analyses' && ids) return resolve({ data: queue.rows.filter((row) => ids.includes(row.id as string)), error: null });
           if (!head) return resolve({ data: [], error: null });
+          if (table === 'duplicate_enrichments') return resolve({ count: 0, error: null });
           // The clock is pinned at 23:30 UTC: "recent" looks back to 23:10, "today" to 08:00.
           const since = String(filters.find(([c]) => c === '>=created_at')?.[1] ?? '');
           const count = columns.includes('items!inner') ? queue.counts.queued
