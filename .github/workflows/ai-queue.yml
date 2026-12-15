@@ -1,4 +1,4 @@
-# The background AI reading, every hour (docs/RUNBOOK.md → "The quiet-hours AI queue").
+# The background AI reading, every 10 minutes (docs/RUNBOOK.md → "The quiet-hours AI queue").
 #
 # Calls GET /api/cron/process-pending-ai on production, the same request the
 # daily Vercel cron in vercel.json makes; that one stays as a fallback.
@@ -6,16 +6,17 @@
 # update (queued → pending), so two runs never read the same file. The route
 # itself decides how much to read — per-run cap, daily room, the busy check
 # and each archive batch's Israel-time hours — so running it often never
-# spends more than those rules allow.
+# spends more than those rules allow. Each run also stops claiming work after
+# AI_QUEUE_SOFT_LIMIT_MS (220 s), well inside the route's 300 s.
 #
 # Needs two repository secrets: PRODUCTION_URL (https://archive.indianjews.org)
 # and CRON_SECRET (the same value as the Vercel environment variable).
 
-name: AI queue (hourly)
+name: AI queue (every 10 minutes)
 
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -65,7 +66,7 @@ jobs:
             exit 1
           fi
           # The route's summary: how many files were read, why a run skipped, what is left.
-          jq '.data | {skipped, attempted, allowance, remainingPending, israelHour, batches, recentLive, usedToday}' "$body" \
+          jq '.data | {skipped, stopReason, elapsedMs, attempted, allowance, budgetRoom, remainingPending, enrichments, remainingEnrichments, israelHour, batches, recentLive, usedToday}' "$body" \
             | tee summary.json
           {
             echo "### AI queue"

@@ -71,7 +71,8 @@ export async function countQueuedEnrichments(admin: Admin): Promise<number> {
 
 export type EnrichmentCheck = 'dismissed' | 'for_review' | 'claimed_elsewhere' | 'cap_reached' | 'failed';
 
-export async function checkEnrichment(admin: Admin, plannedId: string, now: Date = new Date()): Promise<EnrichmentCheck> {
+/** `deadline`: when the run's function must be done (ms epoch); the model call is bounded by it. */
+export async function checkEnrichment(admin: Admin, plannedId: string, now: Date = new Date(), deadline?: number): Promise<EnrichmentCheck> {
   const id = plannedId.slice(ENRICHMENT_PREFIX.length);
   const stale = new Date(now.getTime() - STALE_CLAIM_MS).toISOString();
   const { data: claimed, error: claimError } = await admin.from('duplicate_enrichments')
@@ -93,7 +94,7 @@ export async function checkEnrichment(admin: Admin, plannedId: string, now: Date
       title: String(item.title ?? ''),
       existing: String(item.description ?? item.contributor_description ?? ''),
       incoming: row.new_text,
-    });
+    }, undefined, deadline);
     const { error } = await admin.from('duplicate_enrichments').update(result.hasNewInfo
       ? { status: 'pending_review', ai_has_new_info: true, ai_whats_new: result.whatsNew, ai_merged_draft: result.mergedDraft }
       : { status: 'auto_dismissed', ai_has_new_info: false, ai_whats_new: [], ai_merged_draft: null })

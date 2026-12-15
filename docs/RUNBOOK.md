@@ -118,7 +118,7 @@ order they appear in `TABLES` in `scripts/backup.ts` (parents before children).
 **Take a fresh backup before restoring anything.** A restore over live data is
 itself destructive.
 
-### The quiet-hours AI queue (`/api/cron/process-pending-ai`, hourly)
+### The quiet-hours AI queue (`/api/cron/process-pending-ai`, every 10 minutes)
 
 Items from `/review/bulk-upload` and `/archive-upload` are saved without
 calling the model; each image's and PDF's `ai_analyses` row is `queued`. This
@@ -135,19 +135,41 @@ allowance is shared round-robin: no-batch first, then batches by
 `last_processed_at`, oldest first. Experts pause, resume and set hours on
 `/review/upload-status`.
 
-The schedule is **every hour**, from the GitHub Actions workflow
-`.github/workflows/ai-queue.yml` (`0 * * * *`), so daytime hours such as
+The schedule is **every 10 minutes**, from the GitHub Actions workflow
+`.github/workflows/ai-queue.yml` (`*/10 * * * *`), so daytime hours such as
 09–17 work. The daily Vercel cron (`vercel.json`, 23:30 UTC) stays as a
 fallback; Vercel's free plan allows only daily crons. Two runs at once are
 harmless: each reading is claimed with a conditional update, and the
-workflow's `concurrency: ai-queue` keeps its own runs from overlapping.
+workflow's `concurrency: ai-queue` keeps its own runs from overlapping (a run
+still going when the next is due makes the next wait, never cancels it).
+
+**How a run stays inside Vercel's 300 seconds.** Before claiming each next
+item — a reading or a duplicate-text check — the run checks the clock: once
+`AI_QUEUE_SOFT_LIMIT_MS` (default `220000`, 220 s; allowed 30–260 s) has
+passed since it began, it stops claiming and answers
+`stopReason: "time_budget_reached"`. Nothing left behind is marked: it stays
+`queued` for the run ten minutes later. A reading started just before the
+limit still ends by its own deadline, 280 s after the run began, and the
+duplicate-text check is bounded by the same deadline — so the function always
+answers before 300 s. Because of this guard, `AI_QUEUE_PER_RUN` may go up to
+**20** (default 4; **15 recommended** once billing allows): a heavy run is cut
+by the clock, not by the function's limit.
+
+| Variable | Default | Allowed | Meaning |
+|---|---|---|---|
+| `AI_QUEUE_PER_RUN` | `4` | 0–20 | at most this many items per run (0 switches the queue off) |
+| `AI_QUEUE_SOFT_LIMIT_MS` | `220000` | 30000–260000 | stop claiming new items this long after the run began |
+
+At 15 a run and a run every 10 minutes, the queue can start up to 90 items an
+hour — still within `AI_DAILY_BUDGET` for anonymous and pending uploads, and
+within `AI_DAILY_USD_CAP` for everyone.
 
 **Who `AI_DAILY_BUDGET` holds (15.12.2026).** Only readings on records
 uploaded by anonymous contributors and pending accounts (including archive
 batches a pending account created) count against it and are held by it.
 Readings on records a content expert or an administrator uploaded — the bulk
 upload, and their archive batches — are neither counted nor held: they may
-take the whole `AI_QUEUE_PER_RUN` (4) every hour. That cap stays for
+take the whole `AI_QUEUE_PER_RUN` every run. That cap stays for
 everyone: it keeps a run inside the function's five minutes. The busy check
 stays too. The live reading (`/api/analyze`) follows the same rule: an
 anonymous or pending contributor's reading is refused once today's count
@@ -190,16 +212,18 @@ Secrets and variables → Actions → New repository secret, twice:
 | `PRODUCTION_URL` | `https://archive.indianjews.org` (no trailing path) |
 | `CRON_SECRET` | the same value as `CRON_SECRET` in the Vercel project's environment variables |
 
-**Testing it.** Actions → "AI queue (hourly)" → Run workflow (on `master`).
-The run's log and summary show the route's answer — `attempted`,
-`skipped`, `remainingPending`, `israelHour`, `batches` — never the secret.
+**Testing it.** Actions → "AI queue (every 10 minutes)" → Run workflow (on
+`master`). The run's log and summary show the route's answer — `attempted`,
+`stopReason`, `elapsedMs`, `skipped`, `remainingPending`, `enrichments`,
+`israelHour`, `batches` — never the secret.
 A missing secret fails the first step and names it; a wrong `CRON_SECRET`
 fails with `unauthenticated` (401); `skipped: "not the cron home"` means
 `PRODUCTION_URL` points at a deployment without `CRON_HOME=1`.
 
 GitHub's own limits: a scheduled workflow runs only from the default branch
-(`master`), so nothing runs hourly until this is merged; runs on the hour
-are often a few minutes late at busy times; and in a public repository
+(`master`), so nothing runs on this schedule until this is merged;
+scheduled runs are often a few minutes late at busy times (and GitHub may
+skip one when it is overloaded — the next one picks up); and in a public repository
 GitHub disables schedules after 60 days with no commits — re-enable it under
 Actions if that happens.
 
@@ -217,12 +241,14 @@ It answers with one of:
 | `skipped: "quota_reserve"` | today's usage (US Pacific day, counted from `ai_analyses` like `npm run quota`) plus this run would eat into `AI_QUEUE_RESERVE` (default 8) of `AI_DAILY_BUDGET` (default 20) | nothing, or raise `AI_DAILY_BUDGET` once billing is on |
 | `skipped: "disabled"` | `AI_QUEUE_PER_RUN=0` | — |
 | `enrichments: { dismissed, forReview, failed }`, `remainingEnrichments` | duplicate texts (0046) checked this run: one Gemini call each, in the same plan and caps as readings; `dismissed` = nothing new, never shown to an expert | if `failed` repeats, look for `[duplicates] background check failed` in the logs; a failed row is retried two hours later |
+| `stopReason: "time_budget_reached"` (`elapsedMs`) | the run passed `AI_QUEUE_SOFT_LIMIT_MS` and stopped claiming; the rest waits for the next run | nothing; if every run says so, the readings are slow — lower `AI_QUEUE_PER_RUN`, or leave it: the clock paces it |
+| `stopReason: "per_run_cap"` / `"plan_done"` / `"cap_reached"` | stopped at `AI_QUEUE_PER_RUN`; nothing more eligible this run; the daily USD cap was reached mid-run | nothing |
 | `skipped: "cap_reached"` | today's estimated Gemini spend reached `AI_DAILY_USD_CAP`; `spend: { usd, capUsd }` | nothing — it resumes after midnight Israel time; the administrators were mailed once |
 | `budgetRoom: N` | of the run's readings, how many anonymous/pending ones the budget still allowed | experts' readings are not limited by it |
 
 `remainingPending` is how many queued readings are left. At the default
 limits (12 a day), 120 queued files take about ten days; raise
-`AI_DAILY_BUDGET` (and `AI_QUEUE_PER_RUN`, max 10) once billing allows, or
+`AI_DAILY_BUDGET` (and `AI_QUEUE_PER_RUN`, max 20) once billing allows, or
 run it by hand — "Run workflow" in Actions, or:
 
 ```bash

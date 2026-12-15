@@ -1,4 +1,5 @@
 import 'server-only';
+import { RUN_DEADLINE_MS } from './ai-queue-policy';
 import { isSpendCapReached } from '@/lib/ai/spend';
 import { getAIProvider } from '@/lib/ai';
 import { resolveMimeType } from '@/lib/files/detect';
@@ -52,7 +53,7 @@ export interface PendingReading {
 }
 
 /** Five minutes is the platform's limit for the route that calls this; keep a margin. */
-export const BACKGROUND_BUDGET_MS = 280_000;
+export const BACKGROUND_BUDGET_MS = RUN_DEADLINE_MS;
 
 export async function readInBackground(job: PendingReading, startedAt = Date.now()): Promise<void> {
   const admin = createAdminSupabase();
