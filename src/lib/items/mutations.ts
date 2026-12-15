@@ -1,4 +1,6 @@
 import 'server-only';
+import { AllFilesDuplicate, findArchivedChecksums } from '@/lib/upload/duplicates';
+import { splitDuplicates } from '@/lib/upload/duplicate-split';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
 import { CollectorInput, type CorrectionChanges, type FeedbackKind, type ReportReason } from './public-input';
 import { tokenHash, verifyPublicToken } from './public-tokens';
@@ -207,6 +209,12 @@ export interface CreateItemInput {
    * item_archive_paths, because every column of a published row is public.
    */
   folderPath?: string | null;
+  /**
+   * Leave out every file the archive already holds (a live record's file, or
+   * one queued for reading), and any repeated within this item; throws
+   * AllFilesDuplicate when none is left. The archive upload (15.12.2026).
+   */
+  skipDuplicateFiles?: boolean;
   /** A dating the uploader entered (bulk upload by a content expert). Never the model's. */
   period?: string | null;
 }
@@ -223,14 +231,29 @@ export interface CreateItemInput {
  * words, in their own columns, for a reviewer to weigh. Accepting the machine's
  * text unchanged in the upload screen does not make it the record.
  */
-export async function createItem(input: CreateItemInput): Promise<Item> {
+export async function createItem(input: CreateItemInput): Promise<Item & { skippedDuplicates?: string[] }> {
   const admin = createAdminSupabase();
 
   if (!input.files.length && !input.sourceUrl) throw new Error('A submission needs at least one file.');
   // Sequential downloads keep the memory ceiling at one 50 MB original.
   // Fail before creating the item if storage cannot supply authoritative bytes.
-  const checksums: string[] = [];
+  let checksums: string[] = [];
   for (const file of input.files) checksums.push(await storedChecksum(file.storagePath));
+
+  // Checked against the bytes in storage, not a checksum the browser sent.
+  const skippedDuplicates: string[] = [];
+  if (input.skipDuplicateFiles && input.files.length) {
+    const { keep, skipped } = splitDuplicates(checksums, await findArchivedChecksums(checksums));
+    skippedDuplicates.push(...skipped.map((index) => input.files[index].fileName));
+    if (skipped.length) {
+      const dropped = skipped.map((index) => input.files[index].storagePath);
+      // The copies were uploaded before the check; they belong to nothing now.
+      await admin.storage.from('heritage').remove(dropped).catch((error: unknown) => console.error('[items] duplicate copies not removed', error));
+      if (!keep.length) throw new AllFilesDuplicate(skippedDuplicates);
+      input = { ...input, files: keep.map((index) => input.files[index]) };
+      checksums = keep.map((index) => checksums[index]);
+    }
+  }
 
   /*
    * Who this is from, before the record exists.
@@ -392,7 +415,7 @@ export async function createItem(input: CreateItemInput): Promise<Item> {
 
   const { error: duplicateError } = await admin.rpc('flag_item_duplicates', { p_item_id: item.id });
   if (duplicateError) throw duplicateError;
-  return item as Item;
+  return skippedDuplicates.length ? { ...(item as Item), skippedDuplicates } : (item as Item);
 }
 
 export async function resolveDuplicate(itemId: string, pairId: string, actorId: string, resolution: 'not_duplicate' | 'merged'): Promise<string> {

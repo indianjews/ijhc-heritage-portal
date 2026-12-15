@@ -1,4 +1,5 @@
 import { NextRequest, after } from 'next/server';
+import { liveReadingGate } from '@/lib/ai/live-gate';
 import { describeThrown, problemCode } from '@/lib/problems/code';
 import { recordProblem } from '@/lib/problems/record';
 import { z } from 'zod';
@@ -192,6 +193,26 @@ export async function POST(request: NextRequest) {
     }
 
     const provider = getAIProvider();
+
+    /*
+     * The day's limits, before the model is asked (15.12.2026): the hard USD
+     * cap for everyone, and AI_DAILY_BUDGET for anyone who is not a content
+     * expert or an administrator. Refused here, the contributor sees their own
+     * file and a sentence saying why there is no reading, and can still send
+     * the item; nothing is spent. The simulator spends nothing and is not held.
+     */
+    const gate = provider.isSimulated ? null : await liveReadingGate();
+    if (gate) {
+      return ok({
+        analysis: null,
+        simulated: false,
+        aiStatus: gate,
+        previewPath,
+        previewUrl,
+        error: gate === 'cap_reached' ? t('err.spendCap') : t('err.allowanceSpent'),
+        metadata: { mimeType, byteSize: bytes.byteLength, ...(dimensions ?? decodedSize ?? {}) },
+      });
+    }
 
     /*
      * The archive's own subject list goes into the request.

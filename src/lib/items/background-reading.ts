@@ -1,4 +1,5 @@
 import 'server-only';
+import { isSpendCapReached } from '@/lib/ai/spend';
 import { getAIProvider } from '@/lib/ai';
 import { resolveMimeType } from '@/lib/files/detect';
 import { readImageDimensions } from '@/lib/files/dimensions';
@@ -140,6 +141,15 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
         offTopic: analysis.offTopic,
       });
     } catch (error) {
+      // The day's spend cap (0045) is not a fault of this file: put the reading
+      // back in the queue, where the next run after midnight picks it up.
+      if (isSpendCapReached(error)) {
+        let requeue = admin.from('ai_analyses').update({ status: 'queued', error: null })
+          .eq('item_id', job.itemId).eq('file_id', file.fileId);
+        if (file.analysisId) requeue = requeue.eq('id', file.analysisId).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);
+        await requeue;
+        continue;
+      }
       const code = problemCode();
       const described = describeThrown(error);
       console.error('[background-reading]', job.itemId, file.fileId, error);

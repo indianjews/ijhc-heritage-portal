@@ -78,6 +78,7 @@ npx vercel --prod --yes --scope indianjews
 
 | Migration | What it did | To undo |
 |---|---|---|
+| 0045 | `ai_daily_spend` (one row per Israel date: tokens, estimated USD, `cap_alert_sent_at`; RLS administrators read, service role writes, nothing for anon/pending/experts), `increment_ai_daily_spend()` (atomic add, service role only) and `cancel_archive_batch()` (SECURITY DEFINER, checks `is_admin()`, deletes a batch's unpublished items and the batch, returns counts and storage paths). **Not applied automatically** — until it is, spend is not recorded and the cap is not enforced (one `[spend]` warning per server instance), `/review/upload-status` tells administrators the ledger is missing, and "Cancel & delete upload" answers 503 | `begin; drop function if exists public.cancel_archive_batch(uuid); drop function if exists public.increment_ai_daily_spend(date, bigint, bigint, numeric); drop table if exists public.ai_daily_spend; commit;` — forgets the spend history (the cap restarts from zero); deleted batches stay deleted |
 | 0044 | `archive_batches` (one per `/archive-upload` submission: pause, Israel-time active hours, `last_processed_at`; RLS experts read/update four columns, no anon/pending access), `items.archive_batch_id`, and `item_archive_paths` (each archive item's folder path — its own experts-only table, because every column of a published `items` row is readable by `anon`). **Not applied automatically** — until it is, `/archive-upload` answers 503 `migration_required` when it starts a batch, `/review/upload-status` shows the "apply 0044" notice, and the queue cron reads as before with no batch filter | `begin; drop table if exists public.item_archive_paths; alter table public.items drop column if exists archive_batch_id; drop table if exists public.archive_batches; commit;` — forgets every batch, its hours and pause, and every folder path; items and readings stay. The code then behaves as before 0044 except that `/archive-upload` cannot start a batch: roll the code back too |
 | 0043 | `profiles.archive_upload_from` / `archive_upload_until` (date, check: both null or both set with from ≤ until) and `public.can_archive_upload()` (SECURITY DEFINER, authenticated only): experts/admins always, `pending` only when the Israel date is inside the window. **Not applied automatically** — until it is, experts and admins can still use `/archive-upload` and every pending account is refused; saving a window in /manage/accounts fails | `begin; drop function if exists public.can_archive_upload(); alter table public.profiles drop constraint if exists profiles_archive_upload_window, drop column if exists archive_upload_from, drop column if exists archive_upload_until; commit;` — pending accounts lose their windows; items already uploaded stay, as `pending` |
 | 0042 | `record_reports` table (private problem reports from record pages): RLS experts read + decide open rows, no anon grant, no view. **Not applied automatically** — until it is, sending a report fails with the ordinary "could not be sent" message; comments and corrections are unaffected | `begin; drop table if exists public.record_reports; commit;` — **destroys received reports; export them first** |
@@ -140,11 +141,45 @@ fallback; Vercel's free plan allows only daily crons. Two runs at once are
 harmless: each reading is claimed with a conditional update, and the
 workflow's `concurrency: ai-queue` keeps its own runs from overlapping.
 
-Running hourly does not raise the daily spend: every run still obeys
-`AI_QUEUE_PER_RUN` (4), the daily room `AI_DAILY_BUDGET − AI_QUEUE_RESERVE`
-(20 − 8 = 12) and the busy check. Hourly runs spread those 12 across the day,
-inside each batch's hours. To read more per day, raise `AI_DAILY_BUDGET` —
-only once Gemini billing allows it.
+**Who `AI_DAILY_BUDGET` holds (15.12.2026).** Only readings on records
+uploaded by anonymous contributors and pending accounts (including archive
+batches a pending account created) count against it and are held by it.
+Readings on records a content expert or an administrator uploaded — the bulk
+upload, and their archive batches — are neither counted nor held: they may
+take the whole `AI_QUEUE_PER_RUN` (4) every hour. That cap stays for
+everyone: it keeps a run inside the function's five minutes. The busy check
+stays too. The live reading (`/api/analyze`) follows the same rule: an
+anonymous or pending contributor's reading is refused once today's count
+reaches `AI_DAILY_BUDGET` (the upload still goes through, without a reading).
+
+**The hard USD cap (0045).** Every Gemini call — readings, translations, the
+web-search background — adds its `usageMetadata` tokens and an estimated
+price to today's row of `ai_daily_spend` (Israel date). When today's estimate
+reaches `AI_DAILY_USD_CAP` (default `50`), every call is refused until
+midnight Israel time: the queue answers `skipped: "cap_reached"`, a live
+upload is told the reading resumes tomorrow, and a reading cut off mid-run is
+put back in the queue. The administrators (every `admin` profile) get one
+email that day, through the archive's ordinary mail (`GMAIL_USER` /
+`GMAIL_APP_PASSWORD`); if mail is not configured, nothing is sent and the
+next check tries again. `/review/upload-status` shows administrators today's
+estimate and the cap.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AI_DAILY_USD_CAP` | `50` | stop calling Gemini for the day at this estimated USD |
+| `GEMINI_PRICE_INPUT_PER_M` | `0.5` | USD per million input tokens (prompt, images, PDFs) |
+| `GEMINI_PRICE_OUTPUT_PER_M` | `3` | USD per million output tokens, thinking included |
+| `GEMINI_PRICE_SEARCH_PER_CALL` | `0.035` | USD per call grounded with Google Search |
+
+The prices are **estimates**: defaults are the Gemini 3 Flash list prices as
+of this change, rounded up. Check them against Google's current price list
+for `GEMINI_MODEL` and set the variables; the cap is only as good as they
+are. The ledger never decreases. To lift the cap for the rest of a day, raise
+`AI_DAILY_USD_CAP` and redeploy; to see today's row:
+
+```sql
+select * from public.ai_daily_spend order by spend_date desc limit 7;
+```
 
 **Setting up the workflow (once).** In GitHub: the repository → Settings →
 Secrets and variables → Actions → New repository secret, twice:
@@ -180,6 +215,8 @@ It answers with one of:
 | `skipped: "busy"` | ≥ `AI_QUEUE_BUSY_THRESHOLD` (default 2) live readings in the last 20 minutes — people come first | nothing; tomorrow's run tries again |
 | `skipped: "quota_reserve"` | today's usage (US Pacific day, counted from `ai_analyses` like `npm run quota`) plus this run would eat into `AI_QUEUE_RESERVE` (default 8) of `AI_DAILY_BUDGET` (default 20) | nothing, or raise `AI_DAILY_BUDGET` once billing is on |
 | `skipped: "disabled"` | `AI_QUEUE_PER_RUN=0` | — |
+| `skipped: "cap_reached"` | today's estimated Gemini spend reached `AI_DAILY_USD_CAP`; `spend: { usd, capUsd }` | nothing — it resumes after midnight Israel time; the administrators were mailed once |
+| `budgetRoom: N` | of the run's readings, how many anonymous/pending ones the budget still allowed | experts' readings are not limited by it |
 
 `remainingPending` is how many queued readings are left. At the default
 limits (12 a day), 120 queued files take about ten days; raise

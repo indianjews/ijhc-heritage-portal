@@ -61,3 +61,38 @@ export async function markBatchesProcessed(ids: string[], at: Date = new Date())
     .in('id', ids);
   if (error) throw error;
 }
+
+export interface CancelResult {
+  /** Unpublished items deleted, with their files, readings and folder paths. */
+  deleted: number;
+  /** Published items kept, detached from the batch. */
+  kept: number;
+  /** Storage objects that could not be removed (logged; the records are gone either way). */
+  storageLeft: number;
+}
+
+/**
+ * Cancels an archive batch (0045), as the administrator: the database
+ * function checks is_admin() itself, deletes the batch's unpublished items
+ * and the batch, and returns the storage paths, which are removed here.
+ * Records first, files second: a failure leaves an orphaned file, never a
+ * record pointing at a file that is gone. Null when there is no such batch.
+ */
+export async function cancelArchiveBatch(id: string): Promise<CancelResult | null> {
+  const { data, error } = await (await createServerSupabase()).rpc('cancel_archive_batch', { p_batch_id: id });
+  if (error) throw error;
+  if (!data) return null;
+  const result = data as { deleted: number; kept: number; paths: string[] | null };
+  const paths = [...new Set((result.paths ?? []).filter(Boolean))];
+  let storageLeft = 0;
+  const storage = createAdminSupabase().storage.from('heritage');
+  for (let at = 0; at < paths.length; at += 100) {
+    const chunk = paths.slice(at, at + 100);
+    const { error: removeError } = await storage.remove(chunk);
+    if (removeError) {
+      storageLeft += chunk.length;
+      console.error('[batches] storage objects not removed after cancel', removeError.message);
+    }
+  }
+  return { deleted: Number(result.deleted ?? 0), kept: Number(result.kept ?? 0), storageLeft };
+}

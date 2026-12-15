@@ -61,6 +61,32 @@ export function decideQueue(input: { recentLive: number; usedToday: number; sett
 }
 
 /**
+ * The run as a whole, with the role rule (15.12.2026):
+ *
+ *   * Readings on records uploaded by a content expert or an administrator
+ *     (the bulk upload, and archive batches they created) are not counted
+ *     against AI_DAILY_BUDGET and may take the whole per-run cap.
+ *   * Readings on anyone else's records (an anonymous contributor's, a
+ *     pending account's archive batch) may take only `budgetRoom`: the room
+ *     `decideQueue` leaves above the reserve, as before.
+ *
+ * The per-run cap stays for every reading: it is the function's time limit,
+ * not a quota. The busy check stays too: people waiting come first. The
+ * spend cap (0045) is checked by the caller before this.
+ */
+export type RunDecision =
+  | { action: 'run'; perRun: number; budgetRoom: number }
+  | { action: 'skip'; reason: 'busy' | 'disabled' };
+
+export function decideRun(input: { recentLive: number; usedToday: number; settings: QueueSettings }): RunDecision {
+  const { settings } = input;
+  if (settings.perRun === 0) return { action: 'skip', reason: 'disabled' };
+  if (input.recentLive >= settings.busyThreshold) return { action: 'skip', reason: 'busy' };
+  const budgeted = decideQueue(input);
+  return { action: 'run', perRun: settings.perRun, budgetRoom: budgeted.action === 'run' ? budgeted.allowance : 0 };
+}
+
+/**
  * Midnight in Los Angeles at the start of the Pacific day containing `now`,
  * as a UTC instant. Midnight there is 07:00 or 08:00 UTC depending on DST;
  * both are tried against the clock rather than a DST table being assumed.

@@ -189,3 +189,27 @@ export function problemMail(
     ),
   };
 }
+
+/**
+ * Today's Gemini spend reached the cap (0045): the archive has stopped calling
+ * the model until tomorrow (Israel date). Sent once a day, to administrators,
+ * Hebrew first and English below, like the fault mail.
+ */
+export function spendCapMail(to: string, spend: { date: string; usd: number; capUsd: number }): Mail {
+  const usd = spend.usd.toFixed(2);
+  const cap = spend.capUsd.toFixed(2);
+  const text = [
+    `The archive's estimated Gemini spend for ${spend.date} (Israel date) reached $${usd}, at or over the daily cap of $${cap}.`,
+    'Every AI reading and translation has stopped until tomorrow. Uploads still work; their readings wait in the queue.',
+    'To change the cap, set AI_DAILY_USD_CAP in the Vercel project and redeploy. See docs/RUNBOOK.md.',
+  ].join('\n\n');
+  return {
+    to,
+    subject: `AI spend cap reached: $${usd} of $${cap} (${spend.date})`,
+    text,
+    html: shell(
+      `<p>ההוצאה המשוערת על Gemini ב-${escape(spend.date)} הגיעה ל-<strong dir="ltr">$${escape(usd)}</strong>, והתקרה היומית היא <span dir="ltr">$${escape(cap)}</span>. כל קריאות ה-AI והתרגומים נעצרו עד מחר; ההעלאות ממשיכות לעבוד, והקריאות ממתינות בתור.</p>`,
+      `<p>${escape(text).replace(/\n\n/g, '</p><p>')}</p>`,
+    ),
+  };
+}

@@ -1,4 +1,5 @@
 import { createPartFromUri, FileState, GoogleGenAI, Type, type Part } from '@google/genai';
+import { meteredClient } from '@/lib/ai/spend';
 import { GEMINI_FALLBACK_MODELS, GEMINI_MODEL, GEMINI_WEB_SEARCH, geminiApiKey } from '@/lib/env';
 import { cleanSources, type BackgroundSource } from './background';
 import { MODEL_FIELDS, fieldDef } from '@/lib/fields/registry';
@@ -473,7 +474,7 @@ async function withFallback(
 }
 
 export function createGeminiProvider(): AIProvider {
-  const client = new GoogleGenAI({ apiKey: geminiApiKey() });
+  const client = meteredClient(new GoogleGenAI({ apiKey: geminiApiKey() }));
 
   return {
     id: 'gemini',

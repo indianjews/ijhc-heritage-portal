@@ -382,6 +382,8 @@ describe('/archive-upload screen', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       if (url === '/api/uploads/sign') { const p = `uploads/x/${Math.random()}`; return new Response(JSON.stringify({ ok: true, data: { path: p, token: 't', ...issueGrant(p) } })); }
       if (url === '/api/archive-batches') { batches.push(JSON.parse(init.body as string)); return new Response(JSON.stringify({ ok: true, data: { id: 'batch-1', name: 'x' } }), { status: 201 }); }
+      // The duplicate pre-check (15.12.2026): nothing here is in the archive yet.
+      if (url === '/api/items/archive-upload/duplicates') return new Response(JSON.stringify({ ok: true, data: { duplicates: [] } }));
       posted.push(JSON.parse(init.body as string));
       return new Response(JSON.stringify({ ok: true, data: { id: `id-${posted.length}`, title: 'x', receipt: 'r' } }), { status: 201 });
     }));

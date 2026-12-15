@@ -34,7 +34,7 @@ export default async function ArchiveUploadPage() {
           </p>
         )}
       </header>
-      <ArchiveUploadFlow consentVersion={CONSENT_VERSION} expert={uploader.access === 'expert'} />
+      <ArchiveUploadFlow consentVersion={CONSENT_VERSION} expert={uploader.access === 'expert'} admin={uploader.profile.role === 'admin'} />
     </div>
   );
 }

@@ -3,6 +3,9 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AwaitingApproval } from '@/components/awaiting-approval';
 import { BatchControls } from '@/components/batch-controls';
+import { CancelBatchDialog } from '@/components/cancel-batch-dialog';
+import { FocusedNotice } from '@/components/focused-notice';
+import { readSpendToday } from '@/lib/ai/spend';
 import { getMessages } from '@/lib/i18n';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { readUploadStatus, type BatchProgress, type UploadStatus } from '@/lib/batches/queries';
@@ -29,7 +32,7 @@ export const dynamic = 'force-dynamic';
  */
 const pad = (hour: number) => String(hour).padStart(2, '0');
 
-export default async function UploadStatusPage() {
+export default async function UploadStatusPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const volunteer = await getCurrentVolunteer();
   if (!volunteer) {
     const profile = await getCurrentProfile();
@@ -48,6 +51,11 @@ export default async function UploadStatusPage() {
   }
 
   const settings = queueSettings();
+  const isAdmin = volunteer!.role === 'admin';
+  const spend = await readSpendToday();
+  const query = (await searchParams) ?? {};
+  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  const cancelled = first(query.cancelled);
   const hour = israelHour();
   const when = (iso: string) => new Date(iso).toLocaleString(language.code, { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' });
 
@@ -63,6 +71,25 @@ export default async function UploadStatusPage() {
         })}
       </p>
       <p className="mt-4"><Link href="/review" className="underline underline-offset-2">{t('batches.backToQueue')}</Link></p>
+
+      {cancelled && (
+        <FocusedNotice className="mt-6 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
+          {t('batches.cancel.done', { name: cancelled, deleted: Number(first(query.deleted) ?? 0), kept: Number(first(query.kept) ?? 0) })}
+        </FocusedNotice>
+      )}
+
+      {/* Today's AI spend (0045): the amounts for administrators; the stop for everyone. */}
+      {spend.capped ? (
+        <p role="status" className="mt-6 rounded-lg border-s-4 border-critical bg-critical/8 px-4 py-3 font-medium text-critical">
+          {t('spend.capReached')}{isAdmin && <> <bdi dir="ltr">{t('spend.amount', { usd: spend.usd.toFixed(2), cap: spend.capUsd.toFixed(2) })}</bdi></>}
+        </p>
+      ) : isAdmin && (
+        <p className="mt-6 text-sm">
+          {spend.recorded
+            ? <>{t('spend.today')} <bdi dir="ltr">{t('spend.amount', { usd: spend.usd.toFixed(2), cap: spend.capUsd.toFixed(2) })}</bdi></>
+            : t('spend.notRecorded')}
+        </p>
+      )}
 
       {migrationMissing || !status ? (
         <p role="status" className="mt-8 rounded-lg border-s-4 border-caution bg-accent-wash px-4 py-3">{t('batches.migration')}</p>
@@ -89,7 +116,7 @@ export default async function UploadStatusPage() {
               <ul className="mt-4 space-y-6">
                 {status.batches.map((progress) => (
                   <li key={progress.batch.id}>
-                    <BatchCard progress={progress} hour={hour} when={when} t={t} />
+                    <BatchCard progress={progress} hour={hour} when={when} t={t} admin={isAdmin} />
                   </li>
                 ))}
               </ul>
@@ -101,7 +128,8 @@ export default async function UploadStatusPage() {
   );
 }
 
-function BatchCard({ progress, hour, when, t }: {
+function BatchCard({ progress, hour, when, t, admin = false }: {
+  admin?: boolean;
   progress: BatchProgress;
   hour: number;
   when: (iso: string) => string;
@@ -148,6 +176,17 @@ function BatchCard({ progress, hour, when, t }: {
       </div>
 
       <BatchControls batch={batch} />
+
+      {/* Administrators only (the route and cancel_archive_batch() refuse anyone else). */}
+      {admin && (
+        <div className="mt-4">
+          <CancelBatchDialog
+            batch={{ id: batch.id, name: batch.name }}
+            unpublished={progress.items.filter((item) => item.status !== 'accepted').length}
+            published={progress.items.filter((item) => item.status === 'accepted').length}
+          />
+        </div>
+      )}
 
       {progress.items.length > 0 && (
         <details className="mt-5 border-t border-rule pt-4">

@@ -198,11 +198,12 @@ describe('processQueuedReadings', () => {
     expect(queue.jobs).toEqual([]);
   });
 
-  it('stops at the allowance', async () => {
+  it('stops at the room AI_DAILY_BUDGET leaves for records that are not an expert\'s', async () => {
+    // These rows have no uploader: an anonymous contributor's, counted against the budget (15.12.2026).
     queue.rows = ['a', 'b', 'c', 'd', 'e'].map((id) => row(id, 'image/jpeg'));
     queue.counts.created = 10; // room for 2
     const result = await processQueuedReadings({ settings: QUIET, now: NIGHT });
-    expect(result).toMatchObject({ allowance: 2, attempted: 2 });
+    expect(result).toMatchObject({ allowance: 4, budgetRoom: 2, attempted: 2 });
     expect(queue.jobs).toHaveLength(2);
   });
 });
