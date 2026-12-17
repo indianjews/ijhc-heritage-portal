@@ -11,6 +11,8 @@ import type { MessageKey } from '@/lib/i18n/messages';
 import { readUploadStatus, type BatchProgress, type UploadStatus } from '@/lib/batches/queries';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { queueSettings } from '@/lib/items/ai-queue-policy';
+import { readLatestQueueRuns } from '@/lib/items/queue-runs';
+import { queueHealth } from '@/lib/items/queue-health';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
 import { hourInWindow, isAnyHour, israelHour } from '@/lib/upload/batch-schedule';
 import { cn } from '@/lib/utils';
@@ -32,7 +34,7 @@ export const dynamic = 'force-dynamic';
  */
 const pad = (hour: number) => String(hour).padStart(2, '0');
 
-export default async function UploadStatusPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+export default async function UploadStatusPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const volunteer = await getCurrentVolunteer();
   if (!volunteer) {
     const profile = await getCurrentProfile();
@@ -52,8 +54,8 @@ export default async function UploadStatusPage({ searchParams }: { searchParams?
 
   const settings = queueSettings();
   const isAdmin = volunteer!.role === 'admin';
-  const spend = await readSpendToday();
-  const query = (await searchParams) ?? {};
+  const [spend, runs] = await Promise.all([readSpendToday(), readLatestQueueRuns().catch(() => null)]);
+  const query = await searchParams;
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const cancelled = first(query.cancelled);
   const hour = israelHour();
@@ -70,6 +72,20 @@ export default async function UploadStatusPage({ searchParams }: { searchParams?
           daily: Math.max(0, settings.dailyBudget - settings.reserve),
         })}
       </p>
+      {/* Is the 10-minute run arriving at all (0048)? Before 0048, nothing is said. */}
+      {runs && (() => {
+        const health = queueHealth(runs.external?.ranAt);
+        const fallback = runs.fallback ? when(runs.fallback.ranAt) : null;
+        if (health === 'ok') {
+          return <p className="mt-3 max-w-3xl text-sm text-muted">{t('runs.last', { time: when(runs.external!.ranAt) })}</p>;
+        }
+        return (
+          <p role="status" className="mt-3 max-w-3xl rounded-lg border-s-4 border-caution bg-accent-wash px-4 py-3 text-sm">
+            {health === 'never' ? t('runs.never') : t('runs.stale', { time: when(runs.external!.ranAt) })}
+            {fallback && <> {t('runs.fallback', { time: fallback })}</>}
+          </p>
+        );
+      })()}
       <p className="mt-4"><Link href="/review" className="underline underline-offset-2">{t('batches.backToQueue')}</Link></p>
 
       {cancelled && (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { requestUploadSignature } from '@/lib/files/request-signature';
 import { useRouter } from 'next/navigation';
 import { GripVertical, X, Loader2, ExternalLink } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
@@ -40,6 +41,8 @@ export function RecordingUploadFlow() {
   const [images, setImages] = useState<UploadedImage[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Seconds the sign route asked us to wait (its rate limit); 0 when not waiting.
+  const [signWait, setSignWait] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const dragOver = useRef<number | null>(null);
@@ -88,12 +91,7 @@ export function RecordingUploadFlow() {
     try {
       const uploaded: UploadedImage[] = [];
       for (const file of files) {
-        const signRes = await fetch('/api/uploads/sign', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(await uploadSignBody(file)),
-        });
-        const signed = await signRes.json().catch(() => null);
+        const signed = await requestUploadSignature(await uploadSignBody(file), { onWait: setSignWait });
         if (!signed?.ok) throw new Error(signed?.error?.message ?? 'Upload failed');
 
         const { error } = await uploadSignedFile(signed.data.path, signed.data.token, file);
@@ -345,6 +343,7 @@ export function RecordingUploadFlow() {
         {uploadError && (
           <p role="alert" className="text-sm text-red-600">{uploadError}</p>
         )}
+        {signWait > 0 && <p role="status" className="text-sm text-muted">{t('upload.signWait', { seconds: signWait })}</p>}
 
         <label
           className={cn(

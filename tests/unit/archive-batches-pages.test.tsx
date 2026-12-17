@@ -67,6 +67,8 @@ const { POST } = await import('@/app/api/archive-batches/route');
 const { ArchiveNav } = await import('@/components/site-nav');
 const { getPublishedItem, getItemDetail } = await import('@/lib/items/queries');
 
+/** What Next passes a page with no query string. */
+const NO_QUERY = { searchParams: Promise.resolve({}) };
 const person = (role: Profile['role']) => ({ id: `${role}-1`, email: `${role}@example.org`, full_name: 'Dina', role }) as Profile;
 const show = async (page: Promise<React.ReactNode>) => render(<MessagesProvider catalogue={en}>{await page}</MessagesProvider>);
 
@@ -125,7 +127,7 @@ describe('/review/upload-status', () => {
 
   it.each(['volunteer', 'admin'] as const)('a %s sees the counters, each batch, its controls and its items', async (role) => {
     m.volunteer = person(role); m.status = status;
-    await show(UploadStatusPage());
+    await show(UploadStatusPage(NO_QUERY));
     expect(screen.getByRole('heading', { level: 1, name: t('batches.title') })).toBeInTheDocument();
     // The queue runs hourly (GitHub Actions): the schedule says so and names the system's caps.
     expect(screen.getByText(t('batches.schedule', { perRun: 4, daily: 12 }))).toBeInTheDocument();
@@ -153,12 +155,12 @@ describe('/review/upload-status', () => {
 
   it('a pending account — even one with an archive-upload window — is told it awaits approval', async () => {
     m.profile = { ...person('pending'), archive_upload_from: '2026-12-01', archive_upload_until: '2026-12-31' } as Profile;
-    const page = await UploadStatusPage();
+    const page = await UploadStatusPage(NO_QUERY);
     expect((page as React.ReactElement).type).toBe(AwaitingApproval);
   });
 
   it('an anonymous visitor is sent to sign in', async () => {
-    await expect(UploadStatusPage()).rejects.toThrow('redirect:/login');
+    await expect(UploadStatusPage(NO_QUERY)).rejects.toThrow('redirect:/login');
   });
 
   it('before 0044 it says so instead of failing', async () => {
@@ -166,7 +168,7 @@ describe('/review/upload-status', () => {
     vi.doMock('@/lib/batches/queries', () => ({ readUploadStatus: async () => { throw Object.assign(new Error('no table'), { code: '42P01' }); } }));
     vi.resetModules();
     const { default: Fresh } = await import('@/app/review/upload-status/page');
-    await show(Fresh());
+    await show(Fresh(NO_QUERY));
     expect(screen.getByRole('status')).toHaveTextContent(t('batches.migration'));
     vi.doUnmock('@/lib/batches/queries');
   });

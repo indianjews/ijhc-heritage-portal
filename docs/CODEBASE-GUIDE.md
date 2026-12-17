@@ -166,7 +166,7 @@ src/lib/
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0047, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0048, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  every-10-minutes call of /api/cron/process-pending-ai (secrets PRODUCTION_URL, CRON_SECRET; RUNBOOK)
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
@@ -193,6 +193,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `record_reports` | private "report a problem" from a record page (reason, details, reporter); open/resolved/dismissed (0042) | experts read and decide; writes only via route; **never** shown publicly, no anon grant |
 | `archive_batches` | one per `/archive-upload` submission (מאגר): name, `source` browser/google_drive, `created_by`, `is_paused`, `active_from_hour`/`active_until_hour` (Israel time, inclusive, NULL = any hour, wraps midnight), `last_processed_at` (0044) | experts read; experts update name/pause/hours only (column grants); created by the upload route as the service role; **no** anon or pending access |
 | `duplicate_enrichments` | a known file's new text, against the existing record (0046): `source` standard/archive_upload, `status` queued_ai → pending_review / auto_dismissed → merged / rejected; AI `ai_whats_new`, `ai_merged_draft`, `ai_web_enriched_draft` + `ai_web_sources`; unique (record, normalized-text hash) | experts and administrators only (RLS); written by the upload routes and the cron as the service role |
+| `ai_queue_runs` | one row per call of `/api/cron/process-pending-ai` that passed the secret (0048): `caller` vercel-cron/external, the run's counts and reasons; kept 30 days. `/review/upload-status` warns when no external (10-minute) run arrived in 30 minutes | experts read; written by the route as the service role |
 | `ai_daily_spend` | one row per Israel date: input/output tokens, `estimated_usd`, `cap_alert_sent_at` (0045); added to only by `increment_ai_daily_spend()` | administrators read; service role writes; **never** anon, pending or experts |
 | `item_archive_paths` | an archive item's sanitised folder path ("1954/Bombay/Wedding") (0044). Not a column of `items` on purpose: every `items` column of a published row is readable by `anon` through PostgREST | experts read (workbench, status screen); written by the service role; **never** public |
 | `profiles` | `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
@@ -206,7 +207,7 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 
 | Path | What it does | Guard |
 |---|---|---|
-| `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`) | public, validated, size/type limited |
+| `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for signed-in experts | public, Zod |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler); publishing needs a category | expert; accepted records need the 0036 rule |

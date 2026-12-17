@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { requestUploadSignature } from '@/lib/files/request-signature';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, FolderUp, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { buttonClass } from '@/components/primitives';
@@ -74,6 +75,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   // Duplicates (15.12.2026): each file's SHA-256, computed once; the names left out.
   const hashes = useRef(new Map<string, string>());
   const [checking, setChecking] = useState(false);
+  // Seconds the sign route asked us to wait (its rate limit); 0 when not waiting.
+  const [signWait, setSignWait] = useState(0);
   const [duplicateFiles, setDuplicateFiles] = useState<string[]>([]);
   // Administrators only, off by default: keep files the archive already holds (test mode).
   const [allowDuplicates, setAllowDuplicates] = useState(false);
@@ -150,11 +153,10 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     const rejection = validateFile({ mimeType, byteSize: entry.file.size });
     if (rejection) throw new Error(t(rejection.key, rejection.vars));
     // The browser may give no type for .tif or .mov; the name's is used instead.
-    const signResponse = await fetch('/api/uploads/sign', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fileName: entry.file.name, mimeType, byteSize: entry.file.size, checksum: await hashOf(entry) }),
-    });
-    const signed = await signResponse.json().catch(() => null);
+    const signed = await requestUploadSignature(
+      { fileName: entry.file.name, mimeType, byteSize: entry.file.size, checksum: await hashOf(entry) },
+      { onWait: setSignWait },
+    );
     if (!signed?.ok) throw new Error(signed?.error?.message ?? t('bulk.err.upload'));
     const { error } = await uploadSignedFile(signed.data.path, signed.data.token, entry.file);
     if (error) throw new Error(t('bulk.err.upload'));
@@ -458,6 +460,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           </div>
         )}
         {checking && <p role="status" className="text-sm">{t('archive.checkingDuplicates')}</p>}
+        {signWait > 0 && <p role="status" className="text-sm text-muted">{t('upload.signWait', { seconds: signWait })}</p>}
         {duplicateFiles.length > 0 && (
           <div role="status" className="rounded-lg border border-rule bg-paper-2 p-3 text-sm">
             <p className="font-medium">{t('archive.duplicatesSkipped', { count: duplicateFiles.length })}</p>
