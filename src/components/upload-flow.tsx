@@ -1,6 +1,7 @@
 'use client';
 
 import { CollectorFields } from '@/components/collector-fields';
+import { requestUploadSignature } from '@/lib/files/request-signature';
 import { uploadSignBody } from '@/lib/files/hash';
 import type { DuplicateHint } from '@/lib/files/duplicate-hint';
 import { DuplicateNotice, withBatchDuplicates } from '@/components/duplicate-notice';
@@ -286,6 +287,8 @@ export function UploadFlow({
   const [created, setCreated] = useState<{ id: string; receipt: string }[]>([]);
   // An expert's upload of a file the archive already holds (0046): no new
   // record; the outcome and the record it belongs to.
+  // Seconds the sign route asked us to wait (its rate limit); 0 when not waiting.
+  const [signWait, setSignWait] = useState(0);
   const [duplicates, setDuplicates] = useState<{ outcome: 'no_text' | 'identical' | 'enrichment'; itemIds: string[] }[]>([]);
 
   /*
@@ -504,12 +507,7 @@ export function UploadFlow({
     const durationMs = await measureDuration(file);
 
     const signBody = await uploadSignBody(file);
-    const signRes = await fetch('/api/uploads/sign', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(signBody),
-    });
-    const signed = await signRes.json().catch(() => null);
+    const signed = await requestUploadSignature(signBody, { onWait: setSignWait });
     if (!signed) throw new Error(t('error.didNotGoThrough'));
     if (!signed.ok) throw new Error(signed.error.message);
 
@@ -1173,6 +1171,7 @@ export function UploadFlow({
           {phase === 'analysing' ? (
             <div className="mt-6">
               <Thinking mark={mark} fileName={files[0]?.file.name ?? captured?.title ?? null} progress={progress} />
+              {signWait > 0 && <p role="status" className="mt-3 text-center text-sm text-muted">{t('upload.signWait', { seconds: signWait })}</p>}
               {slow && !keepWaiting && !goingAlone && (
                 <div role="alertdialog" aria-labelledby="slow-reading-title" className="card mt-4 rounded-2xl p-5 text-start">
                   <p id="slow-reading-title" className="font-medium">{t('flow.slow.title')}</p>

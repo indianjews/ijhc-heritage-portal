@@ -5,7 +5,7 @@ import { fail, invalid, ok, readJson, unexpected } from '@/lib/api';
 import { issueGrant } from '@/lib/files/grant';
 import { buildStoragePath, isValidStorageKey } from '@/lib/files/paths';
 import { MAX_FILE_BYTES, validateFile } from '@/lib/files/validate';
-import { clientKey, rateLimit } from '@/lib/rate-limit';
+import { signLimit } from '@/lib/files/sign-limit';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { findOwnDuplicate } from '@/lib/items/queries';
 import { getCurrentProfile } from '@/lib/supabase/server';
@@ -26,9 +26,12 @@ export async function POST(request: NextRequest) {
   const { t } = await getMessages();
 
   try {
-    const limit = rateLimit(clientKey(request));
+    const limit = await signLimit(request);
     if (!limit.allowed) {
-      return fail(429, 'rate_limited', t('err.tooManyUploads', { seconds: limit.retryAfterSeconds }));
+      // Retry-After lets the upload screens wait and carry on by themselves.
+      const refused = fail(429, 'rate_limited', t('err.tooManyUploads', { seconds: limit.retryAfterSeconds }));
+      refused.headers.set('Retry-After', String(Math.max(1, limit.retryAfterSeconds)));
+      return refused;
     }
 
     const parsed = Body.safeParse(await readJson(request));

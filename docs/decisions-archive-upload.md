@@ -200,3 +200,19 @@ content, so it is not limited to the records the expert could otherwise edit
 moved gets an `edited` event naming the merge and who made it. A merge the
 0021 trigger refuses (a chain of variants, or a term that has variants of
 its own) changes nothing.
+
+---
+
+# Upload pacing and the queue's trace (17.12.2026, migration 0048)
+
+**Signing uploads.** 12 a minute per IP address stays for anonymous visitors
+and pending accounts without a window: the limit exists against scripts on a
+public page. Content experts, administrators and pending accounts inside an
+archive-upload window — people the archive already let upload in bulk — get
+300 per 10 minutes each, so a folder is not cut into 12-file pieces. When any
+limit is reached, the screens wait for the time the server gives and carry on.
+
+**The queue's trace.** Every run of the background reading that reaches the
+server is recorded (experts can read it); `/review/upload-status` warns every
+expert when the 10-minute run has not arrived for 30 minutes, so a scheduler
+that stopped is seen on the archive's own screen, not discovered days later.

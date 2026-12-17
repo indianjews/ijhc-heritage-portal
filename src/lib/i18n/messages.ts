@@ -1528,6 +1528,12 @@ export const en = {
   'vocab.err.forbidden': "Only a content expert or an administrator can change a term.",
   'vocab.err.migration': "Merging needs the database update 0047, which has not been applied yet.",
   'vocab.split': "Separate “{variant}” from “{term}”",
+  // Upload pacing and the queue-run trace (0048).
+  'upload.signWait': "The archive is pacing uploads: carrying on in {seconds} seconds…",
+  'runs.last': "The 10-minute background reading last reached the server at {time}.",
+  'runs.stale': "The 10-minute background reading has not reached the server since {time}, so only the nightly fallback reads the queue, a few files a night. An administrator should check the GitHub Actions secrets (see the runbook).",
+  'runs.never': "The 10-minute background reading has never reached the server, so only the nightly fallback reads the queue, a few files a night. An administrator should check the GitHub Actions secrets (see the runbook).",
+  'runs.fallback': "The nightly fallback last ran at {time}.",
 } as const;
 
 export type MessageKey = keyof typeof en;

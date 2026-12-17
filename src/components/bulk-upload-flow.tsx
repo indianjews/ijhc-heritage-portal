@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { requestUploadSignature } from '@/lib/files/request-signature';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Plus, Trash2, Copy, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Dropzone } from '@/components/dropzone';
@@ -103,6 +104,8 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
   const [consented, setConsented] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
+  // Seconds the sign route asked us to wait (its rate limit); 0 when not waiting.
+  const [signWait, setSignWait] = useState(0);
   const [showConsentError, setShowConsentError] = useState(false);
 
   /** A key from the catalogue, or a server sentence shown as it came. */
@@ -160,11 +163,7 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
         files.push(local);
         continue;
       }
-      const signResponse = await fetch('/api/uploads/sign', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(await uploadSignBody(local.file)),
-      });
-      const signed = await signResponse.json().catch(() => null);
+      const signed = await requestUploadSignature(await uploadSignBody(local.file), { onWait: setSignWait });
       if (!signed?.ok) throw new Error(signed?.error?.message ?? 'bulk.err.upload');
       const { error } = await uploadSignedFile(signed.data.path, signed.data.token, local.file);
       if (error) throw new Error('bulk.err.upload');
@@ -273,6 +272,7 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
         {progress && (
           <div role="status" aria-live="polite" className="space-y-2">
             <p className="font-medium">{t('bulk.progress', { index: progress.index, total: progress.total })}</p>
+            {signWait > 0 && <p className="text-sm text-muted">{t('upload.signWait', { seconds: signWait })}</p>}
             <div className="h-3 w-full overflow-hidden rounded-full bg-paper-2" aria-hidden>
               <div className="h-full rounded-full bg-accent-strong transition-[width]" style={{ width: `${(progress.index / progress.total) * 100}%` }} />
             </div>

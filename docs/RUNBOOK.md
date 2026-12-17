@@ -78,6 +78,7 @@ npx vercel --prod --yes --scope indianjews
 
 | Migration | What it did | To undo |
 |---|---|---|
+| 0048 | `ai_queue_runs`: a row per queue run that reached the server (caller vercel-cron/external, counts and reasons; 30 days kept); RLS experts read. **Not applied automatically** — until it is, runs are not recorded and /review/upload-status shows no last-run line; the queue itself is unaffected | `drop table if exists public.ai_queue_runs;` — only the trace is lost |
 | 0047 | `keywords_admin_update` replaced by `keywords_expert_update` (experts and administrators may update `keywords`, only `branch_key` and `preferred_id`); `merge_keyword(from, into)` (SECURITY DEFINER, checks `is_volunteer()`): links the variant and moves every record from the old spelling to the preferred one in one transaction, with an `edited` event per record. Delete unchanged (administrators). **Not applied automatically** — until it is, a content expert's place/split answer 404 (honestly, instead of the old silent "done") and every merge answers 503 `migration_required`; an administrator's place/split still work | `begin; drop function if exists public.merge_keyword(uuid, uuid); drop policy if exists keywords_expert_update on public.keywords; create policy keywords_admin_update on public.keywords for update to authenticated using (is_admin()) with check (is_admin()); grant update on public.keywords to authenticated; commit;` — tested against Postgres 16; merges already made stay made |
 | 0046 | `duplicate_enrichments`: a known file sent again with different text, kept against the existing record for /review/duplicates (status queued_ai / pending_review / auto_dismissed / merged / rejected; AI what's-new, merged and web drafts with sources; `ai_claimed_at` lease; unique per record and normalized-text hash). RLS: experts and administrators only. **Not applied automatically** — until it is, a duplicate with new text on /archive-upload answers 503 `migration_required` (everything else uploads), the queue skips the duplicate check, and /review/duplicates shows the "apply 0046" notice | `drop table if exists public.duplicate_enrichments;` — **loses every text waiting for review; export them first** (`select * from public.duplicate_enrichments where status in ('queued_ai','pending_review');`) |
 | 0045 | `ai_daily_spend` (one row per Israel date: tokens, estimated USD, `cap_alert_sent_at`; RLS administrators read, service role writes, nothing for anon/pending/experts), `increment_ai_daily_spend()` (atomic add, service role only) and `cancel_archive_batch()` (SECURITY DEFINER, checks `is_admin()`, deletes a batch's unpublished items and the batch, returns counts and storage paths). **Not applied automatically** — until it is, spend is not recorded and the cap is not enforced (one `[spend]` warning per server instance), `/review/upload-status` tells administrators the ledger is missing, and "Cancel & delete upload" answers 503 | `begin; drop function if exists public.cancel_archive_batch(uuid); drop function if exists public.increment_ai_daily_spend(date, bigint, bigint, numeric); drop table if exists public.ai_daily_spend; commit;` — forgets the spend history (the cap restarts from zero); deleted batches stay deleted |
@@ -217,6 +218,19 @@ Secrets and variables → Actions → New repository secret, twice:
 `master`). The run's log and summary show the route's answer — `attempted`,
 `stopReason`, `elapsedMs`, `skipped`, `remainingPending`, `enrichments`,
 `israelHour`, `batches` — never the secret.
+**If the queue looks stuck** (items waiting for days, `/review/upload-status`
+warns that the 10-minute run "has not reached the server"): open Actions →
+"AI queue (every 10 minutes)". Runs failing at "Check the secrets are set"
+mean `PRODUCTION_URL` / `CRON_SECRET` are not set in the repository — the
+case on 15–17.12.2026, when only the nightly Vercel fallback read the queue,
+`AI_QUEUE_PER_RUN` files a night. The e-mails about failed runs come from
+GitHub, not from the archive. Each run that reaches the server is recorded
+in `ai_queue_runs` (0048):
+
+```sql
+select ran_at, caller, summary from public.ai_queue_runs order by ran_at desc limit 20;
+```
+
 A missing secret fails the first step and names it; a wrong `CRON_SECRET`
 fails with `unauthenticated` (401); `skipped: "not the cron home"` means
 `PRODUCTION_URL` points at a deployment without `CRON_HOME=1`.
@@ -265,6 +279,18 @@ curl -s -H "Authorization: Bearer $CRON_SECRET" https://archive.indianjews.org/a
   notes, with an `<attached-media>` note telling the model the recording
   exists and must not be described.
 - A YouTube-only item (no image) has nothing to read; it waits for an expert.
+
+### Upload pacing (`/api/uploads/sign`)
+
+Every file is signed before it goes to storage. Anonymous visitors (and
+pending accounts without an archive-upload window) may sign 12 a minute per
+IP address; content experts, administrators and pending accounts inside
+their window 300 per 10 minutes, per person. When the limit is reached the
+route answers 429 with `Retry-After`, and the upload screens wait that long
+and carry on by themselves, saying so on screen ("carrying on in N
+seconds…"). Until 17.12.2026 the 12-a-minute limit applied to everyone and
+an archive upload stopped every 12 files. The limiter is in memory, per
+server instance.
 
 ### The nightly off-site copy (`/api/cron/backup`, 21:45 UTC)
 
