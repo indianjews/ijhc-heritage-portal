@@ -78,6 +78,7 @@ npx vercel --prod --yes --scope indianjews
 
 | Migration | What it did | To undo |
 |---|---|---|
+| 0049 | `requeue_failed_readings(batch, item)` (SECURITY DEFINER, checks `is_volunteer()`): a batch's failed readings — one item's or all — back to `queued`, `retry_count` reset, videos and decided/binned records excluded, an item event each. **Not applied automatically** — until it is, the "Retry AI" buttons on /review/upload-status answer 503; nothing else changes | `drop function if exists public.requeue_failed_readings(uuid, uuid);` — tested against Postgres 16 |
 | 0048 | `ai_queue_runs`: a row per queue run that reached the server (caller vercel-cron/external, counts and reasons; 30 days kept); RLS experts read. **Not applied automatically** — until it is, runs are not recorded and /review/upload-status shows no last-run line; the queue itself is unaffected | `drop table if exists public.ai_queue_runs;` — only the trace is lost |
 | 0047 | `keywords_admin_update` replaced by `keywords_expert_update` (experts and administrators may update `keywords`, only `branch_key` and `preferred_id`); `merge_keyword(from, into)` (SECURITY DEFINER, checks `is_volunteer()`): links the variant and moves every record from the old spelling to the preferred one in one transaction, with an `edited` event per record. Delete unchanged (administrators). **Not applied automatically** — until it is, a content expert's place/split answer 404 (honestly, instead of the old silent "done") and every merge answers 503 `migration_required`; an administrator's place/split still work | `begin; drop function if exists public.merge_keyword(uuid, uuid); drop policy if exists keywords_expert_update on public.keywords; create policy keywords_admin_update on public.keywords for update to authenticated using (is_admin()) with check (is_admin()); grant update on public.keywords to authenticated; commit;` — tested against Postgres 16; merges already made stay made |
 | 0046 | `duplicate_enrichments`: a known file sent again with different text, kept against the existing record for /review/duplicates (status queued_ai / pending_review / auto_dismissed / merged / rejected; AI what's-new, merged and web drafts with sources; `ai_claimed_at` lease; unique per record and normalized-text hash). RLS: experts and administrators only. **Not applied automatically** — until it is, a duplicate with new text on /archive-upload answers 503 `migration_required` (everything else uploads), the queue skips the duplicate check, and /review/duplicates shows the "apply 0046" notice | `drop table if exists public.duplicate_enrichments;` — **loses every text waiting for review; export them first** (`select * from public.duplicate_enrichments where status in ('queued_ai','pending_review');`) |
@@ -270,6 +271,27 @@ run it by hand — "Run workflow" in Actions, or:
 curl -s -H "Authorization: Bearer $CRON_SECRET" https://archive.indianjews.org/api/cron/process-pending-ai
 ```
 
+- **Automatic retries (17.12.2026).** A queued reading that fails for a
+  transient reason — Gemini's empty answer with no stated reason, 429, 5xx,
+  a network error, a timeout — goes back to `queued` for the next run instead
+  of failing, up to **2 times (3 attempts)**, counted in `retry_count`; its
+  `error` says "A temporary failure; trying again in the next run (attempt N
+  of 3, E-…)". Each retry goes through the plan again, so batch hours, the
+  budgets, the 220 s guard and the USD cap all apply. A blocked or unsafe
+  answer, an answer too long to hold (`MAX_TOKENS`) or a bad request fails at
+  once. Every failure, retried or not, is in `problems` with its code.
+- **"Retry AI" (0049).** On `/review/upload-status`, experts and
+  administrators can send a failed item — or every failed item of a batch —
+  back to the queue; the next 10-minute run reads it with the archive context
+  and three fresh attempts. Videos are never requeued.
+- **Looking up an `E-…` code.** `select created_at, place, path, message,
+  detail from public.problems where code = 'E-…';` or, as an administrator,
+  `/manage/problems?code=E-…`. An empty Gemini answer now reads like
+  `Gemini returned an empty response (model …; finishReason …; blockReason
+  …; candidates …; tokens prompt … / output … / thinking …)`. No
+  `maxOutputTokens` is set: the model's own maximum applies, and an answer
+  that fills it is reported as "longer than one answer can hold", with its
+  tokens — no longer as an empty answer.
 - A claimed reading becomes `pending` with `last_retry_at` as its lease. A run
   that dies mid-read leaves it `pending`; after two hours the ordinary retry
   (`/api/cron/reread`) reads it as abandoned. A failed queued reading is an

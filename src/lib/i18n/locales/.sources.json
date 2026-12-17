@@ -1278,7 +1278,13 @@
     "runs.last": "b66f2ecb1c358846",
     "runs.stale": "b37be6c4874b3af5",
     "runs.never": "2bee22b1ada2c759",
-    "runs.fallback": "22765e9fadc6152e"
+    "runs.fallback": "22765e9fadc6152e",
+    "retryAi.one": "c17296515c3e827d",
+    "retryAi.all": "4a26897f22351edc",
+    "retryAi.done": "f5e7afef5a34bb1d",
+    "retryAi.nothing": "63280842787368a9",
+    "retryAi.forbidden": "7abfe924719aa71a",
+    "retryAi.migration": "3939c00f5652c34a"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",
