@@ -758,10 +758,10 @@ export const en = {
   'wb.provenance': 'Provenance',
   'wb.provenanceHint': 'Who owned it, where it was kept, how it reached the archive',
   'wb.language': 'Language',
-  'wb.languageHint': 'Marathi, Malayalam, Judeo-Arabic, Hebrew, English',
+  'wb.languageHint': 'e.g. Marathi, Malayalam, Judeo-Arabic, Hebrew, English',
   'wb.period': 'Period',
   'wb.placeOfOrigin': 'Place of origin',
-  'wb.placeHint': 'Calcutta, India',
+  'wb.placeHint': 'e.g. Calcutta, India',
   'wb.filterVocabulary': 'Filter the vocabulary',
 
   'manage.vocabulary': 'Vocabulary',
@@ -811,7 +811,7 @@ export const en = {
   'common.remove': 'Remove',
   'common.notDetermined': 'Not determined',
   'common.editedByContributor': "Edited by the user",
-  'families.examplePlaceholder': 'Merchant family, Bombay and Shanghai',
+  'families.examplePlaceholder': 'e.g. Merchant family, Bombay and Shanghai',
   'prereview.vocabularyNote':
     'The content expert matches these to the archive’s own vocabulary before publishing.',
   'prereview.prefilled':
@@ -1032,7 +1032,7 @@ export const en = {
   'accounts.notifyPublications': 'Every publication to the portal',
   'accounts.mailNote':
     'Whoever sent an item always gets a receipt and a note when it is published, and whoever publishes an item is always told. The boxes below choose who else is sent mail.',
-  'wb.periodPlaceholder': '1890s, late 19th century, before 1948',
+  'wb.periodPlaceholder': 'e.g. 1890s, late 19th century, before 1948',
   'wb.noFamiliesYet': 'No families registered for {community} yet.',
   'flow.together': 'Front and back, or the pages of one letter.',
   'flow.separate': 'Different photographs, each its own record.',

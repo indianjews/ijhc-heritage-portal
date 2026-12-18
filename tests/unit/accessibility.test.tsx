@@ -349,8 +349,10 @@ describe('colour contrast (WCAG 1.4.3, and 3:1 for controls)', () => {
     for (const fg of ['ink', 'muted', 'primary-strong']) expect(ratio(token(fg), token('primary-wash')), `${fg} on primary-wash`).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('placeholders use the muted token, not a faint default', () => {
-    expect(css).toMatch(/::placeholder\s*\{\s*color:\s*var\(--color-muted\);\s*opacity:\s*1;/);
+  it('placeholders use their own token: legible on every ground, but lighter than typed text', () => {
+    expect(css).toMatch(/::placeholder\s*\{\s*color:\s*var\(--color-placeholder\);\s*opacity:\s*1;[^}]*font-size:\s*0\.875em;/);
+    for (const bg of grounds) expect(ratio(token('placeholder'), token(bg)), `placeholder on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(token('ink'), token('paper')) - ratio(token('placeholder'), token('paper'))).toBeGreaterThan(5);
   });
 });
 

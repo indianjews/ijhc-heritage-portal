@@ -80,6 +80,10 @@
   /* Was #6b6259 at 5.3:1 — over the AA floor and thin for an older reader on a
      screen they did not choose. 7.4:1, which is AAA for body text. */
   --color-muted:       #574f47;
+  /* Placeholder hints. Muted (7.8:1) read as typed text beside ink (18.12.2026),
+     so hints sit lighter — but still >= 4.5:1 on every ground (worst 4.57:1 on
+     surface-2), because a hint that cannot be read is no hint. */
+  --color-placeholder: #6f665c;
 
   /* ── the streams ────────────────────────────────────────────────────── */
   /* Five hues that stay distinguishable inside one warm family. */
@@ -267,10 +271,14 @@
   }
 
   /* Placeholders are hints, never labels, but they must still be legible:
-     Tailwind's default (half the text colour) is ~2.8:1 on paper. */
+     Tailwind's default (half the text colour) is ~2.8:1 on paper. They must
+     also not pass for an answer, so they sit a clear step below the ink. */
   ::placeholder {
-    color: var(--color-muted);
+    color: var(--color-placeholder);
     opacity: 1;
+    /* A step smaller than the answer, so size says "hint" as well as colour
+       (18.12.2026). Relative, so it follows each field's own size. */
+    font-size: 0.875em;
   }
 
   ::selection {
