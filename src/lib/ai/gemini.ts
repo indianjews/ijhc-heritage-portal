@@ -1,5 +1,6 @@
 import { createPartFromUri, FileState, GoogleGenAI, Type, type Part } from '@google/genai';
 import { meteredClient } from '@/lib/ai/spend';
+import { EmptyModelResponse, describeTokens, emptyResponseDetails } from './model-errors';
 import { GEMINI_FALLBACK_MODELS, GEMINI_MODEL, GEMINI_WEB_SEARCH, geminiApiKey } from '@/lib/env';
 import { cleanSources, type BackgroundSource } from './background';
 import { MODEL_FIELDS, fieldDef } from '@/lib/fields/registry';
@@ -563,8 +564,22 @@ export function createGeminiProvider(): AIProvider {
 
       const { response, model: usedModel } = await read().finally(() => discard(client, source.uploaded));
 
+      /*
+       * Checked before the empty answer (17.12.2026): an answer that filled
+       * the output budget can come back with no text at all, and it used to
+       * be reported as a bare "empty response". No maxOutputTokens is set, so
+       * the model's own maximum applies; the token counts are in the message.
+       */
+      if (response.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+        throw new Error(
+          `The reading was longer than one answer can hold. A recording this long has to be split before the archive can transcribe it. (${usedModel}; ${describeTokens(response)})`,
+        );
+      }
+
+      // Why it was empty — finish reason, block reason, safety, tokens — goes
+      // into the error, and from there into the problem log (17.12.2026).
       const text = response.text;
-      if (!text) throw new Error('Gemini returned an empty response.');
+      if (!text) throw new EmptyModelResponse(emptyResponseDetails(response as never, usedModel));
 
       /*
        * A reading that ran out of room is a broken reading, and it has to say so.
@@ -576,12 +591,6 @@ export function createGeminiProvider(): AIProvider {
        * shape as every other fault this file guards against: work that failed
        * while reporting something other than failure.
        */
-      if (response.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
-        throw new Error(
-          'The reading was longer than one answer can hold. A recording this long has to be split before the archive can transcribe it.',
-        );
-      }
-
       const parsed = JSON.parse(text) as Record<string, unknown>;
       const backgroundSources = groundingSources(response);
       const background = nonEmpty(parsed.background);

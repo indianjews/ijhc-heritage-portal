@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { AwaitingApproval } from '@/components/awaiting-approval';
 import { BatchControls } from '@/components/batch-controls';
 import { CancelBatchDialog } from '@/components/cancel-batch-dialog';
+import { RetryAiButton } from '@/components/retry-ai-button';
 import { FocusedNotice } from '@/components/focused-notice';
 import { readSpendToday } from '@/lib/ai/spend';
 import { getMessages } from '@/lib/i18n';
@@ -58,6 +59,7 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
   const query = await searchParams;
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const cancelled = first(query.cancelled);
+  const retried = first(query.retried);
   const hour = israelHour();
   const when = (iso: string) => new Date(iso).toLocaleString(language.code, { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' });
 
@@ -88,6 +90,11 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
       })()}
       <p className="mt-4"><Link href="/review" className="underline underline-offset-2">{t('batches.backToQueue')}</Link></p>
 
+      {retried && (
+        <FocusedNotice className="mt-6 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
+          {t('retryAi.done', { count: Number(retried) || 0 })}
+        </FocusedNotice>
+      )}
       {cancelled && (
         <FocusedNotice className="mt-6 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
           {t('batches.cancel.done', { name: cancelled, deleted: Number(first(query.deleted) ?? 0), kept: Number(first(query.kept) ?? 0) })}
@@ -189,6 +196,8 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
           <span>{t('batches.count.waiting')}: {progress.waiting}</span>
           <span className={cn(progress.failed > 0 && 'font-medium text-critical')}>{t('batches.count.failed')}: {progress.failed}</span>
         </p>
+        {/* Every failed reading of the batch back to the queue (0049). */}
+        {progress.failed > 1 && <RetryAiButton batchId={batch.id} count={progress.failed} />}
       </div>
 
       <BatchControls batch={batch} />
@@ -219,6 +228,7 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
                 <span className={cn('ms-auto text-sm', item.state === 'failed' ? 'font-medium text-critical' : item.state === 'done' ? 'text-sage' : 'text-muted')}>
                   {t(`batches.item.${item.state}` as MessageKey)}
                 </span>
+                {item.state === 'failed' && <RetryAiButton batchId={batch.id} item={{ id: item.id, title: item.title }} />}
                 {item.state === 'failed' && item.error && <p dir="auto" className="basis-full text-sm text-critical">{item.error}</p>}
               </li>
             ))}

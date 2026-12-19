@@ -216,3 +216,16 @@ limit is reached, the screens wait for the time the server gives and carry on.
 server is recorded (experts can read it); `/review/upload-status` warns every
 expert when the 10-minute run has not arrived for 30 minutes, so a scheduler
 that stopped is seen on the archive's own screen, not discovered days later.
+
+---
+
+# Failed readings: automatic retries and "Retry AI" (17.12.2026, migration 0049)
+
+A queued reading that fails for a transient reason (an empty answer with no
+stated reason, 429, 5xx, the network, a timeout) is tried again by the queue,
+twice, before it is marked failed. Content experts and administrators — the
+people who already see `/review/upload-status` — may send failed readings back
+to the queue themselves, one item or a whole batch: checked by the route,
+by `requeue_failed_readings()` (is_volunteer()), and shown only on that
+screen. A requeued reading is read by the queue, never on the spot, so every
+budget and limit applies to it.

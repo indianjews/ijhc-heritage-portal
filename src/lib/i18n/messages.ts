@@ -1534,6 +1534,13 @@ export const en = {
   'runs.stale': "The 10-minute background reading has not reached the server since {time}, so only the nightly fallback reads the queue, a few files a night. An administrator should check the GitHub Actions secrets (see the runbook).",
   'runs.never': "The 10-minute background reading has never reached the server, so only the nightly fallback reads the queue, a few files a night. An administrator should check the GitHub Actions secrets (see the runbook).",
   'runs.fallback': "The nightly fallback last ran at {time}.",
+  // "Retry AI" on /review/upload-status (0049).
+  'retryAi.one': "Retry AI",
+  'retryAi.all': "Retry all failed ({count})",
+  'retryAi.done': "{count} failed readings are back in the queue; the next 10-minute run reads them.",
+  'retryAi.nothing': "There is nothing to retry here any more (videos are never read by the AI).",
+  'retryAi.forbidden': "Only a content expert or an administrator can retry readings.",
+  'retryAi.migration': "Retrying needs the database update 0049, which has not been applied yet.",
 } as const;
 
 export type MessageKey = keyof typeof en;

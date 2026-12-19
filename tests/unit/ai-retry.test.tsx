@@ -1,0 +1,264 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { NextRequest } from 'next/server';
+import { en, format, type MessageKey } from '@/lib/i18n/messages';
+import { MessagesProvider } from '@/lib/i18n/provider';
+
+/**
+ * 17.12.2026, E-M4NP4Y "Gemini returned an empty response.": the empty
+ * answer now says why; the queue retries transient failures twice before
+ * failing a reading; and experts can send failed readings back to the queue
+ * from /review/upload-status (0049). Gemini is mocked: no live call.
+ */
+
+const t = (key: MessageKey, vars?: Record<string, string | number>) => format(en[key], vars);
+
+const generateContent = vi.fn();
+vi.mock('@google/genai', async () => {
+  const actual = await vi.importActual<typeof import('@google/genai')>('@google/genai');
+  return { ...actual, GoogleGenAI: class { models = { generateContent }; files = { upload: vi.fn(), get: vi.fn(), delete: vi.fn() }; } };
+});
+vi.stubEnv('GEMINI_API_KEY', 'test-key');
+vi.stubEnv('GEMINI_WEB_SEARCH', 'off');
+
+const m = vi.hoisted(() => ({
+  analyze: vi.fn(),
+  problems: [] as Record<string, unknown>[],
+  updates: [] as { table: string; values: Record<string, unknown>; filters: [string, unknown][] }[],
+  who: null as null | { id: string; role: string },
+  rpc: { data: 2 as unknown, error: null as null | { code?: string; message: string } },
+  rpcCalls: [] as Record<string, unknown>[],
+  push: vi.fn(),
+  status: null as unknown,
+}));
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: m.push, refresh: vi.fn() }), usePathname: () => '/review/upload-status', redirect: vi.fn() }));
+vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t, language: { code: 'en' } }) }));
+vi.mock('@/lib/ai/spend', () => ({
+  meteredClient: <T,>(c: T) => c,
+  isSpendCapReached: (e: unknown) => (e as { code?: string } | null)?.code === 'cap_reached',
+  readSpendToday: async () => ({ capped: false, usd: 0, capUsd: 50, recorded: true }),
+}));
+vi.mock('@/lib/ai', () => ({ getAIProvider: () => ({ analyze: m.analyze }) }));
+vi.mock('@/lib/vocabulary/load', () => ({ loadVocabulary: async () => [] }));
+vi.mock('@/lib/vocabulary/mutations', () => ({ recordCandidates: vi.fn() }));
+vi.mock('@/lib/problems/record', () => ({ recordProblem: vi.fn(async (p: Record<string, unknown>) => { m.problems.push(p); }) }));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminSupabase: () => ({
+    storage: { from: () => ({ download: async () => ({ data: new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], { type: 'application/pdf' }), error: null }) }) },
+    from: (table: string) => {
+      const entry = { table, values: {} as Record<string, unknown>, filters: [] as [string, unknown][] };
+      const c = {
+        update: (values: Record<string, unknown>) => { entry.values = values; m.updates.push(entry); return c; },
+        eq: (k: string, v: unknown) => { entry.filters.push([k, v]); return c; },
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null, count: 1 }).then(ok),
+      };
+      return c;
+    },
+  }),
+}));
+vi.mock('@/lib/supabase/server', () => ({
+  getCurrentProfile: async () => m.who,
+  getCurrentVolunteer: async () => (m.who && ['volunteer', 'admin'].includes(m.who.role) ? m.who : null),
+  createServerSupabase: async () => ({
+    rpc: async (name: string, args: Record<string, unknown>) => { m.rpcCalls.push({ name, ...args }); return m.rpc; },
+  }),
+}));
+vi.mock('@/lib/batches/queries', () => ({ readUploadStatus: async () => m.status }));
+vi.mock('@/lib/items/queue-runs', () => ({ readLatestQueueRuns: async () => null }));
+
+const { EmptyModelResponse, emptyResponseDetails, isTransientAiError, QUEUE_AUTO_RETRIES } = await import('@/lib/ai/model-errors');
+const { createGeminiProvider } = await import('@/lib/ai/gemini');
+const { readInBackground } = await import('@/lib/items/background-reading');
+const { POST: retryRoute } = await import('@/app/api/archive-batches/[id]/retry/route');
+const { RetryAiButton } = await import('@/components/retry-ai-button');
+const { default: UploadStatusPage } = await import('@/app/review/upload-status/page');
+
+const BATCH = '7f8c1b2e-0d4a-4b6e-9a51-2f3c4d5e6f70';
+const ITEM = '1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
+
+beforeEach(() => {
+  cleanup();
+  generateContent.mockReset(); m.analyze.mockReset();
+  m.problems = []; m.updates = []; m.who = null; m.rpc = { data: 2, error: null }; m.rpcCalls = []; m.push.mockClear(); m.status = null;
+});
+
+// ── what an empty answer says ──────────────────────────────────────────────
+describe('an empty Gemini answer explains itself', () => {
+  const empty = (extra: Record<string, unknown> = {}) => ({
+    text: '', candidates: [{ finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1812, candidatesTokenCount: 0, thoughtsTokenCount: 7998 }, ...extra,
+  });
+  const analyze = () => createGeminiProvider().analyze({
+    bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: 'image/jpeg', fileName: 'poster.jpg', title: 'Poster', vocabulary: [],
+  });
+
+  it('names the finish reason, the block reason and the tokens', async () => {
+    generateContent.mockResolvedValue(empty({ promptFeedback: { blockReason: 'OTHER', blockReasonMessage: 'Unspecified' } }));
+    const error = await analyze().then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(EmptyModelResponse);
+    expect((error as Error).message).toMatch(/^Gemini returned an empty response \(model [^;]+; finishReason STOP; blockReason OTHER; blockReasonMessage "Unspecified"; candidates 1; tokens prompt 1812 \/ output 0 \/ thinking 7998\)\.$/);
+  });
+
+  it('an answer that filled the output budget says so, with its tokens, instead of "empty"', async () => {
+    generateContent.mockResolvedValue(empty({ candidates: [{ finishReason: 'MAX_TOKENS' }] }));
+    const error = await analyze().then(() => null, (e: unknown) => e);
+    expect(error).not.toBeInstanceOf(EmptyModelResponse);
+    expect((error as Error).message).toMatch(/longer than one answer can hold.*tokens prompt 1812 \/ output 0 \/ thinking 7998/);
+  });
+
+  it('collects blocked safety categories, and copes with a response with no candidates at all', () => {
+    expect(emptyResponseDetails({ candidates: [{ finishReason: 'SAFETY', safetyRatings: [{ category: 'HARM_CATEGORY_X', blocked: true }, { category: 'OK', blocked: false }] }] }, 'm'))
+      .toMatchObject({ finishReason: 'SAFETY', blockedCategories: ['HARM_CATEGORY_X'], candidates: 1 });
+    expect(emptyResponseDetails({}, 'm')).toMatchObject({ finishReason: null, blockReason: null, candidates: 0, promptTokens: null });
+  });
+});
+
+describe('which failures are worth another try', () => {
+  const emptyWith = (over: Record<string, unknown>) => new EmptyModelResponse({ ...emptyResponseDetails({}, 'm'), ...over });
+  it.each([
+    ['an empty answer for no stated reason', emptyWith({ finishReason: 'STOP' }), true],
+    ['an empty answer with no finish reason', emptyWith({}), true],
+    ['a blocked prompt', emptyWith({ blockReason: 'SAFETY' }), false],
+    ['an unsafe answer', emptyWith({ finishReason: 'SAFETY' }), false],
+    ['an answer too long to hold', emptyWith({ finishReason: 'MAX_TOKENS' }), false],
+    ['429', Object.assign(new Error('quota'), { status: 429 }), true],
+    ['503', Object.assign(new Error('x'), { status: 503 }), true],
+    ['500', Object.assign(new Error('x'), { status: 500 }), true],
+    ['RESOURCE_EXHAUSTED', new Error('got status: RESOURCE_EXHAUSTED'), true],
+    ['a reset connection', Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }), true],
+    ['our own time limit', Object.assign(new Error('The reading ran out of time.'), { name: 'TimeoutError' }), true],
+    ['400 bad request', Object.assign(new Error('bad'), { status: 400 }), false],
+    ['malformed JSON', new SyntaxError('Unexpected token'), false],
+    ['the spend cap', Object.assign(new Error('cap'), { code: 'cap_reached' }), false],
+  ])('%s → %s', (_name, error, expected) => {
+    expect(isTransientAiError(error)).toBe(expected);
+  });
+});
+
+// ── the queue's automatic retries ──────────────────────────────────────────
+describe('a queued reading that fails for a transient reason goes back to the queue — twice', () => {
+  const read = (retryCount: number, autoRetry = true) => readInBackground({
+    autoRetry, itemId: 'item-1', title: 'Poster',
+    files: [{ fileId: 'file-1', storagePath: 'p/poster.pdf', fileName: 'poster.pdf', analysisId: 'a-1', retryCount, lastRetryAt: '2026-12-17T10:00:00Z' }],
+  });
+  const reading = () => m.updates.filter((u) => u.table === 'ai_analyses').at(-1)!;
+  const transient = () => new EmptyModelResponse({ ...emptyResponseDetails({ candidates: [{ finishReason: 'STOP' }] }, 'gemini-x') });
+
+  it('first and second failure: queued again, counted, under the same lease — and the reasons logged', async () => {
+    expect(QUEUE_AUTO_RETRIES).toBe(2);
+    m.analyze.mockRejectedValue(transient());
+    await read(0);
+    expect(reading().values).toMatchObject({ status: 'queued', retry_count: 1 });
+    expect(reading().values.error).toMatch(/^A temporary failure; trying again in the next run \(attempt 2 of 3, E-[A-Z0-9]+\)\.$/);
+    expect(reading().filters).toEqual(expect.arrayContaining([['id', 'a-1'], ['retry_count', 0], ['last_retry_at', '2026-12-17T10:00:00Z']]));
+    expect(m.problems[0]).toMatchObject({ place: 'background reading (will retry)' });
+    expect(String(m.problems[0].message)).toContain('finishReason STOP');
+    await read(1);
+    expect(reading().values).toMatchObject({ status: 'queued', retry_count: 2 });
+  });
+
+  it('third failure: failed, with its code', async () => {
+    m.analyze.mockRejectedValue(transient());
+    await read(2);
+    expect(reading().values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\)\.$/) });
+    expect(m.problems[0]).toMatchObject({ place: 'background reading' });
+  });
+
+  it('a failure another try cannot fix fails at once; so does any failure outside the queue', async () => {
+    m.analyze.mockRejectedValueOnce(Object.assign(new Error('bad request'), { status: 400 }));
+    await read(0);
+    expect(reading().values.status).toBe('failed');
+    m.analyze.mockRejectedValueOnce(Object.assign(new Error('quota'), { status: 429 }));
+    await read(0, false);
+    expect(reading().values.status).toBe('failed');
+    m.analyze.mockRejectedValueOnce(Object.assign(new Error('quota'), { status: 429 }));
+    await read(0);
+    expect(reading().values).toMatchObject({ status: 'queued', retry_count: 1 });
+  });
+});
+
+// ── "Retry AI" (0049) ──────────────────────────────────────────────────────
+describe('POST /api/archive-batches/[id]/retry', () => {
+  const post = (body: unknown = {}, id = BATCH) => retryRoute(new NextRequest(`https://a.example/api/archive-batches/${id}/retry`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), { params: Promise.resolve({ id }) });
+
+  it('refuses visitors (401) and pending accounts (403) before the database is asked', async () => {
+    expect((await post()).status).toBe(401);
+    m.who = { id: 'p', role: 'pending' };
+    expect((await post()).status).toBe(403);
+    expect(m.rpcCalls).toEqual([]);
+  });
+
+  it.each(['volunteer', 'admin'] as const)('a %s requeues one item, or the whole batch', async (role) => {
+    m.who = { id: `${role}-1`, role };
+    const one = await post({ itemId: ITEM });
+    expect((await one.json()).data).toEqual({ requeued: 2 });
+    expect((await post()).status).toBe(200);
+    expect(m.rpcCalls).toEqual([
+      { name: 'requeue_failed_readings', p_batch: BATCH, p_item: ITEM },
+      { name: 'requeue_failed_readings', p_batch: BATCH, p_item: null },
+    ]);
+  });
+
+  it('says when there is nothing to retry, when the database refuses, and before 0049', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.rpc = { data: 0, error: null };
+    const nothing = await post();
+    expect(nothing.status).toBe(409);
+    expect((await nothing.json()).error.message).toBe(t('retryAi.nothing'));
+    m.rpc = { data: null, error: { code: '42501', message: 'no' } };
+    expect((await post()).status).toBe(403);
+    m.rpc = { data: null, error: { code: 'PGRST202', message: 'missing' } };
+    expect((await post()).status).toBe(503);
+    expect((await post({ itemId: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('the Retry AI buttons', () => {
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+  it('one item: named with its title, sends its id, then the page announces how many went back', async () => {
+    const fetchSpy = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => reply(200, { ok: true, data: { requeued: 1 } }));
+    vi.stubGlobal('fetch', fetchSpy);
+    render(<MessagesProvider catalogue={en}><RetryAiButton batchId={BATCH} item={{ id: ITEM, title: 'Poster 1954' }} /></MessagesProvider>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: `${t('retryAi.one')}: Poster 1954` })); });
+    expect(fetchSpy.mock.calls[0][0]).toBe(`/api/archive-batches/${BATCH}/retry`);
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)).toEqual({ itemId: ITEM });
+    expect(m.push).toHaveBeenCalledWith('/review/upload-status?retried=1');
+    vi.unstubAllGlobals();
+  });
+
+  it('the whole batch, and a refusal shown as an alert', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(409, { ok: false, error: { code: 'nothing_to_retry', message: t('retryAi.nothing') } })));
+    render(<MessagesProvider catalogue={en}><RetryAiButton batchId={BATCH} count={4} /></MessagesProvider>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('retryAi.all', { count: 4 }) })); });
+    expect(screen.getByRole('alert')).toHaveTextContent(t('retryAi.nothing'));
+    expect(m.push).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('on the status page: beside each failed item, once per batch with more than one, and the outcome takes focus', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.status = {
+      totals: { waiting: 0, done: 1, failed: 2 }, unbatchedWaiting: 0,
+      batches: [{
+        batch: { id: BATCH, name: 'Posters', source: 'browser', created_by: 'v', created_at: '2026-12-16T09:00:00Z', is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
+        uploader: 'Dina', total: 3, done: 1, waiting: 0, failed: 2,
+        items: [
+          { id: ITEM, title: 'Poster 1954', status: 'pending', folderPath: null, state: 'failed', error: 'The background reading failed (E-M4NP4Y).' },
+          { id: 'i-2', title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: null },
+          { id: 'i-3', title: 'Letter', status: 'pending', folderPath: null, state: 'done', error: null },
+        ],
+      }],
+    };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({ retried: '2' }) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { name: 'Posters' });
+    expect(within(card).getByRole('button', { name: t('retryAi.all', { count: 2 }) })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: `${t('retryAi.one')}: Poster 1954` })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: `${t('retryAi.one')}: Poster 1955` })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: `${t('retryAi.one')}: Letter` })).toBeNull();
+    const notice = screen.getByText(t('retryAi.done', { count: 2 }));
+    expect(notice).toHaveAttribute('role', 'status');
+  });
+});

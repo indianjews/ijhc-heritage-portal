@@ -331,6 +331,8 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     if (batchId) touched.add(batchId);
 
     await readInBackground({
+      // A transient failure goes back to the queue, at most twice (3 attempts in all).
+      autoRetry: true,
       itemId: row.item_id,
       title: row.items.title,
       known: contextText(row.items.contributor_description),

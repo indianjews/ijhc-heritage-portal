@@ -1,6 +1,7 @@
 import 'server-only';
 import { RUN_DEADLINE_MS } from './ai-queue-policy';
 import { isSpendCapReached } from '@/lib/ai/spend';
+import { QUEUE_AUTO_RETRIES, isTransientAiError } from '@/lib/ai/model-errors';
 import { getAIProvider } from '@/lib/ai';
 import { resolveMimeType } from '@/lib/files/detect';
 import { readImageDimensions } from '@/lib/files/dimensions';
@@ -49,6 +50,13 @@ export interface PendingReading {
   attachedMedia?: import('@/lib/ai/prompt').AttachedMedia;
   /** Archive upload: the folder path and whether `known` is the .txt (0044). */
   archiveContext?: import('@/lib/ai/prompt').ArchiveContext;
+  /**
+   * The quiet-hours queue only: after a transient failure (an empty answer
+   * for no stated reason, 429, 5xx, the network, a timeout), put the reading
+   * back in the queue for the next run instead of failing it — up to
+   * QUEUE_AUTO_RETRIES times, counted in `retry_count`.
+   */
+  autoRetry?: boolean;
   files: PendingFile[];
 }
 
@@ -153,15 +161,32 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
       }
       const code = problemCode();
       const described = describeThrown(error);
-      console.error('[background-reading]', job.itemId, file.fileId, error);
+      const attempt = (file.retryCount ?? 0) + 1;
+      const again = Boolean(job.autoRetry && file.analysisId) && isTransientAiError(error) && attempt <= QUEUE_AUTO_RETRIES;
+      console.error('[background-reading]', job.itemId, file.fileId, again ? `(attempt ${attempt} of ${QUEUE_AUTO_RETRIES + 1} failed; back in the queue)` : '', error);
+      // Every failure leaves its code and its reasons in the problem log, retried or not.
       await recordProblem({
         code,
         source: 'server',
-        place: 'background reading',
+        place: again ? 'background reading (will retry)' : 'background reading',
         path: `/review/${job.itemId}`,
         message: described.message,
         detail: described.detail,
       });
+      if (again) {
+        // Back in the queue, under the same lease as a completion would use:
+        // the next run reads it again, with every budget and the time guard.
+        const { error: requeueError } = await admin.from('ai_analyses')
+          .update({
+            status: 'queued',
+            retry_count: attempt,
+            error: `A temporary failure; trying again in the next run (attempt ${attempt + 1} of ${QUEUE_AUTO_RETRIES + 1}, ${code}).`,
+          })
+          .eq('item_id', job.itemId).eq('file_id', file.fileId)
+          .eq('id', file.analysisId!).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);
+        if (requeueError) throw requeueError;
+        continue;
+      }
       let failure = admin
         .from('ai_analyses')
         .update({ status: 'failed', error: `The background reading failed (${code}).` })

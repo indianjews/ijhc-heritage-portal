@@ -96,3 +96,14 @@ export async function cancelArchiveBatch(id: string): Promise<CancelResult | nul
   }
   return { deleted: Number(result.deleted ?? 0), kept: Number(result.kept ?? 0), storageLeft };
 }
+
+/**
+ * Sends a batch's failed readings back to the queue (0049) — one item's, or
+ * all of them — as the expert: the database function checks is_volunteer().
+ * Returns how many readings were requeued.
+ */
+export async function requeueFailedReadings(batchId: string, itemId: string | null): Promise<number> {
+  const { data, error } = await (await createServerSupabase()).rpc('requeue_failed_readings', { p_batch: batchId, p_item: itemId });
+  if (error) throw error;
+  return Number(data ?? 0);
+}

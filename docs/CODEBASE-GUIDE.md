@@ -159,6 +159,8 @@ src/lib/
                               (the cron's check: claim, one compare call, auto_dismissed or pending_review),
                               queries.ts / mutations.ts (the review screen, as the expert), guard.ts
   text/normalize.ts           normalizeText / normalizedTextHash / duplicateStage (pure)
+  ai/model-errors.ts          EmptyModelResponse (finish/block reason, safety, tokens), isTransientAiError,
+                              QUEUE_AUTO_RETRIES (2): the queue requeues transient failures (background-reading.ts)
   ai/duplicate-merge.ts       compareTexts (one structured call) and enrichFromWeb (Search grounding; sources
                               from the grounding record); both through meteredClient
   batches/                    archive batches (0044): queries.ts (upload-status reads, as the expert),
@@ -166,7 +168,7 @@ src/lib/
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
   rate-limit.ts               in-memory limiter (per instance; good enough against casual spam)
 
-supabase/migrations/          0001…0048, applied in order. Never edit an applied migration.
+supabase/migrations/          0001…0049, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  every-10-minutes call of /api/cron/process-pending-ai (secrets PRODUCTION_URL, CRON_SECRET; RUNBOOK)
 scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
@@ -220,6 +222,7 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | `PATCH /api/manage/keywords` `{action: place \| merge \| split}` / `DELETE` | place a term in a branch, merge it into another (`merge_keyword()`, answers `{merged: {from, into, records}}`), split a variant off; 404 when nothing changed (never a silent OK), 409 with the 0021 trigger's reason, 403 if the database refuses, 503 before 0047 | PATCH: expert (`getCurrentVolunteer`) + RLS `keywords_expert_update` (0047); DELETE: admin + `keywords_admin_delete` |
 | `DELETE /api/archive-batches/[id]` | cancel & delete a batch: its unpublished items (and their files, readings, folder paths) are deleted, published ones kept and detached; answers `{deleted, kept, storageLeft}` | admin (`getCurrentAdmin`) + `cancel_archive_batch()` checks `is_admin()` (0045) + page shows the button to admins only |
 | `POST /api/items/archive-upload/duplicates` | which of up to 500 SHA-256 checksums the archive already holds (live records' files, or queued readings) — checksums only, never which record | whoever may archive-upload |
+| `POST /api/archive-batches/[id]/retry` `{itemId?}` | "Retry AI": a failed item's readings, or every failed one in the batch, back to the queue (`requeue_failed_readings()`, 0049); 409 when nothing is left to retry | expert (`getCurrentVolunteer`): 401 signed out, 403 pending; the function checks `is_volunteer()` |
 | `PATCH /api/archive-batches/[id]` | pause/resume, rename, or set active hours (`hours: {from, until}`, both or neither, 0–23) | expert (`getCurrentVolunteer`) + RLS `archive_batches_expert_update` + column grants |
 | `POST /api/items/archive-upload` | one paired item of an archive upload: Zod (`src/lib/upload/archive-item.ts`), granted files only, forces `pending`, no category; must name the caller's own batch (`batchId`); folder path sanitised into `item_archive_paths`; files the archive already holds are left out (checked on the stored bytes) unless an **admin** sends `allowDuplicates`; when every file is known, the three stages run on its text (0046) and the answer is `{ duplicate: no_text | identical | enrichment }`; the .txt kept as `contributor_description`; images/PDFs always `queued` (the .txt and folder go to the reading as context), videos none; windowed accounts are recorded as the contributor and get a receipt link; 503 `migration_required` until 0041 | `getArchiveUploader()` → DB `can_archive_upload()` (0043); proxy rewrites `/archive-upload` to 403 no-access |
 | `PATCH /api/manage/accounts/[id]` `{archiveUploadFrom, archiveUploadUntil}` | set or clear a pending account's archive-upload window; both dates or neither, from ≤ until; 409 if the account is not pending | admin |
