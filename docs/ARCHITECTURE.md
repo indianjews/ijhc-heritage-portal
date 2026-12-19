@@ -1,0 +1,170 @@
+# Architecture — static core (Layer 1)
+
+Evergreen facts about how the portal is built. No bug lists, no PR history:
+those live in `docs/HANDOFF.md` (active state), `docs/CHANGELOG_COMPACT.md`
+(guardrails) and `docs/MILESTONES.md` (compacted history). The detailed map
+(every path, every column) is `docs/CODEBASE-GUIDE.md`; the non-negotiable
+rules are `AGENTS.md`. Where they disagree, `AGENTS.md` wins.
+
+Change this file only when a PR changes the architecture: a new core table, a
+role rule, a cron or queue mechanism, or an invariant.
+
+---
+
+## 1. Stack and zero-cost constraints
+
+| Layer | What | Constraint |
+|---|---|---|
+| App | Next.js 16 App Router (`src/proxy.ts`, not middleware), React 19, TypeScript, Tailwind v4 tokens in `globals.css` | `params`/`searchParams` are Promises; `cookies()` is async |
+| Hosting | Vercel project `ijhc-heritage-portal` (team `indianjews`), region `fra1`, production `https://archive.indianjews.org`; every push to `master` deploys | Daily crons only (plan limit); functions `maxDuration = 300` s |
+| Data | Supabase: Postgres + RLS + Storage (private bucket `heritage`) + Auth | Migrations applied **by hand** in the SQL editor, before the code that needs them |
+| Scheduler | GitHub Actions `.github/workflows/ai-queue.yml`, every 10 minutes | Free; `permissions: {}`, `concurrency: ai-queue`, 8 min job timeout |
+| AI | Gemini via `@google/genai`; model chain in `models.json` (`withFallback`) | Every client goes through `meteredClient` (USD cap); without a key the labelled mock provider is used |
+| Mail | nodemailer over Gmail SMTP | — |
+| Backup | Nightly to Google Drive (Apps Script bridge) or S3 | Drive bridge: tables + incremental media (`item_files.backed_up_at`) |
+| Tests | Vitest + Testing Library (`tests/unit`), Playwright (`tests/e2e`) | `npm run verify` = typecheck + lint + tests + build, must be green |
+
+Light mode only. UI strings in `src/lib/i18n/messages.ts` (en) and
+`locales/he.json` (hand-written), hashed in `locales/.sources.json`; hi/mr/ml
+are machine-translated (`npm run i18n` spends Gemini calls).
+
+## 2. Roles and permission boundaries
+
+Permission is enforced **three times**: RLS (and `SECURITY DEFINER` functions
+that check the role themselves), the route handler, and the render (plus
+`src/proxy.ts` for gated pages).
+
+| Role | Can | Cannot |
+|---|---|---|
+| anonymous | read published + catalogued + not-binned records; contribute via `/upload` (enters `pending`); comment, suggest a correction, report a problem | query the archive for duplicates; see anything unpublished; `/review`, `/manage` |
+| `pending` (new account) | same as anonymous; `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches |
+| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, bulk upload, archive upload, duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
+| `admin` (= super admin) | everything an expert can, plus accounts and windows, bin, delete terms, cancel & delete a batch, `problems`, spend | — |
+
+SQL helpers: `is_volunteer()` (true for volunteer **and** admin), `is_admin()`,
+`can_archive_upload()`, `can_edit_published()` / `can_edit_record_content()`
+(0036: an expert edits a published record they uploaded or approved).
+Who-can-do-what changes need the Center's approval, recorded in `docs/`
+(`decisions-*.md`).
+
+## 3. Core data
+
+| Table | Role in the system |
+|---|---|
+| `items` | the public record; `status` pending/accepted/rejected/shadow_gallery; `category` NULL ⇒ never public; `deleted_at` = bin; `archive_batch_id` |
+| `item_files` | files; `checksum` SHA-256 (server-computed is truth); `backed_up_at` |
+| `ai_analyses` | machine reading per file: `queued`/`pending`/`succeeded`/`failed`, `error`, `retry_count`, `last_retry_at` (= queue claim lease) |
+| `item_fields` | catalogue values with `source` contributor/ai/expert |
+| `item_events` | audit trail (edited, published, reading_requeued, …) |
+| `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at` |
+| `item_archive_paths` | sanitised folder path; a separate table because every `items` column of a published row is readable by `anon` |
+| `duplicate_enrichments` | a known file's new text awaiting expert merge |
+| `ai_daily_spend` | USD/tokens per Israel date; written only by `increment_ai_daily_spend()` |
+| `ai_queue_runs` | one row per authorised queue call (caller, counts, reasons); 30-day retention; heartbeat for the status screen |
+| `problems` | error log, code `E-XXXXXX` (`recordProblem`), admin-readable at `/manage/problems?code=` |
+| `profiles` | `role`, notification prefs, archive-upload window |
+| vocabulary | `keywords` (`preferred_id` = variant, `branch_key`), `keyword_translations`, `keyword_candidates` |
+| people | `contributors`, `families`, `item_contributors`, `item_families` |
+| feedback | `record_comments` (+ view `public_record_comments`), `record_corrections`, `record_reports` (private) |
+| other | `item_translations`, `item_duplicates`, `review_drafts`, `archive_languages` |
+
+Key functions (RPC / triggers): `review_item` (atomic decision),
+`claim_reading_retry` (nightly retry claim), `flag_item_duplicates` /
+`resolve_item_duplicate`, `decide_record_correction`, `merge_keyword` (one
+transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
+`requeue_failed_readings` (expert; 0049, arrives with PR #18), `community_counts`,
+`similar_review_terms`.
+
+## 4. Routes
+
+**Pages.** Public: `/`, `/portal`, `/portal/[id]`, `/upload`, `/receipt/[id]`,
+`/login*`, `/guides`, `/handling`, `/terms`, `/privacy`, `/accessibility`. Expert: `/review`, `/review/[id]`
+(workbench), `/review/bulk-upload`, `/review/corrections`,
+`/review/duplicates`, `/review/upload-status` (batch progress, queue
+heartbeat, Retry AI). Windowed/expert: `/archive-upload` (pairing
+`name__N.ext`, `name.txt` = description and AI context). Manage:
+`/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
+(experts place/merge/split; admins also delete), `/manage/problems` (admin).
+
+**API groups** (`src/app/api/`): `uploads/sign` (signed URLs, rate-limited per
+role), `analyze` (live reading, gated), `items/*` (create, review, bulk-review,
+drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
+`archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
+`[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
+`corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
+`cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+through `queries.ts` — no component talks to Supabase.
+
+## 5. Background AI queue
+
+```
+upload (bulk / archive)                                       expert
+  └─► ai_analyses.status = 'queued'                            /review/[id]
+                                                                   ▲
+GitHub Actions ai-queue.yml (*/10)  ─┐                             │ human decision
+Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-ai
+        Bearer CRON_SECRET, CRON_HOME=1     │  plan (ai-queue-plan.ts): batch unpaused + Israel hour
+                                            │  in window, round-robin across batches
+                                            │  claim queued→pending (lease last_retry_at)
+                                            │  stop claiming at 220 s (AI_QUEUE_SOFT_LIMIT_MS);
+                                            │  every call bounded by RUN_DEADLINE_MS 280 s
+                                            ▼
+                                  readInBackground → ai_analyses (never items)
+```
+
+- **Per run:** `AI_QUEUE_PER_RUN` (default 4, max 20). Skips when
+  `AI_QUEUE_BUSY_THRESHOLD` live readings ran in the last 20 min.
+- **Role budget:** only anonymous/pending work counts against
+  `AI_DAILY_BUDGET` (default 20, Pacific day) minus `AI_QUEUE_RESERVE`
+  (default 8); expert/admin uploads are bounded only by the USD cap. The live
+  `/api/analyze` refuses anonymous/pending once the budget is used.
+- **Spend cap:** `meteredClient` checks `ai_daily_spend` before every Gemini
+  call and records `usageMetadata` after; `AI_DAILY_USD_CAP` default **$50/day**
+  (Israel date); one admin alert email a day; at the cap calls answer
+  `cap_reached` and queued readings stay queued.
+- **Archive context:** archive items send an `<archive-context>` block with the
+  sanitised folder path and the `.txt` (≤ 20,000 chars) as the note; video
+  bytes are never sent (an `<attached-media>` note instead); videos are never
+  queued.
+- **Retries** (automatic requeue and Retry AI arrive with PR #18 / 0049): a transient failure (empty answer without a reason, 429, 408,
+  5xx, network, timeout) is requeued for the next run, up to 3 attempts
+  (`retry_count`). Experts' **Retry AI** calls `requeue_failed_readings()` →
+  back to `queued` with a fresh count. The nightly `/api/cron/reread` (01:15
+  UTC, ≤ `AI_RETRY_DAILY`, `retry_count < 3`) and `/api/items/[id]/reread`
+  (immediate, no archive context) remain.
+- **Heartbeat:** each authorised call writes `ai_queue_runs`;
+  `/review/upload-status` warns when no external run arrived in 30 minutes.
+- **Duplicate texts:** the same run also processes `duplicate_enrichments`
+  (`queued_ai`) under the same guard.
+
+Other Vercel crons (all `CRON_HOME=1` + `CRON_SECRET`): `/api/cron/reread`
+01:15, `/api/cron/translate` 20:15, `/api/cron/backup` 21:45 UTC.
+
+## 6. Configuration (names only)
+
+**Vercel environment variables.**
+- Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (server-only)
+- Site: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ARCHIVE_CONTACT`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_CLARITY_ID`, `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `GUIDES_BASE`
+- Crons: `CRON_SECRET`, `CRON_HOME`
+- Gemini: `GEMINI_API_KEY` (server-only), `AI_PROVIDER`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `GEMINI_TRANSLATE_MODEL`, `GEMINI_TRANSLATE_MODELS`, `GEMINI_PAID_TIER`, `GEMINI_WEB_SEARCH`
+- Spend: `AI_DAILY_USD_CAP`, `GEMINI_PRICE_INPUT_PER_M`, `GEMINI_PRICE_OUTPUT_PER_M`, `GEMINI_PRICE_SEARCH_PER_CALL`
+- Queue: `AI_DAILY_BUDGET`, `AI_QUEUE_RESERVE`, `AI_QUEUE_PER_RUN`, `AI_QUEUE_BUSY_THRESHOLD`, `AI_QUEUE_SOFT_LIMIT_MS`, `AI_RETRY_DAILY`
+- Mail: `GMAIL_USER`, `GMAIL_APP_PASSWORD` (server-only), `PROBLEM_ALERT_EMAIL`
+- Backup: `BACKUP_GDRIVE_WEBHOOK_URL`, `BACKUP_GDRIVE_SECRET`, or `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_PREFIX`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`
+
+**GitHub Actions secrets:** `PRODUCTION_URL`, `CRON_SECRET`.
+
+Optional local tooling: `OBSIDIAN_VAULT_PATH`.
+
+## 7. Hard invariants (do not break)
+
+1. AI output never lands in `items`; it goes to `ai_analyses` / `item_fields` (`source='ai'`) and a human moves it.
+2. Technical metadata is measured from the bytes or `null` ("not measured"); never invented.
+3. No React component talks to Supabase (except uploading to a signed URL).
+4. Permission is enforced in RLS, the route and the render; role changes need the Center's recorded approval.
+5. Server-only secrets never get `NEXT_PUBLIC_`, never reach logs, `.env*` is never printed.
+6. Unpublished or uncatalogued items, folder paths, contributor contacts, reports and spend are never public; anonymous uploads are never compared against the archive.
+7. Every Gemini call goes through `meteredClient`; queued work respects batch pause/hours, role budget, the 220 s guard and the USD cap. Tests never call live Gemini or send live mail.
+8. Never edit an applied migration; add the next number, with undo SQL in `docs/RUNBOOK.md`.
+9. WCAG 2.0 AA / SI 5568: the accessibility guard tests stay green; no overlay widgets.
+10. Strings live in `messages.ts` + `he.json` with `.sources.json` hashes.
