@@ -65,6 +65,7 @@ Updated: 20.12.2026 (PR #21)
     themselves.
   - `ai_queue_runs` (0048) records each queue call, and the status screen
     warns when the external run is missing.
+
 ## Known gaps / open items
 
 - **Video-only failed items** still show Retry AI on `/review/upload-status`.
