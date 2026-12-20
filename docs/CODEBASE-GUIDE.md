@@ -92,7 +92,11 @@ src/app/                      pages and API routes (App Router)
   review/upload-status/       background reading by archive batch (0044): counters, each batch's
                               progress, pause/resume and Israel-time hours (batch-controls.tsx),
                               its items with folder path and AI state; linked from the Archive menu,
-                              /review and its "N waiting for AI" banner. Experts/admins only
+                              /review and its "N waiting for AI" banner. Experts/admins only.
+                              "Retry AI" (per item, and per batch when > 1) is offered only where
+                              requeue_failed_readings() would requeue something: retryableFailure() in
+                              src/lib/batches/progress.ts (newest failed reading of a non-video file, record
+                              pending/shadow_gallery); a video-only failure shows as failed, with no button
   archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
                               pages in numeric order; `x.txt` = its description, and context for the

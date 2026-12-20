@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026 (PR #21)
+Updated: 20.12.2026 (PR #22)
 
 ## Current status
 
-- **`master`:** PRs #18–#20 are merged. PR #21
-  (`features/bulk-approve-ai-fill`) is open.
-- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PRs #20
-  and #21 add none.
+- **`master`:** PRs #18–#21 are merged. PR #22
+  (`fixes/recitation-fallback-and-video-retry`) is open.
+- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PRs
+  #20–#22 add none.
 - **Manual steps pending:**
   1. If it isn't applied yet, apply `0049` in the Supabase SQL editor (undo SQL
      in `docs/RUNBOOK.md`). Until it is, Retry AI answers 503
@@ -22,7 +22,18 @@ Updated: 20.12.2026 (PR #21)
 
 ## Last 5 PRs
 
-- **PR #21 — Bulk approval: confirmation, two equal choices, AI fill of empty fields** *(open)*
+- **PR #22 — RECITATION falls back down the model chain; no Retry AI for video-only failures** *(open)*
+  - `withFallback` (`src/lib/ai/gemini.ts`) asks the next model when one stops
+    on `finishReason: RECITATION` (E-KPARNW), once per model, through the
+    metered client and the run deadline. A search-grounded first call that
+    recites falls through to the plain chain.
+  - If every model recites, the `EmptyModelResponse` names them all; RECITATION
+    is in `FINAL_FINISH`, so the queue fails the reading at once instead of
+    using its two automatic retries.
+  - `/review/upload-status`: `retryableFailure()` (`src/lib/batches/progress.ts`)
+    mirrors `requeue_failed_readings()` (0049). The per-item button and the batch
+    count include only items that function would requeue; the route's 409 stays.
+- **PR #21 — Bulk approval: confirmation, two equal choices, AI fill of empty fields**
   - `POST /api/items/bulk-review` takes `adoptAiCategory` / `adoptAiOtherFields`
     (default false). The route re-reads each record and fills only empty fields
     (null or whitespace; tags only when none chosen) from a primary reading that
@@ -58,19 +69,13 @@ Updated: 20.12.2026 (PR #21)
   - Retry AI buttons (per item, and per batch when more than one failed) on
     `/review/upload-status`, for experts and admins only. They go through
     `POST /api/archive-batches/[id]/retry` → `requeue_failed_readings()` (0049).
-- **PR #17 — Uploads no longer stop every 12 files; queue heartbeat**
-  - `/api/uploads/sign` limits by role: experts, admins and windowed pending
-    accounts get 300 per 10 minutes per person; others 12 a minute per IP.
-  - A 429 carries `Retry-After`, which the upload screens wait out by
-    themselves.
-  - `ai_queue_runs` (0048) records each queue call, and the status screen
-    warns when the external run is missing.
 
 ## Known gaps / open items
 
-- **Video-only failed items** still show Retry AI on `/review/upload-status`.
-  The route answers 409 "nothing to retry (videos are never read by the AI)".
-  Hide the button when the item has no readable file.
+- **The nightly `/api/cron/reread` still retries RECITATION failures** (≤ 5 a
+  night, 3 tries each): it retries any failed reading. Translations
+  (`src/lib/translate/reading.ts`) keep their own fallback loop without the
+  RECITATION rule.
 - **The Turbopack production build can fail in the cloud sandbox** when it
   can't fetch Google Fonts through the TLS-intercepting proxy (it passed on
   20.12). If it fails, verify with `NODE_USE_ENV_PROXY=1 npx next build --webpack`.
@@ -89,6 +94,7 @@ Updated: 20.12.2026 (PR #21)
 1. Make sure 0049 is applied, and confirm the next queue runs pick up
    requeued readings. Use `/manage/problems?code=` to read new empty-answer
    diagnostics.
-2. Hide Retry AI for video-only items.
+2. Watch the `problems` log for RECITATION after PR #22: a scan that every
+   model recites is now one clear failure, to be catalogued by hand.
 3. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
    against the observed throughput.

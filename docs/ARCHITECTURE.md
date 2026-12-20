@@ -132,6 +132,11 @@ Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-a
   back to `queued` with a fresh count. The nightly `/api/cron/reread` (01:15
   UTC, ≤ `AI_RETRY_DAILY`, `retry_count < 3`) and `/api/items/[id]/reread`
   (immediate, no archive context) remain.
+- **Model chain:** `withFallback` moves to the next model on 429, 404, 503
+  after one retry, its own per-model timeout, and `finishReason: RECITATION`
+  (once per model, no retry on the same model). If every model recites, the
+  `EmptyModelResponse` names them all and is permanent (`FINAL_FINISH`), so the
+  queue marks it failed instead of requeuing it.
 - **Heartbeat:** each authorised call writes `ai_queue_runs`;
   `/review/upload-status` warns when no external run arrived in 30 minutes.
 - **Duplicate texts:** the same run also processes `duplicate_enrichments`
