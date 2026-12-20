@@ -196,8 +196,9 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
           <span>{t('batches.count.waiting')}: {progress.waiting}</span>
           <span className={cn(progress.failed > 0 && 'font-medium text-critical')}>{t('batches.count.failed')}: {progress.failed}</span>
         </p>
-        {/* Every failed reading of the batch back to the queue (0049). */}
-        {progress.failed > 1 && <RetryAiButton batchId={batch.id} count={progress.failed} />}
+        {/* Every failed reading of the batch back to the queue (0049). Counts only
+            what it can requeue: a video-only failure has nothing to read. */}
+        {progress.retryable > 1 && <RetryAiButton batchId={batch.id} count={progress.retryable} />}
       </div>
 
       <BatchControls batch={batch} />
@@ -228,7 +229,7 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
                 <span className={cn('ms-auto text-sm', item.state === 'failed' ? 'font-medium text-critical' : item.state === 'done' ? 'text-sage' : 'text-muted')}>
                   {t(`batches.item.${item.state}` as MessageKey)}
                 </span>
-                {item.state === 'failed' && <RetryAiButton batchId={batch.id} item={{ id: item.id, title: item.title }} />}
+                {item.state === 'failed' && item.retryable && <RetryAiButton batchId={batch.id} item={{ id: item.id, title: item.title }} />}
                 {item.state === 'failed' && item.error && <p dir="auto" className="basis-full text-sm text-critical">{item.error}</p>}
               </li>
             ))}

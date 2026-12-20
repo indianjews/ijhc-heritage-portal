@@ -381,6 +381,11 @@ function floorConfidence(suggestions: FieldSuggestion[]): number {
  * fallback that swallowed real errors would turn one broken upload into three
  * wasted calls and the same failure.
  */
+/** The model stopped on RECITATION (with or without partial text). */
+export function recitationStop(response: { candidates?: { finishReason?: unknown }[] } | null | undefined): boolean {
+  return response?.candidates?.[0]?.finishReason === 'RECITATION';
+}
+
 export async function withFallback(
   client: GoogleGenAI,
   request: (model: string) => Parameters<GoogleGenAI['models']['generateContent']>[0],
@@ -389,6 +394,7 @@ export async function withFallback(
 ): Promise<{ response: Awaited<ReturnType<GoogleGenAI['models']['generateContent']>>; model: string }> {
   const models = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== GEMINI_MODEL)];
   let lastError: unknown = null;
+  const recited: string[] = [];
 
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -412,6 +418,19 @@ export async function withFallback(
             httpOptions: { retryOptions: { attempts: 1 } },
           },
         });
+        /*
+         * RECITATION: the model stopped because its answer would repeat text it
+         * knows (E-KPARNW, 20.12.2026: an old newspaper scan). It is that
+         * model's refusal, not the material's, so the next model is asked —
+         * once, with no retry on this one: the same model recites again. Each
+         * call still goes through the metered client and the deadline above.
+         */
+        if (recitationStop(response)) {
+          console.warn(`[gemini] ${model} stopped on RECITATION; moving to the next model`);
+          recited.push(model);
+          lastError = new EmptyModelResponse({ ...emptyResponseDetails(response as never, model), model: recited.join(', ') });
+          break;
+        }
         return { response, model };
       } catch (error) {
         const status = (error as { status?: number })?.status;
@@ -552,7 +571,9 @@ export function createGeminiProvider(): AIProvider {
                 httpOptions: { retryOptions: { attempts: 1 } },
               },
             });
-            return { response, model: GEMINI_MODEL };
+            // Recited with search on: read again without it, down the chain.
+            if (!recitationStop(response)) return { response, model: GEMINI_MODEL };
+            console.warn(`[gemini] ${GEMINI_MODEL} stopped on RECITATION with search; reading without it`);
           } catch (error) {
             if (input.signal?.aborted || !searchMayGiveWay(error)) throw error;
             if (searchWorthPausing(error)) searchPausedUntil = Date.now() + SEARCH_PAUSE_MS;

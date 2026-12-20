@@ -3,7 +3,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { readPages } from '@/lib/items/queries';
 import { REVIEW_QUEUE_STATUSES } from '@/lib/items/status';
 import type { ArchiveBatch, ItemStatus } from '@/lib/types';
-import { batchItemState, type BatchItemState } from './progress';
+import { batchItemState, retryableFailure, type BatchItemState } from './progress';
 
 /**
  * Reads for /review/upload-status, through the expert's own session: RLS
@@ -18,6 +18,8 @@ export interface BatchItemRow {
   folderPath: string | null;
   state: BatchItemState;
   error: string | null;
+  /** "Retry AI" would requeue something: not a video-only failure (see retryableFailure). */
+  retryable: boolean;
 }
 
 export interface BatchProgress {
@@ -27,6 +29,8 @@ export interface BatchProgress {
   done: number;
   waiting: number;
   failed: number;
+  /** Failed items "Retry AI" can actually requeue (video-only failures left out). */
+  retryable: number;
   items: BatchItemRow[];
 }
 
@@ -46,7 +50,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     readPages((from, to) => db.from('archive_batches').select('*')
       .order('created_at', { ascending: false }).order('id').range(from, to)),
     readPages((from, to) => db.from('items')
-      .select('id, title, status, archive_batch_id, ai_analyses(status, error, created_at)')
+      .select('id, title, status, archive_batch_id, ai_analyses(id, file_id, status, error, created_at), item_files(id, mime_type)')
       .not('archive_batch_id', 'is', null)
       .is('deleted_at', null)
       .order('created_at', { ascending: true }).order('id').range(from, to)),
@@ -76,11 +80,13 @@ export async function readUploadStatus(): Promise<UploadStatus> {
 
   const byBatch = new Map<string, BatchItemRow[]>();
   for (const item of items) {
-    const analyses = (item.ai_analyses ?? []) as { status: string; error: string | null }[];
+    const analyses = (item.ai_analyses ?? []) as { id: string; file_id: string | null; status: string; error: string | null; created_at: string }[];
+    const files = (item.item_files ?? []) as { id: string; mime_type: string | null }[];
     const { state, error } = batchItemState(analyses);
     const row: BatchItemRow = {
       id: item.id as string, title: item.title as string, status: item.status as ItemStatus,
       folderPath: paths.get(item.id as string) ?? null, state, error,
+      retryable: state === 'failed' && retryableFailure({ status: item.status as string }, analyses, files),
     };
     const list = byBatch.get(item.archive_batch_id as string) ?? [];
     list.push(row);
@@ -96,6 +102,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
       done: rows.filter((r) => r.state === 'done').length,
       waiting: rows.filter((r) => r.state === 'waiting').length,
       failed: rows.filter((r) => r.state === 'failed').length,
+      retryable: rows.filter((r) => r.retryable).length,
       items: rows,
     };
   });

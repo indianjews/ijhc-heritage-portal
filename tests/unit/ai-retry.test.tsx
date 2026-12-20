@@ -244,11 +244,11 @@ describe('the Retry AI buttons', () => {
       totals: { waiting: 0, done: 1, failed: 2 }, unbatchedWaiting: 0,
       batches: [{
         batch: { id: BATCH, name: 'Posters', source: 'browser', created_by: 'v', created_at: '2026-12-16T09:00:00Z', is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
-        uploader: 'Dina', total: 3, done: 1, waiting: 0, failed: 2,
+        uploader: 'Dina', total: 3, done: 1, waiting: 0, failed: 2, retryable: 2,
         items: [
-          { id: ITEM, title: 'Poster 1954', status: 'pending', folderPath: null, state: 'failed', error: 'The background reading failed (E-M4NP4Y).' },
-          { id: 'i-2', title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: null },
-          { id: 'i-3', title: 'Letter', status: 'pending', folderPath: null, state: 'done', error: null },
+          { id: ITEM, title: 'Poster 1954', status: 'pending', folderPath: null, state: 'failed', error: 'The background reading failed (E-M4NP4Y).', retryable: true },
+          { id: 'i-2', title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: true },
+          { id: 'i-3', title: 'Letter', status: 'pending', folderPath: null, state: 'done', error: null, retryable: false },
         ],
       }],
     };
@@ -260,5 +260,125 @@ describe('the Retry AI buttons', () => {
     expect(within(card).queryByRole('button', { name: `${t('retryAi.one')}: Letter` })).toBeNull();
     const notice = screen.getByText(t('retryAi.done', { count: 2 }));
     expect(notice).toHaveAttribute('role', 'status');
+  });
+});
+
+// ── 20.12.2026: RECITATION moves down the chain; video-only failures offer no retry ──
+const { withFallback, recitationStop } = await import('@/lib/ai/gemini');
+const { GEMINI_MODEL, GEMINI_FALLBACK_MODELS } = await import('@/lib/env');
+const { retryableFailure } = await import('@/lib/batches/progress');
+const CHAIN = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS.filter((x) => x !== GEMINI_MODEL)];
+const recitation = () => ({ text: '', candidates: [{ finishReason: 'RECITATION' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 0 } });
+
+describe('RECITATION falls back to the next model (E-KPARNW)', () => {
+  const client = { models: { generateContent } } as never;
+  const ask = (model: string) => ({ model, contents: 'scan' }) as never;
+
+  it('the chain has a model to fall back to', () => {
+    expect(CHAIN.length).toBeGreaterThan(1);
+    expect(recitationStop(recitation())).toBe(true);
+    expect(recitationStop({ candidates: [{ finishReason: 'STOP' }] })).toBe(false);
+    expect(recitationStop(null)).toBe(false);
+  });
+
+  it('a recitation on the primary model is answered by the secondary one', async () => {
+    generateContent.mockResolvedValueOnce(recitation()).mockResolvedValueOnce({ text: '{"ok":true}', candidates: [{ finishReason: 'STOP' }] });
+    const { response, model } = await withFallback(client, ask, Date.now() + 60_000);
+    expect(model).toBe(CHAIN[1]);
+    expect(response.text).toBe('{"ok":true}');
+    // Once per model: the primary is not asked twice.
+    expect(generateContent.mock.calls.map(([req]) => (req as { model: string }).model)).toEqual([CHAIN[0], CHAIN[1]]);
+  });
+
+  it('every model reciting ends once, with the diagnostic, and is not retried by the queue', async () => {
+    generateContent.mockResolvedValue(recitation());
+    const error = await withFallback(client, ask, Date.now() + 60_000).then(() => null, (e: unknown) => e);
+    // Each model asked exactly once: no loop.
+    expect(generateContent).toHaveBeenCalledTimes(CHAIN.length);
+    expect(error).toBeInstanceOf(EmptyModelResponse);
+    expect((error as Error).message).toContain('finishReason RECITATION');
+    expect((error as Error).message).toContain(`model ${CHAIN.join(', ')};`);
+    // A permanent refusal: the queue marks it failed instead of three more runs.
+    expect(isTransientAiError(error)).toBe(false);
+  });
+
+  it('through analyze(): an all-RECITATION scan fails cleanly with the same diagnostic', async () => {
+    generateContent.mockResolvedValue(recitation());
+    const error = await createGeminiProvider().analyze({
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: 'image/jpeg', fileName: 'newspaper.jpg', title: 'Newspaper', vocabulary: [],
+    }).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(EmptyModelResponse);
+    expect((error as Error).message).toMatch(/finishReason RECITATION/);
+    expect(generateContent).toHaveBeenCalledTimes(CHAIN.length);
+  });
+
+  it('a background reading that recites everywhere is failed once, with its problem code, not requeued', async () => {
+    m.analyze.mockRejectedValue(new EmptyModelResponse({ ...emptyResponseDetails(recitation(), CHAIN.join(', ')) }));
+    await readInBackground({
+      autoRetry: true, itemId: 'item-1', title: 'Newspaper',
+      files: [{ fileId: 'file-1', storagePath: 'p/newspaper.pdf', fileName: 'newspaper.pdf', analysisId: 'a-1', retryCount: 0, lastRetryAt: '2026-12-20T10:00:00Z' }],
+    });
+    const update = m.updates.filter((u) => u.table === 'ai_analyses').at(-1)!;
+    expect(update.values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\)\.$/) });
+    expect(m.problems).toHaveLength(1);
+    expect(m.problems[0]).toMatchObject({ place: 'background reading' });
+    expect(String(m.problems[0].message)).toContain('finishReason RECITATION');
+  });
+});
+
+describe('Retry AI is not offered where there is nothing to read', () => {
+  const files = [{ id: 'v', mime_type: 'video/mp4' }, { id: 'p', mime_type: 'image/jpeg' }];
+  it('mirrors requeue_failed_readings(): readable file, newest reading, record awaiting review', () => {
+    const failed = (file_id: string, extra = {}) => ({ id: `a-${file_id}`, status: 'failed', file_id, created_at: '2026-12-20T10:00:00Z', ...extra });
+    expect(retryableFailure({ status: 'pending' }, [failed('v')], files)).toBe(false);
+    expect(retryableFailure({ status: 'pending' }, [failed('p')], files)).toBe(true);
+    expect(retryableFailure({ status: 'shadow_gallery' }, [failed('p')], files)).toBe(true);
+    expect(retryableFailure({ status: 'accepted' }, [failed('p')], files)).toBe(false);
+    expect(retryableFailure({ status: 'pending' }, [{ ...failed('p'), file_id: null }], files)).toBe(false);
+    expect(retryableFailure({ status: 'pending' }, [failed('p'), { id: 'b', status: 'succeeded', file_id: 'p', created_at: '2026-12-20T11:00:00Z' }], files)).toBe(false);
+    expect(retryableFailure({ status: 'pending' }, [failed('v'), failed('p')], files)).toBe(true);
+  });
+
+  it('on the status page: no button for a video-only failure, and the batch count leaves it out', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.status = {
+      totals: { waiting: 0, done: 0, failed: 3 }, unbatchedWaiting: 0,
+      batches: [{
+        batch: { id: BATCH, name: 'Films', source: 'browser', created_by: 'v', created_at: '2026-12-16T09:00:00Z', is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
+        uploader: 'Dina', total: 3, done: 0, waiting: 0, failed: 3, retryable: 2,
+        items: [
+          { id: ITEM, title: 'Wedding film', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: false },
+          { id: 'i-2', title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: true },
+          { id: 'i-3', title: 'Letter', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: true },
+        ],
+      }],
+    };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({}) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { name: 'Films' });
+    expect(within(card).queryByRole('button', { name: `${t('retryAi.one')}: Wedding film` })).toBeNull();
+    expect(within(card).getByRole('button', { name: `${t('retryAi.one')}: Poster 1955` })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: `${t('retryAi.one')}: Letter` })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: t('retryAi.all', { count: 2 }) })).toBeInTheDocument();
+    // Still reported as failed; only the button is withheld.
+    expect(within(card).getByText(`${t('batches.count.failed')}: 3`)).toBeInTheDocument();
+  });
+
+  it('no batch button when only one failure is retryable', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.status = {
+      totals: { waiting: 0, done: 0, failed: 2 }, unbatchedWaiting: 0,
+      batches: [{
+        batch: { id: BATCH, name: 'Films', source: 'browser', created_by: 'v', created_at: '2026-12-16T09:00:00Z', is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
+        uploader: 'Dina', total: 2, done: 0, waiting: 0, failed: 2, retryable: 1,
+        items: [
+          { id: ITEM, title: 'Wedding film', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: false },
+          { id: 'i-2', title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: null, retryable: true },
+        ],
+      }],
+    };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({}) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { name: 'Films' });
+    expect(within(card).queryByRole('button', { name: /Retry all failed/ })).toBeNull();
+    expect(within(card).getAllByRole('button', { name: new RegExp(`^${t('retryAi.one')}`) })).toHaveLength(1);
   });
 });
