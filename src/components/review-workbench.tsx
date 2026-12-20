@@ -12,6 +12,8 @@ import { useMessages } from '@/lib/i18n/provider';
 import { communityKey } from '@/lib/i18n/labels';
 import { Check, EyeOff, FolderTree, Loader2, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { BackgroundNote } from '@/components/background-note';
+import { ReadingBadge, readingKindKey, readingReasonKey } from '@/components/reading-status';
+import { classifyReading, type ReadingStatus } from '@/lib/ai/reading-status';
 import { DescriptionOrigin } from '@/components/description-origin';
 import { EvidenceLedger } from '@/components/evidence-ledger';
 import { FieldSheet } from '@/components/field-sheet';
@@ -82,6 +84,8 @@ export function ReviewWorkbench({
   const router = useRouter();
   const analysis = item.analysis;
   const simulated = analysis?.provider === 'mock';
+  // Why there are no AI suggestions, in plain words (reading-status.ts).
+  const aiReading = classifyReading({ analyses: analysis ? [analysis] : [], files: item.files ?? [] });
 
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? '');
@@ -451,11 +455,7 @@ export function ReviewWorkbench({
             {t('wb.readingPending')}
           </p>
         )}
-        {analysis?.status === 'failed' && !simulated && (
-          <p className="mb-5 rounded-lg border-s-[3px] border-caution bg-accent-wash px-3 py-2 text-xs text-caution">
-            {t('wb.noAnalysis')}
-          </p>
-        )}
+        {aiReading && !simulated && <AiReadingNotice reading={aiReading} />}
 
         <div className="space-y-5">
           <FieldRow label={t('wb.title')}>
@@ -921,6 +921,25 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** A field plus, when there is one, the machine's proposal for it. */
+/**
+ * Where the AI's suggestions would be: why there are none, in plain words, and
+ * that nothing the contributor sent was lost. Never the raw error or its code.
+ */
+export function AiReadingNotice({ reading }: { reading: ReadingStatus }) {
+  const t = useMessages();
+  const unavailable = reading.kind === 'unavailable';
+  return (
+    <div className={cn('mb-5 rounded-xl border px-4 py-3', unavailable ? 'border-control bg-paper-2' : 'border-critical bg-paper')}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <ReadingBadge kind={reading.kind} label={t(readingKindKey(reading.kind))} />
+        <p className="font-medium text-ink">{t(unavailable ? 'aiStatus.noticeUnavailable' : 'aiStatus.noticeTemporary')}</p>
+      </div>
+      <p className="mt-2 text-sm text-ink">{t(readingReasonKey(reading.reasonKey))}</p>
+      <p className="mt-1 text-sm text-muted">{t('aiStatus.noticeIntact')}</p>
+    </div>
+  );
+}
+
 export function FieldRow({
   label,
   children,

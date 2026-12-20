@@ -119,7 +119,7 @@ describe('/review/upload-status', () => {
       items: [
         { id: 'w', title: 'Waiting scan', status: 'pending', folderPath: '1954/Bombay', state: 'waiting', error: null },
         { id: 'w2', title: 'Second waiting scan', status: 'pending', folderPath: null, state: 'waiting', error: null },
-        { id: 'f', title: 'Failed scan', status: 'pending', folderPath: '1954/Bombay', state: 'failed', error: 'The model did not answer.' },
+        { id: 'f', title: 'Failed scan', status: 'pending', folderPath: '1954/Bombay', state: 'failed', error: 'The background reading failed (E-ABC123) [ai:temporary_error].', reading: { kind: 'retryable_failure', reasonKey: 'temporary_error' }, retryable: false },
         { id: 'd', title: 'Read scan', status: 'pending', folderPath: '1955', state: 'done', error: null },
       ],
     }],
@@ -148,7 +148,11 @@ describe('/review/upload-status', () => {
     expect(within(card).getByRole('link', { name: 'Failed scan' })).toHaveAttribute('href', '/review/f');
     expect(within(card).getByRole('link', { name: 'Read scan' })).toHaveAttribute('href', '/review/d');
     expect(within(card).queryByRole('link', { name: 'Waiting scan' })).toBeNull();
-    expect(within(card).getByText('The model did not answer.')).toBeInTheDocument();
+    // Plain words and a way in, never the raw error or its code.
+    expect(within(card).getByText(en['aiStatus.temporary'])).toBeInTheDocument();
+    expect(within(card).getByText(en['aiStatus.reason.temporary_error'])).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: `${en['aiStatus.openForReview']}: Failed scan` })).toHaveAttribute('href', '/review/f');
+    expect(within(card).queryByText(/E-ABC123|\[ai:/)).toBeNull();
     expect(within(card).getAllByText('1954/Bombay')).toHaveLength(2);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });

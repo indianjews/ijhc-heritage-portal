@@ -54,7 +54,7 @@ export function RetryAiButton({ batchId, item, count }: {
         disabled={busy}
         className={cn(
           'inline-flex items-center gap-1.5 rounded-full border border-control px-3 font-medium transition-colors hover:border-accent-strong hover:bg-accent-wash disabled:opacity-50',
-          item ? 'min-h-9 text-sm' : 'min-h-11 px-4',
+          item ? 'min-h-11 text-sm' : 'min-h-11 px-4',
         )}
       >
         {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RotateCcw size={14} aria-hidden />}

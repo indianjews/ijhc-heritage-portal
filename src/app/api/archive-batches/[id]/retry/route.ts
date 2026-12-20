@@ -4,6 +4,7 @@ import { getMessages } from '@/lib/i18n';
 import { fail, invalid, ok, readJson, unexpected } from '@/lib/api';
 import { isForbidden, isMigrationMissing } from '@/lib/batches/errors';
 import { requeueFailedReadings } from '@/lib/batches/mutations';
+import { readRetryableItems } from '@/lib/batches/queries';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
 
 /**
@@ -29,7 +30,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const parsed = Body.safeParse((await readJson(request)) ?? {});
     if (!parsed.success) return invalid(parsed.error);
 
-    const requeued = await requeueFailedReadings(id, parsed.data.itemId ?? null);
+    // Only items whose failure another try may fix: a reading the AI refused
+    // for good (recitation, safety, a video) would only fail again.
+    const retryable = await readRetryableItems(id);
+    const wanted = parsed.data.itemId ? retryable.filter((item) => item === parsed.data.itemId) : retryable;
+    let requeued = 0;
+    for (const item of wanted) requeued += await requeueFailedReadings(id, item);
     if (!requeued) return fail(409, 'nothing_to_retry', t('retryAi.nothing'));
     return ok({ requeued });
   } catch (error) {

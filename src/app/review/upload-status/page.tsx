@@ -5,6 +5,7 @@ import { AwaitingApproval } from '@/components/awaiting-approval';
 import { BatchControls } from '@/components/batch-controls';
 import { CancelBatchDialog } from '@/components/cancel-batch-dialog';
 import { RetryAiButton } from '@/components/retry-ai-button';
+import { ReadingBadge, readingKindKey, readingReasonKey } from '@/components/reading-status';
 import { FocusedNotice } from '@/components/focused-notice';
 import { readSpendToday } from '@/lib/ai/spend';
 import { getMessages } from '@/lib/i18n';
@@ -226,11 +227,24 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
                   <Link href={`/review/${item.id}`} dir="auto" className="min-w-0 break-words underline underline-offset-2">{item.title}</Link>
                 )}
                 {item.folderPath && <bdi dir="auto" className="machine break-all text-sm text-muted">{item.folderPath}</bdi>}
-                <span className={cn('ms-auto text-sm', item.state === 'failed' ? 'font-medium text-critical' : item.state === 'done' ? 'text-sage' : 'text-muted')}>
-                  {t(`batches.item.${item.state}` as MessageKey)}
-                </span>
-                {item.state === 'failed' && item.retryable && <RetryAiButton batchId={batch.id} item={{ id: item.id, title: item.title }} />}
-                {item.state === 'failed' && item.error && <p dir="auto" className="basis-full text-sm text-critical">{item.error}</p>}
+                {item.reading ? (
+                  // Why there is no reading, in plain words: never the raw error or its
+                  // code (those stay in /manage/problems for administrators).
+                  <ReadingBadge kind={item.reading.kind} label={t(readingKindKey(item.reading.kind))} className="ms-auto" />
+                ) : (
+                  <span className={cn('ms-auto text-sm', item.state === 'failed' ? 'font-medium text-critical' : item.state === 'done' ? 'text-sage' : 'text-muted')}>
+                    {t(`batches.item.${item.state}` as MessageKey)}
+                  </span>
+                )}
+                {item.retryable && <RetryAiButton batchId={batch.id} item={{ id: item.id, title: item.title }} />}
+                {item.reading && (
+                  <p className="flex basis-full flex-wrap items-center gap-x-3 text-sm text-ink">
+                    <span>{t(readingReasonKey(item.reading.reasonKey))}</span>
+                    <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center font-medium text-accent-strong underline underline-offset-2">
+                      {t('aiStatus.openForReview')}<span className="sr-only">: {item.title}</span>
+                    </Link>
+                  </p>
+                )}
               </li>
             ))}
           </ul>

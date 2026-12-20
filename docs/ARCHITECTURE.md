@@ -132,6 +132,13 @@ Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-a
   back to `queued` with a fresh count. The nightly `/api/cron/reread` (01:15
   UTC, ≤ `AI_RETRY_DAILY`, `retry_count < 3`) and `/api/items/[id]/reread`
   (immediate, no archive context) remain.
+- **What experts see:** a failed or unreadable reading is shown as "AI reading
+  unavailable" (permanent: video, recitation, safety, unreadable file) or
+  "Temporary AI failure" (retryable), in plain words from
+  `src/lib/ai/reading-status.ts`, never the raw error. The queue stores the
+  reason as an `[ai:<reason>]` tag in `ai_analyses.error`; the full diagnostic
+  stays in `problems` under the same code. Retry AI requeues only retryable
+  failures.
 - **Model chain:** `withFallback` moves to the next model on 429, 404, 503
   after one retry, its own per-model timeout, and `finishReason: RECITATION`
   (once per model, no retry on the same model). If every model recites, the

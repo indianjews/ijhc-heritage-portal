@@ -250,6 +250,8 @@ export interface ReviewQueueItem extends Item {
   file: ItemFile | null;
   analysis: AiAnalysis | null;
   otherReadings?: (AiAnalysis['status'] | null)[];
+  /** Why the AI has no reading (classifyReading in lib/ai/reading-status.ts); null when read or still waiting. */
+  aiReading?: import('@/lib/ai/reading-status').ReadingStatus | null;
   /** contributors.full_name of `contributor_id`; never the address. */
   contributor_name?: string | null;
   /** archive_batches.name of `archive_batch_id`. */

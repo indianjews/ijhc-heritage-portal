@@ -93,10 +93,13 @@ src/app/                      pages and API routes (App Router)
                               progress, pause/resume and Israel-time hours (batch-controls.tsx),
                               its items with folder path and AI state; linked from the Archive menu,
                               /review and its "N waiting for AI" banner. Experts/admins only.
-                              "Retry AI" (per item, and per batch when > 1) is offered only where
-                              requeue_failed_readings() would requeue something: retryableFailure() in
-                              src/lib/batches/progress.ts (newest failed reading of a non-video file, record
-                              pending/shadow_gallery); a video-only failure shows as failed, with no button
+                              An item without a reading shows WHY, in plain words, never the raw error or
+                              its code (src/lib/ai/reading-status.ts, readingOutcome in batches/progress.ts):
+                              "AI reading unavailable" (video, recitation, safety, unreadable file: neutral,
+                              no Retry AI) or "Temporary AI failure" (Retry AI), each with an "Open for manual
+                              review" link. "Retry AI" (per item, and per batch when > 1) is offered only for a
+                              retryable failure that requeue_failed_readings() would requeue (retryableFailure);
+                              the route requeues only those items (readRetryableItems)
   archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
                               pages in numeric order; `x.txt` = its description, and context for the
@@ -148,6 +151,11 @@ src/lib/
                               (gemini.ts, translate/*): checks the cap before each call, records
                               usageMetadata after; one admin email a day; live-gate = cap + role budget
                               for /api/analyze
+  ai/reading-status.ts        why there is no reading, for experts: classifyReading() → kind unavailable |
+                              retryable_failure and a reasonKey (aiStatus.reason.*). The queue tags a failed
+                              reading's `error` with `[ai:<reason>]` (failureText/reasonFromError); older rows
+                              are read by their text. Used by /review/upload-status, the /review rows
+                              (listReviewQueue → aiReading) and the workbench notice (AiReadingNotice)
   ai/                         provider interface; gemini.ts, mock.ts (no key = labelled simulator),
                               prompt.ts (the reading prompt, incl. the community-terms rule)
   fields/registry.ts          the catalogue tree (every field, its group, its type)
