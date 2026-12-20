@@ -113,6 +113,29 @@ describe('public search through the session query layer', () => {
     expect((await listReviewQueue()).map(r=>r.id)).toEqual(['ready','old']);
     expect(state.calls).toContainEqual({table:'items',method:'order',args:['created_at',{ascending:true}]});
   });
+  it('reads the reading confidence and where each queued record came from, never the contributor address', async () => {
+    state.tables.items=[base('q',{status:'pending',contributor_id:'c1',archive_batch_id:'b1',ai_analyses:[{status:'succeeded',confidence:0.9,created_at:'2026-01-02'}]}),base('r',{status:'pending'})];
+    state.tables.contributors=[{id:'c1',full_name:' Sara Levi ',email:'sara@example.org'}];
+    state.tables.archive_batches=[{id:'b1',name:'Box 1'}];
+    state.tables.item_archive_paths=[{item_id:'q',folder_path:'1954/Bombay'}];
+    const [q, r] = await listReviewQueue();
+    expect(q).toMatchObject({ id:'q', contributor_name:'Sara Levi', archive_batch_name:'Box 1', internal_folder_path:'1954/Bombay' });
+    expect(q.analysis?.confidence).toBe(0.9);
+    expect(r).toMatchObject({ id:'r', contributor_name:null, archive_batch_name:null, internal_folder_path:null });
+    const selects = state.calls.filter(c => c.method === 'select');
+    expect(String(selects.find(c => c.table === 'items')?.args[0])).toContain('confidence');
+    expect(selects.find(c => c.table === 'contributors')?.args[0]).toBe('id, full_name');
+  });
+  it('keeps the queue when an origin lookup is refused', async () => {
+    state.tables.items=[base('q',{status:'pending',contributor_id:'c1'})];
+    const from = db.from;
+    db.from = ((table: string) => table === 'contributors'
+      ? { select: () => ({ in: () => Promise.resolve({ data: null, error: { message: 'denied' } }) }) }
+      : from(table)) as typeof db.from;
+    try {
+      expect((await listReviewQueue()).map(r => [r.id, r.contributor_name])).toEqual([['q', null]]);
+    } finally { db.from = from; }
+  });
   it('continues beyond a database response cap and propagates errors', async () => {
     const load=vi.fn(async (from: number) => ({data:Array.from({length:from===0?500:2},(_,i)=>i+from),error:null}));
     expect(await readPages(load)).toHaveLength(502);

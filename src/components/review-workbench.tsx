@@ -10,7 +10,7 @@ import { ReviewServerActions } from '@/components/review-server-actions';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
 import { communityKey } from '@/lib/i18n/labels';
-import { ArrowLeft, Check, EyeOff, FolderTree, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, EyeOff, FolderTree, Loader2, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { BackgroundNote } from '@/components/background-note';
 import { DescriptionOrigin } from '@/components/description-origin';
 import { EvidenceLedger } from '@/components/evidence-ledger';
@@ -921,7 +921,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** A field plus, when there is one, the machine's proposal for it. */
-function FieldRow({
+export function FieldRow({
   label,
   children,
   suggestion,
@@ -934,6 +934,7 @@ function FieldRow({
   onAdopt?: () => void;
   adopted?: boolean;
 }) {
+  const t = useMessages();
   // The label is a real <label> for a single native field, and names the group
   // otherwise. As a bare <span> it named nothing: every workbench field was
   // announced without a name (WCAG 1.3.1, 4.1.2).
@@ -943,29 +944,44 @@ function FieldRow({
   const fieldId = native ? (children.props.id ?? id) : undefined;
   return (
     <div role={native ? undefined : 'group'} aria-labelledby={native ? undefined : `${id}-label`}>
-      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+      <div className="mb-1.5">
         {native
           ? <label id={`${id}-label`} htmlFor={fieldId} className="eyebrow">{label}</label>
           : <span id={`${id}-label`} className="eyebrow">{label}</span>}
-        {suggestion && onAdopt && (
-          <button
-            onClick={onAdopt}
-            disabled={adopted}
-            className={cn(
-              'font-mono text-[0.6875rem] underline-offset-2',
-              adopted ? 'text-muted' : 'text-accent hover:underline',
-            )}
-          >
-            {adopted ? 'suggestion used' : 'use suggestion'}
-          </button>
-        )}
       </div>
       {native ? cloneElement(children, { id: fieldId }) : children}
       {suggestion && (
-        <p className="machine mt-1.5 flex gap-1.5 text-muted">
-          <ArrowLeft size={12} className="mt-1 shrink-0 rotate-90" aria-hidden />
-          <span>{suggestion}</span>
-        </p>
+        // One framed box holding the machine's value and the act of taking it,
+        // so a suggestion reads as something to add, not a caption to skim.
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-control bg-accent-wash px-3.5 py-2.5">
+          <div className="min-w-0 flex-1 basis-48">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-accent">
+              <Sparkles size={14} className="shrink-0" aria-hidden />
+              {t('review3.ai')}
+            </p>
+            <p dir="auto" className="mt-0.5 break-words text-ink">{suggestion}</p>
+          </div>
+          {onAdopt && (
+            <button
+              type="button"
+              // aria-disabled, not disabled: the button keeps focus after the
+              // click, so a keyboard user hears "Added" instead of landing on <body>.
+              aria-disabled={adopted ? true : undefined}
+              aria-label={t(adopted ? 'wb.suggestion.addedTo' : 'wb.suggestion.addTo', { field: label })}
+              onClick={() => { if (!adopted) onAdopt(); }}
+              className={cn(
+                'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 font-medium transition-colors',
+                'focus-visible:outline-2 focus-visible:outline-offset-2',
+                adopted
+                  ? 'cursor-default border border-control bg-paper text-ink'
+                  : 'bg-accent-strong text-paper hover:bg-accent',
+              )}
+            >
+              {adopted ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
+              {t(adopted ? 'wb.suggestion.added' : 'wb.suggestion.add')}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

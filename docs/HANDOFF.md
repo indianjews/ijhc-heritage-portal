@@ -4,26 +4,40 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 19.12.2026
+Updated: 20.12.2026
 
 ## Current status
 
-- **`master`:** PR #17 is the latest merged PR, plus a direct commit `a359edf`
-  ("Placeholders read as hints": `--color-placeholder` token, "e.g." prefixes).
-- **Latest migration on `master`:** `0048_ai_queue_runs.sql`.
-- **Open:** PR #18 (`features/ai-retry-and-empty-response`) adds
-  `0049_requeue_failed_readings.sql`.
+- **`master`:** PRs #18 and #19 are merged. PR #20
+  (`features/review-list-and-suggestion-box`) is open.
+- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PR #20
+  adds none.
 - **Manual steps pending:**
-  1. When PR #18 merges, apply `0049` in the Supabase SQL editor (undo SQL in
-     `docs/RUNBOOK.md`). Until then, Retry AI answers 503 `migration_required`;
-     the automatic retries don't need it.
+  1. If it isn't applied yet, apply `0049` in the Supabase SQL editor (undo SQL
+     in `docs/RUNBOOK.md`). Until it is, Retry AI answers 503
+     `migration_required`; the automatic retries don't need it.
   2. Confirm that the GitHub Actions secrets `PRODUCTION_URL` and `CRON_SECRET`
      are set and that `ai-queue` runs are green. `/review/upload-status` warns
      when no 10-minute run has arrived in 30 minutes.
 
 ## Last 5 PRs
 
-- **PR #18 — Empty Gemini answers explain themselves; auto-retry; Retry AI** *(open)*
+- **PR #20 — Review list: AI confidence, summary and source; framed AI suggestion box** *(open)*
+  - `listReviewQueue` also reads `ai_analyses.confidence` and, as the expert's
+    session, each row's contributor name, batch name and folder path in three
+    chunked lookups. A refused lookup leaves them null.
+  - List view (only): "AI confidence N%" (finished readings above 0), a
+    two-line summary, and one deduplicated "Source:" line
+    (`src/lib/items/queue-display.ts`). The row stays a plain `<li>`.
+  - Workbench `FieldRow`: each suggestion sits in a bordered box with a
+    "+ Add" button named for its field; once used it shows "Added", with
+    `aria-disabled` so focus stays.
+  - The folder-path privacy test now allows exactly two expert reads:
+    `getItemDetail` and `listReviewQueue`.
+- **PR #19 — Four-tier session memory (docs only)**
+  - `ARCHITECTURE.md`, `HANDOFF.md`, `CHANGELOG_COMPACT.md`, `MILESTONES.md`,
+    and the end-of-PR protocol in `CLAUDE.md`.
+- **PR #18 — Empty Gemini answers explain themselves; auto-retry; Retry AI**
   - An empty answer throws `EmptyModelResponse` (`src/lib/ai/model-errors.ts`),
     which carries finishReason, blockReason, safety categories, candidates and
     tokens into the `problems` log. `MAX_TOKENS` is checked before "empty".
@@ -45,34 +59,25 @@ Updated: 19.12.2026
   - `merge_keyword()` moves every record in one transaction. Delete stays
     admin-only.
   - The API answers 404 when nothing changed, instead of a silent OK.
-- **PR #15 — 10-minute queue and 220 s soft guard**
-  - The workflow runs `*/10`. The run stops claiming at
-    `AI_QUEUE_SOFT_LIMIT_MS`, and every call is bounded by `RUN_DEADLINE_MS`
-    (280 s; the duplicate check included).
-  - `AI_QUEUE_PER_RUN` may go up to 20.
-- **PR #14 — Duplicate texts: three-stage dedup, `/review/duplicates`**
-  - `duplicate_enrichments` (0046): identical texts cost nothing. New text on a
-    known file waits for an expert, who can use an AI compare/merge and an
-    AI + web (Search-grounded) enrichment.
-  - On `/upload` this applies to experts and admins only. Anonymous and
-    pending contributors never query the archive.
 
 ## Known gaps / open items
 
 - **Video-only failed items** still show Retry AI on `/review/upload-status`.
   The route answers 409 "nothing to retry (videos are never read by the AI)".
   Hide the button when the item has no readable file.
-- **Turbopack production build fails in the cloud sandbox only.** It can't
-  fetch Google Fonts through the TLS-intercepting proxy, and `master` fails
-  identically there. Verify with `NODE_USE_ENV_PROXY=1 npx next build --webpack`.
+- **The Turbopack production build can fail in the cloud sandbox** when it
+  can't fetch Google Fonts through the TLS-intercepting proxy (it passed on
+  20.12). If it fails, verify with `NODE_USE_ENV_PROXY=1 npx next build --webpack`.
   Vercel builds are unaffected.
+- **"AI confidence" is the model's self-rating** (ADR-012), not a measured
+  accuracy. It clusters near 95%, so treat it as a sorting hint only.
 - **USD prices are estimates** (`GEMINI_PRICE_*`), so the $50 cap is only as
   accurate as they are. Check them against Google's price list.
 - **Rate limits are in memory, per instance.**
 
 ## Next planned tasks
 
-1. Merge PR #18, apply 0049, and confirm the next queue runs pick up the
+1. Make sure 0049 is applied, and confirm the next queue runs pick up
    requeued readings. Use `/manage/problems?code=` to read new empty-answer
    diagnostics.
 2. Hide Retry AI for video-only items.

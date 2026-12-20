@@ -70,7 +70,11 @@ src/app/                      pages and API routes (App Router)
   review/page.tsx             queue: My drafts → ready (oldest first) → reading incomplete;
                               grid/list toggle, multi-select, bulk approve; "published without a category"
                               search (title, description, notes, names, community) + community/category
-                              filters, derived from the queue, order unchanged (review-filter.ts)
+                              filters, derived from the queue, order unchanged (review-filter.ts). List view
+                              adds, per row: the reading's self-rating as "AI confidence N%" (succeeded and > 0
+                              only; experts only, ADR-012), a 2-line summary (reading summary, else the
+                              contributor's words) and one deduplicated "Source:" line (source, collector,
+                              contributor name, batch name, folder path; src/lib/items/queue-display.ts)
   review/[id]/page.tsx        the workbench (component: review-workbench.tsx)
   review/bulk-upload/         experts' bulk upload (component: bulk-upload-flow.tsx): many items, each with
                               media (allow-listed images, PDFs, videos and/or a YouTube link), notes, required dating or
@@ -110,7 +114,10 @@ src/components/               presentational components; data arrives as props
   upload-flow.tsx             3-step upload; step indicator jumps back; edits survive going back
   pre-review.tsx              contributor's check of the AI reading; TagPicker searches the whole
                               vocabulary and can propose a new term
-  review-workbench.tsx        the expert's screen; new features are mounted as small components:
+  review-workbench.tsx        the expert's screen; each AI field suggestion sits in a framed box under its
+                              field (FieldRow) with a "+ Add" button named for the field, which turns into a
+                              focus-keeping "Added" (aria-disabled) once the field holds the value;
+                              new features are mounted as small components:
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
   review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
@@ -124,7 +131,9 @@ src/components/               presentational components; data arrives as props
 
 src/lib/
   items/queries.ts            ALL item reads (search/facets in portal-facets.ts, queue order in
-                              review-order.ts, duplicates/retry reads re-exported)
+                              review-order.ts, duplicates/retry reads re-exported); listReviewQueue also reads
+                              `confidence` and, as the expert's session, each row's contributor name, batch name
+                              and folder path in three chunked lookups (a refused lookup leaves them null)
   items/mutations.ts          ALL item writes (create, review decision, drafts, bulk, collector,
                               corrections, duplicates merge, re-read)
   items/status.ts             allowed status transitions

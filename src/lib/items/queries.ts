@@ -23,6 +23,7 @@ import type {
   ItemEvent,
   ItemField,
   ItemFile,
+  ReviewQueueItem,
 } from '@/lib/types';
 
 export interface PublicComment {
@@ -389,7 +390,7 @@ export async function countPublishedItems(filters: PortalFilters = {}): Promise<
 }
 
 /** The review queue. RLS returns nothing at all without a volunteer session. */
-export async function listReviewQueue(): Promise<(Item & { file: ItemFile | null; analysis: AiAnalysis | null })[]> {
+export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
   const supabase = await createServerSupabase();
 
   // Named columns, not `*`. The queue renders cards that use four fields, and
@@ -398,14 +399,17 @@ export async function listReviewQueue(): Promise<(Item & { file: ItemFile | null
   const data = await readPages((from, to) => supabase
     .from('items')
     .select(
-      '*, item_files(*), ai_analyses(id, file_id, provider, model, status, summary, keywords, off_topic, off_topic_reason, created_at)',
+      '*, item_files(*), ai_analyses(id, file_id, provider, model, status, summary, keywords, confidence, off_topic, off_topic_reason, created_at)',
     )
     .in('status', REVIEW_QUEUE_STATUSES)
     .is('deleted_at', null)
     .order('created_at', { ascending: true }).order('id').range(from, to));
 
 
-  return reviewOrder((data ?? []).map(({ item_files, ai_analyses, ...item }) => {
+  const rows = data ?? [];
+  const origins = await queueOrigins(supabase, rows as unknown as Item[]);
+
+  return reviewOrder(rows.map(({ item_files, ai_analyses, ...item }) => {
     const file = primaryFile(item_files as FileRow[]);
     const analyses = (ai_analyses as AiAnalysis[]) ?? [];
     // The latest reading of each further file. A file that was never read on its
@@ -414,13 +418,53 @@ export async function listReviewQueue(): Promise<(Item & { file: ItemFile | null
       .filter((f) => f.id !== file?.id)
       .map((f) => analyses.filter((a) => a.file_id === f.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.status ?? null)
       .filter((status): status is AiAnalysis['status'] => status !== null);
+    const row = item as Item;
     return {
-      ...(item as Item),
+      ...row,
       file,
       analysis: analysisFor(analyses, file),
       otherReadings,
+      contributor_name: (row.contributor_id && origins.contributors.get(row.contributor_id)) || null,
+      archive_batch_name: (row.archive_batch_id && origins.batches.get(row.archive_batch_id)) || null,
+      internal_folder_path: origins.paths.get(row.id) ?? null,
     };
   }));
+}
+
+/**
+ * Where each queued record came from: the contributor's name, the archive
+ * batch's name and the folder path. Three small lookups rather than embedded
+ * joins: `items` reaches `contributors` both directly and through
+ * `item_contributors`, which PostgREST refuses as ambiguous, and a lookup that
+ * fails (a table not there yet, a policy that admits nothing) must never empty
+ * the queue. All three tables are `is_volunteer()` under RLS, so this is empty
+ * for anyone else. Only the name is read from `contributors`, never the email.
+ */
+async function queueOrigins(supabase: Awaited<ReturnType<typeof createServerSupabase>>, items: Item[]) {
+  const unique = (values: (string | null | undefined)[]) => [...new Set(values.filter((v): v is string => Boolean(v)))];
+  async function lookup(table: string, columns: string, key: string, ids: string[]) {
+    const found: Record<string, unknown>[] = [];
+    // Chunked: every id travels in the URL.
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await supabase.from(table).select(columns).in(key, ids.slice(i, i + 100));
+      if (error) return found;
+      found.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    }
+    return found;
+  }
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const toMap = (rows: Record<string, unknown>[], key: string, value: string) =>
+    new Map(rows.flatMap((r) => { const v = text(r[value]); return v ? [[String(r[key]), v] as const] : []; }));
+  const [contributors, batches, paths] = await Promise.all([
+    lookup('contributors', 'id, full_name', 'id', unique(items.map((i) => i.contributor_id))),
+    lookup('archive_batches', 'id, name', 'id', unique(items.map((i) => i.archive_batch_id))),
+    lookup('item_archive_paths', 'item_id, folder_path', 'item_id', unique(items.filter((i) => i.archive_batch_id).map((i) => i.id))),
+  ]);
+  return {
+    contributors: toMap(contributors, 'id', 'full_name'),
+    batches: toMap(batches, 'id', 'name'),
+    paths: toMap(paths, 'item_id', 'folder_path'),
+  };
 }
 
 /** Full detail for the review workbench. */
