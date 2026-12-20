@@ -1311,7 +1311,11 @@
     "aiStatus.reason.unknown_failure": "bbe23de16143a0ff",
     "aiStatus.noticeUnavailable": "53d9a488c09e8069",
     "aiStatus.noticeTemporary": "0cadfabdb52e61ef",
-    "aiStatus.noticeIntact": "4bf4bf96afeb3ab2"
+    "aiStatus.noticeIntact": "4bf4bf96afeb3ab2",
+    "batches.noRecent": "23751d1bab18213e",
+    "batches.older": "8fc54edb8c9396d6",
+    "batches.olderHint": "fb251f936b819c59",
+    "batches.olderReviewLink": "b9cdecfb1fc648b4"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

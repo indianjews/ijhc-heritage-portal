@@ -52,3 +52,39 @@ export function readingOutcome(
   const reading = classifyReading({ analyses, files });
   return { reading, retryable: reading?.kind === 'retryable_failure' && retryableFailure(item, analyses, files) };
 }
+
+/** How long a finished batch stays in the main list of /review/upload-status: 3 days. */
+export const RECENT_BATCH_MS = 72 * 60 * 60 * 1000;
+
+/**
+ * Splits the status page's batches in two. A batch with anything still waiting
+ * for the AI stays in view whatever its age; so does one active in the last 72
+ * hours. The rest are finished and older: they move to a collapsed section.
+ * Only the page is organised this way; every item stays in /review, including
+ * ones the AI could not read. A batch whose last activity cannot be read stays
+ * in view rather than disappear.
+ */
+export function partitionBatches<T extends { waiting: number; lastActivityAt: string | null }>(
+  batches: T[],
+  now: Date = new Date(),
+): { activeOrRecent: T[]; olderCompleted: T[] } {
+  const activeOrRecent: T[] = [];
+  const olderCompleted: T[] = [];
+  for (const batch of batches) {
+    const last = Date.parse(batch.lastActivityAt ?? '');
+    const old = Number.isFinite(last) && now.getTime() - last > RECENT_BATCH_MS;
+    (batch.waiting > 0 || !old ? activeOrRecent : olderCompleted).push(batch);
+  }
+  return { activeOrRecent, olderCompleted };
+}
+
+/** The latest of several timestamps (ISO strings), ignoring empty or unreadable ones. */
+export function latestOf(values: (string | null | undefined)[]): string | null {
+  let best: string | null = null;
+  let bestAt = -Infinity;
+  for (const value of values) {
+    const at = Date.parse(value ?? '');
+    if (Number.isFinite(at) && at > bestAt) { bestAt = at; best = value!; }
+  }
+  return best;
+}
