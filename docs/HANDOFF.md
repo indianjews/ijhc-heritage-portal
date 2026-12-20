@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026 (PR #24)
+Updated: 20.12.2026 (PR #25)
 
 ## Current status
 
-- **`master`:** PRs #18–#23 are merged. PR #24 (`features/ai-reading-status`)
-  is open.
+- **`master`:** PRs #18–#24 are merged. PR #25
+  (`features/upload-status-declutter`) is open.
 - **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18),
-  **applied** in Supabase. PRs #20–#24 add none.
+  **applied** in Supabase. PRs #20–#25 add none.
 - **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
   calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
   GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
@@ -21,7 +21,15 @@ Updated: 20.12.2026 (PR #24)
 
 ## Last 5 PRs
 
-- **PR #24 — AI reading status in plain words: "unavailable" vs "temporary failure"** *(open)*
+- **PR #25 — Upload status: finished batches older than 3 days fold away** *(open)*
+  - `partitionBatches(batches, now)` (`src/lib/batches/progress.ts`): anything
+    still waiting for the AI, or active in the last 72 h, stays in the main
+    list; finished batches older than that (including ones with unavailable or
+    failed items) go into a collapsed `<details>` "Older completed uploads (N)".
+    An unreadable activity time keeps a batch in view.
+  - `readUploadStatus` gives each batch a `lastActivityAt` (created, last queue
+    run, items added, readings created or claimed). Nothing leaves `/review`.
+- **PR #24 — AI reading status in plain words: "unavailable" vs "temporary failure"**
   - `src/lib/ai/reading-status.ts` classifies an item's newest readings and files:
     `unavailable` (video_only, recitation, safety, unsupported_or_unreadable,
     unknown_unavailable) or `retryable_failure` (temporary_error, and
@@ -61,18 +69,6 @@ Updated: 20.12.2026 (PR #24)
   - `ReviewBulkTable` ends with an unchecked confirmation checkbox and two
     identical buttons (fill / don't fill other fields); both adopt the AI
     category for rows without one. `GET` returns each row's `suggestedCategory`.
-- **PR #20 — Review list: AI confidence, summary and source; framed AI suggestion box**
-  - `listReviewQueue` also reads `ai_analyses.confidence` and, as the expert's
-    session, each row's contributor name, batch name and folder path in three
-    chunked lookups. A refused lookup leaves them null.
-  - List view (only): "AI confidence N%" (finished readings above 0), a
-    two-line summary, and one deduplicated "Source:" line
-    (`src/lib/items/queue-display.ts`). The row stays a plain `<li>`.
-  - Workbench `FieldRow`: each suggestion sits in a bordered box with a
-    "+ Add" button named for its field; once used it shows "Added", with
-    `aria-disabled` so focus stays.
-  - The folder-path privacy test now allows exactly two expert reads:
-    `getItemDetail` and `listReviewQueue`.
 
 ## Known gaps / open items
 
