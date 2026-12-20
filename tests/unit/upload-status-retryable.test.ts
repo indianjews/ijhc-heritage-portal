@@ -47,3 +47,13 @@ describe('readUploadStatus', () => {
     expect(selects.find((s) => s.startsWith('items:'))).toContain('item_files(id, mime_type)');
   });
 });
+
+describe('readRetryableItems', () => {
+  it('lists only the batch items whose failure another try may fix', async () => {
+    const { readRetryableItems } = await import('@/lib/batches/queries');
+    tables.items.push({ id: 'paper', title: 'Newspaper', status: 'pending', archive_batch_id: 'b1',
+      item_files: [{ id: 'f-paper', mime_type: 'image/jpeg' }],
+      ai_analyses: [{ id: 'a5', file_id: 'f-paper', status: 'failed', error: 'The background reading failed (E-KPARNW) [ai:recitation].', created_at: '2026-12-20T10:00:00Z' }] });
+    expect(await readRetryableItems('b1')).toEqual(['poster', 'mixed']);
+  });
+});

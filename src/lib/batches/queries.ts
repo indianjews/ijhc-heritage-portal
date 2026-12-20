@@ -3,7 +3,8 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { readPages } from '@/lib/items/queries';
 import { REVIEW_QUEUE_STATUSES } from '@/lib/items/status';
 import type { ArchiveBatch, ItemStatus } from '@/lib/types';
-import { batchItemState, retryableFailure, type BatchItemState } from './progress';
+import { batchItemState, readingOutcome, type BatchItemState } from './progress';
+import type { ReadingStatus } from '@/lib/ai/reading-status';
 
 /**
  * Reads for /review/upload-status, through the expert's own session: RLS
@@ -18,7 +19,9 @@ export interface BatchItemRow {
   folderPath: string | null;
   state: BatchItemState;
   error: string | null;
-  /** "Retry AI" would requeue something: not a video-only failure (see retryableFailure). */
+  /** Why the AI has no reading, in plain words (classifyReading); null when there is nothing to explain. */
+  reading: ReadingStatus | null;
+  /** "Retry AI" is offered: a failure another try may fix, that the database would requeue. */
   retryable: boolean;
 }
 
@@ -86,7 +89,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     const row: BatchItemRow = {
       id: item.id as string, title: item.title as string, status: item.status as ItemStatus,
       folderPath: paths.get(item.id as string) ?? null, state, error,
-      retryable: state === 'failed' && retryableFailure({ status: item.status as string }, analyses, files),
+      ...readingOutcome({ status: item.status as string }, analyses, files),
     };
     const list = byBatch.get(item.archive_batch_id as string) ?? [];
     list.push(row);
@@ -117,4 +120,25 @@ export async function readUploadStatus(): Promise<UploadStatus> {
       failed: progress.reduce((n, b) => n + b.failed, 0),
     },
   };
+}
+
+/**
+ * The items of one batch that "Retry AI" may requeue: the same rule as the
+ * status page (readingOutcome), so the batch button never sends back a reading
+ * that the AI refused for good (a recitation, a safety block, a video).
+ */
+export async function readRetryableItems(batchId: string): Promise<string[]> {
+  const db = await createServerSupabase();
+  const items = await readPages((from, to) => db.from('items')
+    .select('id, status, ai_analyses(id, file_id, status, error, created_at), item_files(id, mime_type)')
+    .eq('archive_batch_id', batchId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true }).order('id').range(from, to));
+  return items
+    .filter((item) => readingOutcome(
+      { status: item.status as string },
+      (item.ai_analyses ?? []) as { id: string; file_id: string | null; status: string; error: string | null; created_at: string }[],
+      (item.item_files ?? []) as { id: string; mime_type: string | null }[],
+    ).retryable)
+    .map((item) => item.id as string);
 }

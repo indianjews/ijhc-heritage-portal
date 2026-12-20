@@ -2,6 +2,7 @@ import 'server-only';
 import { RUN_DEADLINE_MS } from './ai-queue-policy';
 import { isSpendCapReached } from '@/lib/ai/spend';
 import { QUEUE_AUTO_RETRIES, isTransientAiError } from '@/lib/ai/model-errors';
+import { failureText, reasonFromError } from '@/lib/ai/reading-status';
 import { getAIProvider } from '@/lib/ai';
 import { resolveMimeType } from '@/lib/files/detect';
 import { readImageDimensions } from '@/lib/files/dimensions';
@@ -189,7 +190,9 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
       }
       let failure = admin
         .from('ai_analyses')
-        .update({ status: 'failed', error: `The background reading failed (${code}).` })
+        // The reason, as a short tag the screens turn into plain words; the
+        // full diagnostic stays in the problem log under the same code.
+        .update({ status: 'failed', error: failureText(code, reasonFromError(error, isTransientAiError(error))) })
         .eq('item_id', job.itemId)
         .eq('file_id', file.fileId);
       if (file.analysisId) failure = failure.eq('id', file.analysisId).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);

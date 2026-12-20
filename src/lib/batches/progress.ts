@@ -1,3 +1,5 @@
+import { classifyReading, type ReadingStatus } from '@/lib/ai/reading-status';
+
 /**
  * One archive item's place in the background reading, from its readings.
  * Pure and client-safe.
@@ -35,4 +37,18 @@ export function retryableFailure(
     (a.created_at ?? '') > (b.created_at ?? '') || ((a.created_at ?? '') === (b.created_at ?? '') && (a.id ?? '') > (b.id ?? ''));
   return analyses.some((a) => a.status === 'failed' && a.file_id != null && readable.has(a.file_id)
     && !analyses.some((other) => other !== a && other.file_id === a.file_id && newer(other, a)));
+}
+
+/**
+ * The item's AI reading status for the screens, and whether "Retry AI" is
+ * offered: only for a failure another try may fix (classifyReading) that
+ * requeue_failed_readings() would actually requeue (retryableFailure).
+ */
+export function readingOutcome(
+  item: { status: string },
+  analyses: (RetryReading & { error?: string | null })[],
+  files: { id: string; mime_type: string | null }[],
+): { reading: ReadingStatus | null; retryable: boolean } {
+  const reading = classifyReading({ analyses, files });
+  return { reading, retryable: reading?.kind === 'retryable_failure' && retryableFailure(item, analyses, files) };
 }

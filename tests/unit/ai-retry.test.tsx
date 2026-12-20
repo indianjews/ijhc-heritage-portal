@@ -30,6 +30,7 @@ const m = vi.hoisted(() => ({
   rpcCalls: [] as Record<string, unknown>[],
   push: vi.fn(),
   status: null as unknown,
+  retryable: [] as string[],
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: m.push, refresh: vi.fn() }), usePathname: () => '/review/upload-status', redirect: vi.fn() }));
@@ -64,7 +65,7 @@ vi.mock('@/lib/supabase/server', () => ({
     rpc: async (name: string, args: Record<string, unknown>) => { m.rpcCalls.push({ name, ...args }); return m.rpc; },
   }),
 }));
-vi.mock('@/lib/batches/queries', () => ({ readUploadStatus: async () => m.status }));
+vi.mock('@/lib/batches/queries', () => ({ readUploadStatus: async () => m.status, readRetryableItems: async () => m.retryable }));
 vi.mock('@/lib/items/queue-runs', () => ({ readLatestQueueRuns: async () => null }));
 
 const { EmptyModelResponse, emptyResponseDetails, isTransientAiError, QUEUE_AUTO_RETRIES } = await import('@/lib/ai/model-errors');
@@ -76,11 +77,12 @@ const { default: UploadStatusPage } = await import('@/app/review/upload-status/p
 
 const BATCH = '7f8c1b2e-0d4a-4b6e-9a51-2f3c4d5e6f70';
 const ITEM = '1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
+const OTHER = '2c3d4e5f-6071-4b8c-9d0e-1f2a3b4c5d6e';
 
 beforeEach(() => {
   cleanup();
   generateContent.mockReset(); m.analyze.mockReset();
-  m.problems = []; m.updates = []; m.who = null; m.rpc = { data: 2, error: null }; m.rpcCalls = []; m.push.mockClear(); m.status = null;
+  m.problems = []; m.updates = []; m.who = null; m.rpc = { data: 2, error: null }; m.rpcCalls = []; m.push.mockClear(); m.status = null; m.retryable = [ITEM, OTHER];
 });
 
 // ── what an empty answer says ──────────────────────────────────────────────
@@ -160,7 +162,7 @@ describe('a queued reading that fails for a transient reason goes back to the qu
   it('third failure: failed, with its code', async () => {
     m.analyze.mockRejectedValue(transient());
     await read(2);
-    expect(reading().values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\)\.$/) });
+    expect(reading().values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\) \[ai:temporary_error\]\.$/) });
     expect(m.problems[0]).toMatchObject({ place: 'background reading' });
   });
 
@@ -195,10 +197,23 @@ describe('POST /api/archive-batches/[id]/retry', () => {
     const one = await post({ itemId: ITEM });
     expect((await one.json()).data).toEqual({ requeued: 2 });
     expect((await post()).status).toBe(200);
+    // The whole batch is requeued item by item, and only the retryable ones.
     expect(m.rpcCalls).toEqual([
       { name: 'requeue_failed_readings', p_batch: BATCH, p_item: ITEM },
-      { name: 'requeue_failed_readings', p_batch: BATCH, p_item: null },
+      { name: 'requeue_failed_readings', p_batch: BATCH, p_item: ITEM },
+      { name: 'requeue_failed_readings', p_batch: BATCH, p_item: OTHER },
     ]);
+  });
+
+  it('never requeues an item the AI refused for good (not in the retryable list)', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.retryable = [OTHER];
+    const refused = await post({ itemId: ITEM });
+    expect(refused.status).toBe(409);
+    expect(m.rpcCalls).toEqual([]);
+    m.retryable = [];
+    expect((await post()).status).toBe(409);
+    expect(m.rpcCalls).toEqual([]);
   });
 
   it('says when there is nothing to retry, when the database refuses, and before 0049', async () => {
@@ -319,7 +334,7 @@ describe('RECITATION falls back to the next model (E-KPARNW)', () => {
       files: [{ fileId: 'file-1', storagePath: 'p/newspaper.pdf', fileName: 'newspaper.pdf', analysisId: 'a-1', retryCount: 0, lastRetryAt: '2026-12-20T10:00:00Z' }],
     });
     const update = m.updates.filter((u) => u.table === 'ai_analyses').at(-1)!;
-    expect(update.values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\)\.$/) });
+    expect(update.values).toEqual({ status: 'failed', error: expect.stringMatching(/^The background reading failed \(E-[A-Z0-9]+\) \[ai:recitation\]\.$/) });
     expect(m.problems).toHaveLength(1);
     expect(m.problems[0]).toMatchObject({ place: 'background reading' });
     expect(String(m.problems[0].message)).toContain('finishReason RECITATION');
@@ -380,5 +395,45 @@ describe('Retry AI is not offered where there is nothing to read', () => {
     const card = screen.getByRole('article', { name: 'Films' });
     expect(within(card).queryByRole('button', { name: /Retry all failed/ })).toBeNull();
     expect(within(card).getAllByRole('button', { name: new RegExp(`^${t('retryAi.one')}`) })).toHaveLength(1);
+  });
+});
+
+describe('/review/upload-status explains why there is no reading (reading-status.ts)', () => {
+  it('an unavailable item: neutral label, plain reason, a link to review it, no Retry AI and no code', async () => {
+    m.who = { id: 'v', role: 'volunteer' };
+    m.status = {
+      totals: { waiting: 0, done: 1, failed: 2 }, unbatchedWaiting: 0,
+      batches: [{
+        batch: { id: BATCH, name: 'Newspapers', source: 'browser', created_by: 'v', created_at: '2026-12-16T09:00:00Z', is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
+        uploader: 'Dina', total: 3, done: 1, waiting: 0, failed: 2, retryable: 1,
+        items: [
+          { id: ITEM, title: 'Bombay Chronicle 1948', status: 'pending', folderPath: null, state: 'failed', error: 'The background reading failed (E-KPARNW) [ai:recitation].', reading: { kind: 'unavailable', reasonKey: 'recitation' }, retryable: false },
+          { id: OTHER, title: 'Poster 1955', status: 'pending', folderPath: null, state: 'failed', error: 'The background reading failed (E-ABCDEF) [ai:temporary_error].', reading: { kind: 'retryable_failure', reasonKey: 'temporary_error' }, retryable: true },
+          { id: 'film', title: 'Wedding film', status: 'pending', folderPath: null, state: 'done', error: null, reading: { kind: 'unavailable', reasonKey: 'video_only' }, retryable: false },
+        ],
+      }],
+    };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({}) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { name: 'Newspapers' });
+    const rows = within(card).getAllByRole('listitem');
+    const [paper, poster, film] = rows;
+
+    expect(within(paper).getByText(t('aiStatus.unavailable'))).toBeInTheDocument();
+    expect(within(paper).getByText(t('aiStatus.reason.recitation'))).toBeInTheDocument();
+    expect(within(paper).getByRole('link', { name: `${t('aiStatus.openForReview')}: Bombay Chronicle 1948` })).toHaveAttribute('href', `/review/${ITEM}`);
+    expect(within(paper).queryByRole('button', { name: new RegExp(t('retryAi.one')) })).toBeNull();
+    expect(within(paper).queryByText(t('batches.item.failed'))).toBeNull();
+
+    expect(within(poster).getByText(t('aiStatus.temporary'))).toBeInTheDocument();
+    expect(within(poster).getByText(t('aiStatus.reason.temporary_error'))).toBeInTheDocument();
+    expect(within(poster).getByRole('button', { name: `${t('retryAi.one')}: Poster 1955` })).toHaveClass('min-h-11');
+    expect(within(poster).getByRole('link', { name: `${t('aiStatus.openForReview')}: Poster 1955` })).toHaveClass('min-h-11');
+
+    expect(within(film).getByText(t('aiStatus.reason.video_only'))).toBeInTheDocument();
+    expect(within(film).queryByRole('button')).toBeNull();
+
+    // No raw diagnostic anywhere; one retryable item means no batch button.
+    expect(within(card).queryByText(/E-KPARNW|E-ABCDEF|\[ai:/)).toBeNull();
+    expect(within(card).queryByRole('button', { name: /Retry all failed/ })).toBeNull();
   });
 });

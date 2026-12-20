@@ -14,6 +14,7 @@ import { REVIEW_QUEUE_STATUSES } from './status';
 import type { ReviewDraftPayload } from './draft-schema';
 import { verifyReceipt } from './receipt';
 import { inTreeOrder } from '@/lib/fields/registry';
+import { classifyReading } from '@/lib/ai/reading-status';
 import type {
   AiAnalysis,
   Community,
@@ -399,7 +400,7 @@ export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
   const data = await readPages((from, to) => supabase
     .from('items')
     .select(
-      '*, item_files(*), ai_analyses(id, file_id, provider, model, status, summary, keywords, confidence, off_topic, off_topic_reason, created_at)',
+      '*, item_files(*), ai_analyses(id, file_id, provider, model, status, error, summary, keywords, confidence, off_topic, off_topic_reason, created_at)',
     )
     .in('status', REVIEW_QUEUE_STATUSES)
     .is('deleted_at', null)
@@ -424,6 +425,8 @@ export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
       file,
       analysis: analysisFor(analyses, file),
       otherReadings,
+      // Why the AI has no reading, in plain words; the raw error is not sent on.
+      aiReading: classifyReading({ analyses, files: (item_files as FileRow[]).map((f) => ({ id: f.id, mime_type: f.mime_type })) }),
       contributor_name: (row.contributor_id && origins.contributors.get(row.contributor_id)) || null,
       archive_batch_name: (row.archive_batch_id && origins.batches.get(row.archive_batch_id)) || null,
       internal_folder_path: origins.paths.get(row.id) ?? null,

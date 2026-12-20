@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FilePreview } from './file-preview';
+import { ReadingBadge, readingKindKey, readingReasonKey } from './reading-status';
 import { ReviewBulkTable } from './review-bulk-table';
 import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey, communityKey } from '@/lib/i18n/labels';
@@ -81,14 +82,19 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
         <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-xl underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
         <p className="text-sm text-muted">{item.community ? t(communityKey(item.community)) : t('review3.unassigned')} · {t(categoryKey(item.category))}</p>
         <p className="text-sm">
-          {/* A failed reading is final: the expert reads the scan themselves. Said loudly so it is not missed (0044). */}
-          <span className={readingState(item) === 'failed' ? 'inline-flex items-center gap-1 font-medium text-critical' : undefined}>
-            {readingState(item) === 'failed' && <AlertTriangle size={14} aria-hidden />}
-            {t(readingLabelKey(readingState(item)))}
-          </span>
+          {/* No reading: say why in plain words (reading-status.ts), never the raw error. */}
+          {item.aiReading ? (
+            <ReadingBadge kind={item.aiReading.kind} label={t(readingKindKey(item.aiReading.kind, true))} />
+          ) : (
+            <span className={readingState(item) === 'failed' ? 'inline-flex items-center gap-1 font-medium text-critical' : undefined}>
+              {readingState(item) === 'failed' && <AlertTriangle size={14} aria-hidden />}
+              {t(readingLabelKey(readingState(item)))}
+            </span>
+          )}
           {view === 'list' && <QueueConfidence item={item} />}
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
+        {item.aiReading && <p className="text-sm text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
         {view === 'list' && <QueueDetails item={item} />}
         <p className="break-words text-sm text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
       </div>

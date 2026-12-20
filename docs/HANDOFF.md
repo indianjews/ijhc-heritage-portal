@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026 (PR #23)
+Updated: 20.12.2026 (PR #24)
 
 ## Current status
 
-- **`master`:** PRs #18–#22 are merged. PR #23 (`docs/queue-on-pg-cron`,
-  docs only) is open.
+- **`master`:** PRs #18–#23 are merged. PR #24 (`features/ai-reading-status`)
+  is open.
 - **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18),
-  **applied** in Supabase. PRs #20–#23 add none.
+  **applied** in Supabase. PRs #20–#24 add none.
 - **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
   calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
   GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
@@ -21,7 +21,18 @@ Updated: 20.12.2026 (PR #23)
 
 ## Last 5 PRs
 
-- **PR #23 — Docs: the AI queue runs on Supabase pg_cron** *(open, docs only)*
+- **PR #24 — AI reading status in plain words: "unavailable" vs "temporary failure"** *(open)*
+  - `src/lib/ai/reading-status.ts` classifies an item's newest readings and files:
+    `unavailable` (video_only, recitation, safety, unsupported_or_unreadable,
+    unknown_unavailable) or `retryable_failure` (temporary_error, and
+    unknown_failure for older rows with no recorded reason).
+  - No migration: the queue tags `ai_analyses.error` with `[ai:<reason>]`
+    (`failureText`); untagged rows are read by their text. The full diagnostic
+    stays in `problems`; experts never see the raw error or code.
+  - `/review/upload-status`, the `/review` rows and the workbench notice show the
+    kind and the plain reason. Retry AI (and the retry route, via
+    `readRetryableItems`) requeues only retryable failures.
+- **PR #23 — Docs: the AI queue runs on Supabase pg_cron** *(docs only)*
   - `ARCHITECTURE.md`, `CODEBASE-GUIDE.md` and `RUNBOOK.md` name `pg_cron` +
     `pg_net` as the 10-minute trigger and mark the GitHub Actions workflow as
     disabled. The RUNBOOK gains SQL to check `cron.job`,
@@ -62,9 +73,6 @@ Updated: 20.12.2026 (PR #23)
     `aria-disabled` so focus stays.
   - The folder-path privacy test now allows exactly two expert reads:
     `getItemDetail` and `listReviewQueue`.
-- **PR #19 — Four-tier session memory (docs only)**
-  - `ARCHITECTURE.md`, `HANDOFF.md`, `CHANGELOG_COMPACT.md`, `MILESTONES.md`,
-    and the end-of-PR protocol in `CLAUDE.md`.
 
 ## Known gaps / open items
 
@@ -87,7 +95,11 @@ Updated: 20.12.2026 (PR #23)
   should reach up to ~220 s on busy runs.
 - **Bulk approval can publish under the AI's category** once the expert ticks
   the confirmation box. Watch `item_events.changes.ai_filled` after release.
-- **`review3.approveRecords`** is no longer used (left in the string catalogue).
+- **Unused strings:** `review3.approveRecords` and `wb.noAnalysis` (left in the
+  catalogue).
+- **Live `/upload` failures are classified by their text only:** the error stored
+  there is what the analyze step answered, with no `[ai:…]` tag. Anything the
+  text does not name reads as `unknown_failure` (retryable).
 
 ## Next planned tasks
 

@@ -319,7 +319,7 @@ export async function processQueuedReadings(options: { now?: () => number; setti
     if (isVideo(row.item_files.mime_type)) {
       // Never queued by the bulk route; refused here too, so video bytes never reach the model.
       await admin.from('ai_analyses')
-        .update({ status: 'failed', error: 'Video files are not read by the model.' })
+        .update({ status: 'failed', error: 'Video files are not read by the model. [ai:video_only]' })
         .eq('id', row.id).eq('status', 'queued');
       continue;
     }
