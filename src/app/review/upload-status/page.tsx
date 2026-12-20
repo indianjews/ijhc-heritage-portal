@@ -12,6 +12,7 @@ import { getMessages } from '@/lib/i18n';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { readUploadStatus, type BatchProgress, type UploadStatus } from '@/lib/batches/queries';
 import { isMigrationMissing } from '@/lib/batches/errors';
+import { partitionBatches } from '@/lib/batches/progress';
 import { queueSettings } from '@/lib/items/ai-queue-policy';
 import { readLatestQueueRuns } from '@/lib/items/queue-runs';
 import { queueHealth } from '@/lib/items/queue-health';
@@ -62,6 +63,8 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
   const cancelled = first(query.cancelled);
   const retried = first(query.retried);
   const hour = israelHour();
+  // Finished batches older than 3 days fold away below the main list (partitionBatches).
+  const { activeOrRecent, olderCompleted } = partitionBatches(status?.batches ?? []);
   const when = (iso: string) => new Date(iso).toLocaleString(language.code, { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' });
 
   return (
@@ -136,14 +139,39 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
             <h2 id="status-batches" className="font-display text-2xl">{t('batches.heading')}</h2>
             {status.batches.length === 0 ? (
               <p className="mt-4 text-muted">{t('batches.none')}</p>
+            ) : activeOrRecent.length === 0 ? (
+              <p className="mt-4 text-muted">{t('batches.noRecent')}</p>
             ) : (
               <ul className="mt-4 space-y-6">
-                {status.batches.map((progress) => (
+                {activeOrRecent.map((progress) => (
                   <li key={progress.batch.id}>
                     <BatchCard progress={progress} hour={hour} when={when} t={t} admin={isAdmin} />
                   </li>
                 ))}
               </ul>
+            )}
+
+            {/* Finished more than 3 days ago, nothing waiting: folded away, not gone.
+                Their items stay in /review until someone handles them. */}
+            {olderCompleted.length > 0 && (
+              <details className="mt-8 border-t border-rule pt-4">
+                <summary className="min-h-11 cursor-pointer py-2 font-medium text-ink">
+                  {t('batches.older', { count: olderCompleted.length })}
+                </summary>
+                <p className="mt-1 text-sm text-muted">
+                  {t('batches.olderHint')}{' '}
+                  <Link href="/review" className="inline-flex min-h-11 items-center font-medium text-accent-strong underline underline-offset-2">
+                    {t('batches.olderReviewLink')}
+                  </Link>
+                </p>
+                <ul className="mt-4 space-y-6">
+                  {olderCompleted.map((progress) => (
+                    <li key={progress.batch.id}>
+                      <BatchCard progress={progress} hour={hour} when={when} t={t} admin={isAdmin} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           </section>
         </>

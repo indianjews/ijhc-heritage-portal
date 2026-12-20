@@ -45,6 +45,9 @@ describe('readUploadStatus', () => {
     expect(box.failed).toBe(3);
     expect(box.retryable).toBe(2);
     expect(selects.find((s) => s.startsWith('items:'))).toContain('item_files(id, mime_type)');
+    // The newest of the batch's creation and its readings' creation or claim times.
+    expect(box.lastActivityAt).toBe('2026-12-20T10:00:00Z');
+    expect(selects.find((s) => s.startsWith('items:'))).toContain('last_retry_at');
   });
 });
 

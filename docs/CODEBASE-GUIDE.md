@@ -99,7 +99,11 @@ src/app/                      pages and API routes (App Router)
                               no Retry AI) or "Temporary AI failure" (Retry AI), each with an "Open for manual
                               review" link. "Retry AI" (per item, and per batch when > 1) is offered only for a
                               retryable failure that requeue_failed_readings() would requeue (retryableFailure);
-                              the route requeues only those items (readRetryableItems)
+                              the route requeues only those items (readRetryableItems). Batches with nothing
+                              waiting and no activity for 72 h (lastActivityAt: created, processed, a reading
+                              created or claimed) fold into a collapsed "Older completed uploads (N)"
+                              <details> below the main list (partitionBatches in batches/progress.ts);
+                              their items stay in /review
   archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
                               pages in numeric order; `x.txt` = its description, and context for the

@@ -3,7 +3,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { readPages } from '@/lib/items/queries';
 import { REVIEW_QUEUE_STATUSES } from '@/lib/items/status';
 import type { ArchiveBatch, ItemStatus } from '@/lib/types';
-import { batchItemState, readingOutcome, type BatchItemState } from './progress';
+import { batchItemState, latestOf, readingOutcome, type BatchItemState } from './progress';
 import type { ReadingStatus } from '@/lib/ai/reading-status';
 
 /**
@@ -34,6 +34,12 @@ export interface BatchProgress {
   failed: number;
   /** Failed items "Retry AI" can actually requeue (video-only failures left out). */
   retryable: number;
+  /**
+   * The batch's latest activity: created, processed by the queue, an item
+   * added, a reading created or claimed. Decides whether a finished batch
+   * still belongs in the main list (partitionBatches).
+   */
+  lastActivityAt: string | null;
   items: BatchItemRow[];
 }
 
@@ -53,7 +59,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     readPages((from, to) => db.from('archive_batches').select('*')
       .order('created_at', { ascending: false }).order('id').range(from, to)),
     readPages((from, to) => db.from('items')
-      .select('id, title, status, archive_batch_id, ai_analyses(id, file_id, status, error, created_at), item_files(id, mime_type)')
+      .select('id, title, status, archive_batch_id, created_at, ai_analyses(id, file_id, status, error, created_at, last_retry_at), item_files(id, mime_type)')
       .not('archive_batch_id', 'is', null)
       .is('deleted_at', null)
       .order('created_at', { ascending: true }).order('id').range(from, to)),
@@ -82,6 +88,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
   }
 
   const byBatch = new Map<string, BatchItemRow[]>();
+  const activity = new Map<string, (string | null)[]>();
   for (const item of items) {
     const analyses = (item.ai_analyses ?? []) as { id: string; file_id: string | null; status: string; error: string | null; created_at: string }[];
     const files = (item.item_files ?? []) as { id: string; mime_type: string | null }[];
@@ -91,6 +98,9 @@ export async function readUploadStatus(): Promise<UploadStatus> {
       folderPath: paths.get(item.id as string) ?? null, state, error,
       ...readingOutcome({ status: item.status as string }, analyses, files),
     };
+    const stamps = activity.get(item.archive_batch_id as string) ?? [];
+    stamps.push(item.created_at as string | null, ...(item.ai_analyses ?? []).flatMap((a: { created_at?: string | null; last_retry_at?: string | null }) => [a.created_at ?? null, a.last_retry_at ?? null]));
+    activity.set(item.archive_batch_id as string, stamps);
     const list = byBatch.get(item.archive_batch_id as string) ?? [];
     list.push(row);
     byBatch.set(item.archive_batch_id as string, list);
@@ -106,6 +116,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
       waiting: rows.filter((r) => r.state === 'waiting').length,
       failed: rows.filter((r) => r.state === 'failed').length,
       retryable: rows.filter((r) => r.retryable).length,
+      lastActivityAt: latestOf([batch.created_at, batch.last_processed_at, ...(activity.get(batch.id) ?? [])]),
       items: rows,
     };
   });
