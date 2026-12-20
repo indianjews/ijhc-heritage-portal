@@ -1284,7 +1284,13 @@
     "retryAi.done": "f5e7afef5a34bb1d",
     "retryAi.nothing": "63280842787368a9",
     "retryAi.forbidden": "7abfe924719aa71a",
-    "retryAi.migration": "3939c00f5652c34a"
+    "retryAi.migration": "3939c00f5652c34a",
+    "queue.aiAccuracy": "4b296b9f6b03f0d0",
+    "queue.source": "0e570ca6fabe24f9",
+    "wb.suggestion.add": "9fd728c66c9a256b",
+    "wb.suggestion.added": "6b02e0d363a4af1c",
+    "wb.suggestion.addTo": "eff72fd49537163b",
+    "wb.suggestion.addedTo": "b5a372c711f69d17"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

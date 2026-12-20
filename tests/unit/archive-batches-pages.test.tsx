@@ -267,10 +267,16 @@ describe('internal_folder_path never reaches the public', () => {
     expect(readers).toEqual([
       'src/lib/batches/queries.ts', 'src/lib/items/ai-queue.ts', 'src/lib/items/mutations.ts', 'src/lib/items/queries.ts',
     ]);
-    // In items/queries.ts, only getItemDetail — the experts' workbench read — touches it.
+    // In items/queries.ts, only the two expert reads touch it: getItemDetail (the
+    // workbench) and listReviewQueue (the /review list's source line). Both run
+    // as the expert's session, so RLS (is_volunteer) still decides.
     const queries = fs.readFileSync(path.join(root, 'lib/items/queries.ts'), 'utf8');
-    const at = queries.indexOf("'item_archive_paths'");
-    expect(queries.lastIndexOf('export async function', at)).toBe(queries.indexOf('export async function getItemDetail'));
+    const readersIn = [...queries.matchAll(/'item_archive_paths'/g)].map((m) => {
+      const start = queries.lastIndexOf('export async function', m.index);
+      return queries.slice(start).match(/export async function (\w+)/)![1];
+    });
+    expect(readersIn.length).toBeGreaterThan(0);
+    expect(new Set(readersIn)).toEqual(new Set(['getItemDetail', 'listReviewQueue']));
     const publicFiles = files.map(rel).filter((f) => f.startsWith('src/app/portal/') || f.startsWith('src/app/api/records/') || /src\/components\/(record|portal|related)/.test(f));
     expect(publicFiles.length).toBeGreaterThan(3);
     for (const f of publicFiles) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/internal_folder_path|item_archive_paths|folderPath/);

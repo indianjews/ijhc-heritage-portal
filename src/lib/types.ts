@@ -240,6 +240,24 @@ export interface ItemDetail extends Item {
   internal_folder_path?: string | null;
 }
 
+/**
+ * A row of the review queue (/review): the record, its cover and that cover's
+ * reading, plus where it came from. The three origin values are read from
+ * expert-only tables (contributors, archive_batches, item_archive_paths); RLS
+ * returns nothing to anyone else, and no public screen uses this type.
+ */
+export interface ReviewQueueItem extends Item {
+  file: ItemFile | null;
+  analysis: AiAnalysis | null;
+  otherReadings?: (AiAnalysis['status'] | null)[];
+  /** contributors.full_name of `contributor_id`; never the address. */
+  contributor_name?: string | null;
+  /** archive_batches.name of `archive_batch_id`. */
+  archive_batch_name?: string | null;
+  /** item_archive_paths.folder_path ("1954/Bombay/Wedding"). */
+  internal_folder_path?: string | null;
+}
+
 /** An archive upload batch, מאגר (0044). Experts and administrators only. */
 export interface ArchiveBatch {
   id: string;

@@ -8,9 +8,10 @@ import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey, communityKey } from '@/lib/i18n/labels';
 import { readingLabelKey, readingState, waitingDays } from '@/lib/items/review-order';
 import { NONE, filterQueue, queueOptions } from '@/lib/items/review-filter';
-import type { AiAnalysis, Community, Item, ItemCategory, ItemFile } from '@/lib/types';
+import { accuracyPercent, queueSnippet, sourceParts } from '@/lib/items/queue-display';
+import type { Community, ItemCategory, ReviewQueueItem } from '@/lib/types';
 
-type QueueItem = Item & { file: ItemFile | null; analysis: AiAnalysis | null };
+type QueueItem = ReviewQueueItem;
 const button = 'min-h-11 rounded-full border border-rule-strong bg-paper px-5 focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50';
 export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const t = useMessages();
@@ -85,8 +86,10 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
             {readingState(item) === 'failed' && <AlertTriangle size={14} aria-hidden />}
             {t(readingLabelKey(readingState(item)))}
           </span>
+          {view === 'list' && <QueueAccuracy item={item} />}
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
+        {view === 'list' && <QueueDetails item={item} />}
         <p className="break-words text-sm text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
       </div>
       <label className={`flex min-h-11 cursor-pointer items-center gap-3 ${view === 'grid' ? 'px-4 pb-4' : 'self-start'}`}><input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || (!selected.includes(item.id) && selected.length >= 50)} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} />{t('review3.select')}</label>
@@ -97,4 +100,26 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
       <button type="button" className={button} disabled={currentPage + 1 >= pageCount || Boolean(batch)} onClick={() => { setPage(currentPage + 1); setSelected([]); }}>{t('review3.next')}</button>
     </nav>}
   </section>;
+}
+
+/** The reading's self-rating, beside its state. Experts only (/review); never public (ADR-012). */
+function QueueAccuracy({ item }: { item: QueueItem }) {
+  const t = useMessages();
+  const percent = accuracyPercent(item.analysis);
+  if (percent === null) return null;
+  return <>{' · '}<span className="inline-flex items-center rounded-full border border-control bg-paper px-2 font-medium text-ink">{t('queue.aiAccuracy', { percent })}</span></>;
+}
+
+/** List view only: a two-line glimpse of the content and one line of where it came from. */
+function QueueDetails({ item }: { item: QueueItem }) {
+  const t = useMessages();
+  const snippet = queueSnippet(item);
+  const sources = sourceParts(item);
+  return <>
+    {snippet && <p className="line-clamp-2 break-words text-sm text-ink" dir="auto">{snippet}</p>}
+    {sources.length > 0 && <p className="break-words text-sm text-muted">
+      <span className="font-medium text-ink">{t('queue.source')}:</span>{' '}
+      {sources.map((part, index) => <span key={part}>{index > 0 && ' · '}<bdi dir="auto">{part}</bdi></span>)}
+    </p>}
+  </>;
 }
