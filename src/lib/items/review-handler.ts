@@ -51,6 +51,15 @@ const Body = z.object({
 });
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return reviewRecord(request, (await context.params).id);
+}
+
+/**
+ * The single review decision, shared by single and bulk review. `aiFilled` is
+ * set only by the bulk route, after it filled empty fields from the reading on
+ * the server; a request body can never claim it.
+ */
+export async function reviewRecord(request: NextRequest, id: string, options: { aiFilled?: string[] } = {}) {
   try {
     // Checked here as well as in RLS, so an unauthenticated caller gets a clear
     // 401 instead of a confusing empty result. It asks for an *approved*
@@ -61,7 +70,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       return fail(401, 'unauthenticated', 'Sign in as an approved volunteer to review submissions.');
     }
 
-    const { id } = await context.params;
     const denied = await reviewGuard(id);
     if (denied) return denied;
     const parsed = Body.safeParse(await readJson(request));
@@ -87,6 +95,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       originPlace: body.originPlace,
       access: body.access as never,
       fields: body.fields ?? [],
+      aiFilled: options.aiFilled,
     });
 
     if (!result.ok) {

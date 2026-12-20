@@ -158,7 +158,7 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 
 ## 7. Hard invariants (do not break)
 
-1. AI output never lands in `items`; it goes to `ai_analyses` / `item_fields` (`source='ai'`) and a human moves it.
+1. AI output never lands in `items`; it goes to `ai_analyses` / `item_fields` (`source='ai'`) and a human moves it: field by field in the workbench, or by an expert's explicit, confirmed bulk approval that fills only empty fields, server-side, and records `ai_filled` in `item_events`.
 2. Technical metadata is measured from the bytes or `null` ("not measured"); never invented.
 3. No React component talks to Supabase (except uploading to a signed URL).
 4. Permission is enforced in RLS, the route and the render; role changes need the Center's recorded approval.

@@ -35,11 +35,15 @@ it('keeps list view usable when localStorage throws, and requires a category bef
   artifact('list', container.innerHTML);
   fireEvent.click(screen.getByLabelText('בחירת כל הרשומות בעמוד'));
   fireEvent.click(screen.getByRole('button', { name: 'אישור הנבחרות (1)' }));
-  await screen.findByRole('button', { name: 'אישור 0 רשומות' });
-  expect(screen.getByRole('button', { name: 'אישור 0 רשומות' })).toBeDisabled();
+  // Without a category (and no AI suggestion), nothing can be approved, even once confirmed.
+  await screen.findByRole('button', { name: 'אישור 0 בלי למלא שדות נוספים מהבינה המלאכותית' });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^ידוע לי/ }));
+  expect(screen.getByRole('button', { name: 'אישור 0 בלי למלא שדות נוספים מהבינה המלאכותית' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'אישור 0 ומילוי השדות הריקים שנותרו מהבינה המלאכותית' })).toBeDisabled();
   artifact('bulk', container.innerHTML);
   fireEvent.change(screen.getByLabelText('קטגוריה'), { target: { value: 'documents' } });
-  expect(screen.getByRole('button', { name: 'אישור 1 רשומות' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'אישור 1 בלי למלא שדות נוספים מהבינה המלאכותית' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'אישור 1 ומילוי השדות הריקים שנותרו מהבינה המלאכותית' })).toBeEnabled();
 });
 it('never overwrites typing with a slow arriving draft', async () => {
   let resolve!: (response: Response) => void;
