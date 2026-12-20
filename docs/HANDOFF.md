@@ -4,25 +4,30 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026 (PR #22)
+Updated: 20.12.2026 (PR #23)
 
 ## Current status
 
-- **`master`:** PRs #18–#21 are merged. PR #22
-  (`fixes/recitation-fallback-and-video-retry`) is open.
-- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PRs
-  #20–#22 add none.
-- **Manual steps pending:**
-  1. If it isn't applied yet, apply `0049` in the Supabase SQL editor (undo SQL
-     in `docs/RUNBOOK.md`). Until it is, Retry AI answers 503
-     `migration_required`; the automatic retries don't need it.
-  2. Confirm that the GitHub Actions secrets `PRODUCTION_URL` and `CRON_SECRET`
-     are set and that `ai-queue` runs are green. `/review/upload-status` warns
-     when no 10-minute run has arrived in 30 minutes.
+- **`master`:** PRs #18–#22 are merged. PR #23 (`docs/queue-on-pg-cron`,
+  docs only) is open.
+- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18),
+  **applied** in Supabase. PRs #20–#23 add none.
+- **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
+  calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
+  GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
+  (23:30 UTC) stays as the fallback. The job is set up in Supabase, not in this
+  repository; checks are in `docs/RUNBOOK.md`.
+- **Manual steps pending:** none.
 
 ## Last 5 PRs
 
-- **PR #22 — RECITATION falls back down the model chain; no Retry AI for video-only failures** *(open)*
+- **PR #23 — Docs: the AI queue runs on Supabase pg_cron** *(open, docs only)*
+  - `ARCHITECTURE.md`, `CODEBASE-GUIDE.md` and `RUNBOOK.md` name `pg_cron` +
+    `pg_net` as the 10-minute trigger and mark the GitHub Actions workflow as
+    disabled. The RUNBOOK gains SQL to check `cron.job`,
+    `cron.job_run_details`, `net._http_response` and `ai_queue_runs`.
+  - `0049` recorded as applied; the manual reminders are gone.
+- **PR #22 — RECITATION falls back down the model chain; no Retry AI for video-only failures**
   - `withFallback` (`src/lib/ai/gemini.ts`) asks the next model when one stops
     on `finishReason: RECITATION` (E-KPARNW), once per model, through the
     metered client and the run deadline. A search-grounded first call that
@@ -60,15 +65,6 @@ Updated: 20.12.2026 (PR #22)
 - **PR #19 — Four-tier session memory (docs only)**
   - `ARCHITECTURE.md`, `HANDOFF.md`, `CHANGELOG_COMPACT.md`, `MILESTONES.md`,
     and the end-of-PR protocol in `CLAUDE.md`.
-- **PR #18 — Empty Gemini answers explain themselves; auto-retry; Retry AI**
-  - An empty answer throws `EmptyModelResponse` (`src/lib/ai/model-errors.ts`),
-    which carries finishReason, blockReason, safety categories, candidates and
-    tokens into the `problems` log. `MAX_TOKENS` is checked before "empty".
-  - Queue readings with transient errors are requeued to the next run, up to
-    3 attempts (`retry_count`), so every budget and guard still applies.
-  - Retry AI buttons (per item, and per batch when more than one failed) on
-    `/review/upload-status`, for experts and admins only. They go through
-    `POST /api/archive-batches/[id]/retry` → `requeue_failed_readings()` (0049).
 
 ## Known gaps / open items
 
@@ -85,15 +81,19 @@ Updated: 20.12.2026 (PR #22)
 - **USD prices are estimates** (`GEMINI_PRICE_*`), so the $50 cap is only as
   accurate as they are. Check them against Google's price list.
 - **Rate limits are in memory, per instance.**
+- **The pg_cron job's SQL is not in the repository.** Record it (without the
+  secret) in `docs/RUNBOOK.md` so it can be rebuilt. Also confirm that its
+  `pg_net` timeout does not cut runs short: `ai_queue_runs.summary.elapsedMs`
+  should reach up to ~220 s on busy runs.
 - **Bulk approval can publish under the AI's category** once the expert ticks
   the confirmation box. Watch `item_events.changes.ai_filled` after release.
 - **`review3.approveRecords`** is no longer used (left in the string catalogue).
 
 ## Next planned tasks
 
-1. Make sure 0049 is applied, and confirm the next queue runs pick up
-   requeued readings. Use `/manage/problems?code=` to read new empty-answer
-   diagnostics.
+1. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
+   caller `external`) and pick up requeued readings. Use
+   `/manage/problems?code=` to read new empty-answer diagnostics.
 2. Watch the `problems` log for RECITATION after PR #22: a scan that every
    model recites is now one clear failure, to be catalogued by hand.
 3. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting

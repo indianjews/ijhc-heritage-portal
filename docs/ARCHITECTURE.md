@@ -18,7 +18,7 @@ role rule, a cron or queue mechanism, or an invariant.
 | App | Next.js 16 App Router (`src/proxy.ts`, not middleware), React 19, TypeScript, Tailwind v4 tokens in `globals.css` | `params`/`searchParams` are Promises; `cookies()` is async |
 | Hosting | Vercel project `ijhc-heritage-portal` (team `indianjews`), region `fra1`, production `https://archive.indianjews.org`; every push to `master` deploys | Daily crons only (plan limit); functions `maxDuration = 300` s |
 | Data | Supabase: Postgres + RLS + Storage (private bucket `heritage`) + Auth | Migrations applied **by hand** in the SQL editor, before the code that needs them |
-| Scheduler | GitHub Actions `.github/workflows/ai-queue.yml`, every 10 minutes | Free; `permissions: {}`, `concurrency: ai-queue`, 8 min job timeout |
+| Scheduler | Supabase `pg_cron` + `pg_net`, every 10 minutes; the GitHub Actions workflow `ai-queue.yml` is disabled | Free; the job is set up in the Supabase project and is not in this repository (no migration); overlapping calls are harmless (claim lease) |
 | AI | Gemini via `@google/genai`; model chain in `models.json` (`withFallback`) | Every client goes through `meteredClient` (USD cap); without a key the labelled mock provider is used |
 | Mail | nodemailer over Gmail SMTP | — |
 | Backup | Nightly to Google Drive (Apps Script bridge) or S3 | Drive bridge: tables + incremental media (`item_files.backed_up_at`) |
@@ -101,7 +101,7 @@ through `queries.ts` — no component talks to Supabase.
 upload (bulk / archive)                                       expert
   └─► ai_analyses.status = 'queued'                            /review/[id]
                                                                    ▲
-GitHub Actions ai-queue.yml (*/10)  ─┐                             │ human decision
+Supabase pg_cron + pg_net (*/10)    ─┐                             │ human decision
 Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-ai
         Bearer CRON_SECRET, CRON_HOME=1     │  plan (ai-queue-plan.ts): batch unpaused + Israel hour
                                             │  in window, round-robin across batches
@@ -137,7 +137,8 @@ Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-a
   (once per model, no retry on the same model). If every model recites, the
   `EmptyModelResponse` names them all and is permanent (`FINAL_FINISH`), so the
   queue marks it failed instead of requeuing it.
-- **Heartbeat:** each authorised call writes `ai_queue_runs`;
+- **Heartbeat:** each authorised call writes `ai_queue_runs`; a `pg_net` call
+  is recorded as `external` (only Vercel's own cron is `vercel-cron`), and
   `/review/upload-status` warns when no external run arrived in 30 minutes.
 - **Duplicate texts:** the same run also processes `duplicate_enrichments`
   (`queued_ai`) under the same guard.
@@ -157,7 +158,7 @@ Other Vercel crons (all `CRON_HOME=1` + `CRON_SECRET`): `/api/cron/reread`
 - Mail: `GMAIL_USER`, `GMAIL_APP_PASSWORD` (server-only), `PROBLEM_ALERT_EMAIL`
 - Backup: `BACKUP_GDRIVE_WEBHOOK_URL`, `BACKUP_GDRIVE_SECRET`, or `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_PREFIX`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`
 
-**GitHub Actions secrets:** `PRODUCTION_URL`, `CRON_SECRET`.
+**Queue trigger:** the Supabase `pg_cron` job sends `Authorization: Bearer <CRON_SECRET>` through `pg_net`, so the same `CRON_SECRET` lives in Supabase too. The GitHub Actions secrets `PRODUCTION_URL` and `CRON_SECRET` belong to the disabled workflow only.
 
 Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 
