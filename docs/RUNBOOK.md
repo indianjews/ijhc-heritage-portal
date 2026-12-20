@@ -138,13 +138,34 @@ allowance is shared round-robin: no-batch first, then batches by
 `last_processed_at`, oldest first. Experts pause, resume and set hours on
 `/review/upload-status`.
 
-The schedule is **every 10 minutes**, from the GitHub Actions workflow
-`.github/workflows/ai-queue.yml` (`*/10 * * * *`), so daytime hours such as
-09–17 work. The daily Vercel cron (`vercel.json`, 23:30 UTC) stays as a
-fallback; Vercel's free plan allows only daily crons. Two runs at once are
-harmless: each reading is claimed with a conditional update, and the
-workflow's `concurrency: ai-queue` keeps its own runs from overlapping (a run
-still going when the next is due makes the next wait, never cancels it).
+The schedule is **every 10 minutes**, from a **Supabase `pg_cron` job** that
+calls `GET /api/cron/process-pending-ai` through `pg_net` with
+`Authorization: Bearer <CRON_SECRET>`, so daytime hours such as 09–17 work.
+The job lives in the Supabase project, not in `supabase/migrations`. The
+GitHub Actions workflow `.github/workflows/ai-queue.yml` that did this before
+is **disabled** (its section below is kept for reference). The daily Vercel
+cron (`vercel.json`, 23:30 UTC) stays as a fallback; Vercel's free plan allows
+only daily crons. Two runs at once are harmless: each reading is claimed with
+a conditional update. `pg_cron` does not wait for a run to finish, so the
+claim lease is what keeps overlapping calls apart.
+
+**Checking the pg_cron trigger** (SQL editor):
+
+```sql
+-- the job, its schedule, and whether it is active
+select jobid, jobname, schedule, active from cron.job;
+-- recent firings of the job inside the database
+select jobid, status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;
+-- what the server answered (pg_net keeps responses for a short while only)
+select id, status_code, timed_out, error_msg, created from net._http_response order by created desc limit 20;
+-- the runs that reached the route (caller 'external' = pg_net)
+select ran_at, caller, summary from public.ai_queue_runs order by ran_at desc limit 20;
+```
+
+A 401 in `net._http_response` means the `CRON_SECRET` the job sends differs
+from Vercel's. A `pg_net` request gives up after its `timeout_milliseconds`;
+check that runs still finish (`ai_queue_runs.summary.elapsedMs` up to ~220 s)
+rather than assuming it.
 
 **How a run stays inside Vercel's 300 seconds.** Before claiming each next
 item — a reading or a duplicate-text check — the run checks the clock: once
@@ -207,7 +228,7 @@ are. The ledger never decreases. To lift the cap for the rest of a day, raise
 select * from public.ai_daily_spend order by spend_date desc limit 7;
 ```
 
-**Setting up the workflow (once).** In GitHub: the repository → Settings →
+**Former trigger: the GitHub Actions workflow (disabled).** Kept for reference, and as a way back if `pg_cron` ever has to be turned off. **Setting up the workflow (once).** In GitHub: the repository → Settings →
 Secrets and variables → Actions → New repository secret, twice:
 
 | Secret | Value |
