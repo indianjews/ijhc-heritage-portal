@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026
+Updated: 20.12.2026 (PR #21)
 
 ## Current status
 
-- **`master`:** PRs #18 and #19 are merged. PR #20
-  (`features/review-list-and-suggestion-box`) is open.
-- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PR #20
-  adds none.
+- **`master`:** PRs #18–#20 are merged. PR #21
+  (`features/bulk-approve-ai-fill`) is open.
+- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18). PRs #20
+  and #21 add none.
 - **Manual steps pending:**
   1. If it isn't applied yet, apply `0049` in the Supabase SQL editor (undo SQL
      in `docs/RUNBOOK.md`). Until it is, Retry AI answers 503
@@ -22,7 +22,19 @@ Updated: 20.12.2026
 
 ## Last 5 PRs
 
-- **PR #20 — Review list: AI confidence, summary and source; framed AI suggestion box** *(open)*
+- **PR #21 — Bulk approval: confirmation, two equal choices, AI fill of empty fields** *(open)*
+  - `POST /api/items/bulk-review` takes `adoptAiCategory` / `adoptAiOtherFields`
+    (default false). The route re-reads each record and fills only empty fields
+    (null or whitespace; tags only when none chosen) from a primary reading that
+    `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`).
+  - Tags come only from terms already in the vocabulary (never new terms). Values
+    are checked against allowed lists and cut to the review limits. Filled fields
+    are recorded as `item_events.changes.ai_filled`, set only through
+    `reviewRecord()`, never by a request body.
+  - `ReviewBulkTable` ends with an unchecked confirmation checkbox and two
+    identical buttons (fill / don't fill other fields); both adopt the AI
+    category for rows without one. `GET` returns each row's `suggestedCategory`.
+- **PR #20 — Review list: AI confidence, summary and source; framed AI suggestion box**
   - `listReviewQueue` also reads `ai_analyses.confidence` and, as the expert's
     session, each row's contributor name, batch name and folder path in three
     chunked lookups. A refused lookup leaves them null.
@@ -53,13 +65,6 @@ Updated: 20.12.2026
     themselves.
   - `ai_queue_runs` (0048) records each queue call, and the status screen
     warns when the external run is missing.
-- **PR #16 — Vocabulary: experts really place, merge and split**
-  - 0047 replaces `keywords_admin_update` with `keywords_expert_update`
-    (columns `branch_key` and `preferred_id` only).
-  - `merge_keyword()` moves every record in one transaction. Delete stays
-    admin-only.
-  - The API answers 404 when nothing changed, instead of a silent OK.
-
 ## Known gaps / open items
 
 - **Video-only failed items** still show Retry AI on `/review/upload-status`.
@@ -74,6 +79,9 @@ Updated: 20.12.2026
 - **USD prices are estimates** (`GEMINI_PRICE_*`), so the $50 cap is only as
   accurate as they are. Check them against Google's price list.
 - **Rate limits are in memory, per instance.**
+- **Bulk approval can publish under the AI's category** once the expert ticks
+  the confirmation box. Watch `item_events.changes.ai_filled` after release.
+- **`review3.approveRecords`** is no longer used (left in the string catalogue).
 
 ## Next planned tasks
 
