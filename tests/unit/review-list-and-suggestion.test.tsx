@@ -6,7 +6,7 @@ import { FieldRow } from '@/components/review-workbench';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import { en } from '@/lib/i18n/messages';
 import he from '@/lib/i18n/locales/he.json';
-import { accuracyPercent, queueSnippet, sourceParts } from '@/lib/items/queue-display';
+import { confidencePercent, queueSnippet, sourceParts } from '@/lib/items/queue-display';
 import type { ReviewQueueItem } from '@/lib/types';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/review', useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -30,15 +30,15 @@ function renderQueue(items: ReviewQueueItem[], catalogue: Record<string, string>
 
 describe('queue display helpers', () => {
   it('shows a percentage only for a finished reading with a real rating', () => {
-    expect(accuracyPercent({ status: 'succeeded', confidence: 0.874 })).toBe(87);
-    expect(accuracyPercent({ status: 'succeeded', confidence: 1 })).toBe(100);
-    expect(accuracyPercent({ status: 'succeeded', confidence: 0 })).toBeNull();
-    expect(accuracyPercent({ status: 'succeeded', confidence: null })).toBeNull();
-    expect(accuracyPercent({ status: 'failed', confidence: 0.9 })).toBeNull();
-    expect(accuracyPercent({ status: 'queued', confidence: 0.9 })).toBeNull();
-    expect(accuracyPercent(null)).toBeNull();
+    expect(confidencePercent({ status: 'succeeded', confidence: 0.874 })).toBe(87);
+    expect(confidencePercent({ status: 'succeeded', confidence: 1 })).toBe(100);
+    expect(confidencePercent({ status: 'succeeded', confidence: 0 })).toBeNull();
+    expect(confidencePercent({ status: 'succeeded', confidence: null })).toBeNull();
+    expect(confidencePercent({ status: 'failed', confidence: 0.9 })).toBeNull();
+    expect(confidencePercent({ status: 'queued', confidence: 0.9 })).toBeNull();
+    expect(confidencePercent(null)).toBeNull();
     // PostgREST returns numeric columns as numbers, but a string must not break it.
-    expect(accuracyPercent({ status: 'succeeded', confidence: '0.95' as unknown as number })).toBe(95);
+    expect(confidencePercent({ status: 'succeeded', confidence: '0.95' as unknown as number })).toBe(95);
   });
   it('prefers the reading summary and falls back to the contributor’s words', () => {
     expect(queueSnippet({ analysis: analysis() as never, contributor_description: 'Mine' })).toMatch(/^A wedding/);
@@ -53,7 +53,7 @@ describe('queue display helpers', () => {
 });
 
 describe('/review list view', () => {
-  it('adds accuracy, a clamped summary and one source line, keeping every existing field', () => {
+  it('adds confidence, a clamped summary and one source line, keeping every existing field', () => {
     renderQueue([queueItem()]);
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
     const row = screen.getByRole('listitem');
@@ -62,7 +62,7 @@ describe('/review list view', () => {
     // The title stays the row's only link.
     expect(within(row).getAllByRole('link')).toHaveLength(1);
     expect(within(row).getByRole('link', { name: 'Wedding photograph' })).toHaveAttribute('href', '/review/11111111-1111-4111-8111-111111111111');
-    expect(within(row).getByText('AI accuracy 87%')).toBeVisible();
+    expect(within(row).getByText('AI confidence 87%')).toBeVisible();
     const summary = within(row).getByText(/^A wedding in Bombay/);
     expect(summary).toHaveClass('line-clamp-2');
     expect(summary).toHaveAttribute('dir', 'auto');
@@ -77,22 +77,22 @@ describe('/review list view', () => {
   it('omits what is not there, and keeps the grid view as it was', () => {
     renderQueue([queueItem({ analysis: analysis({ status: 'failed', summary: null, confidence: null }), contributor_description: null,
       source: null, collector_name: null, contributor_name: null, archive_batch_name: null, internal_folder_path: null })]);
-    expect(screen.queryByText(/AI accuracy/)).toBeNull();
+    expect(screen.queryByText(/AI confidence/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
     const row = screen.getByRole('listitem');
-    expect(within(row).queryByText(/AI accuracy/)).toBeNull();
+    expect(within(row).queryByText(/AI confidence/)).toBeNull();
     expect(within(row).queryByText('Source:')).toBeNull();
     expect(row.querySelector('.line-clamp-2')).toBeNull();
   });
   it('shows nothing new in grid view', () => {
     renderQueue([queueItem()]);
-    expect(screen.queryByText('AI accuracy 87%')).toBeNull();
+    expect(screen.queryByText('AI confidence 87%')).toBeNull();
     expect(screen.queryByText('Source:')).toBeNull();
   });
   it('reads in Hebrew', () => {
     renderQueue([queueItem()], { ...en, ...he });
     fireEvent.click(screen.getByRole('button', { name: 'רשימה' }));
-    expect(screen.getByText('דיוק ה-AI: 87%')).toBeVisible();
+    expect(screen.getByText('ביטחון ה-AI: 87%')).toBeVisible();
     expect(screen.getByText('מקור:')).toBeVisible();
   });
 });

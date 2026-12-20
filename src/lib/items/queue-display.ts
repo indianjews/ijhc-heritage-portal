@@ -5,7 +5,7 @@ import type { AiAnalysis, ReviewQueueItem } from '@/lib/types';
  * queue (ADR-012: never shown publicly). Only a finished reading has one worth
  * showing; 0 is what the labelled simulator writes, not a rating.
  */
-export function accuracyPercent(analysis: Pick<AiAnalysis, 'status' | 'confidence'> | null | undefined): number | null {
+export function confidencePercent(analysis: Pick<AiAnalysis, 'status' | 'confidence'> | null | undefined): number | null {
   if (!analysis || analysis.status !== 'succeeded') return null;
   const value = Number(analysis.confidence);
   if (analysis.confidence == null || !Number.isFinite(value) || value <= 0) return null;

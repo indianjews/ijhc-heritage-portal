@@ -71,7 +71,7 @@ src/app/                      pages and API routes (App Router)
                               grid/list toggle, multi-select, bulk approve; "published without a category"
                               search (title, description, notes, names, community) + community/category
                               filters, derived from the queue, order unchanged (review-filter.ts). List view
-                              adds, per row: the reading's self-rating as "AI accuracy N%" (succeeded and > 0
+                              adds, per row: the reading's self-rating as "AI confidence N%" (succeeded and > 0
                               only; experts only, ADR-012), a 2-line summary (reading summary, else the
                               contributor's words) and one deduplicated "Source:" line (source, collector,
                               contributor name, batch name, folder path; src/lib/items/queue-display.ts)

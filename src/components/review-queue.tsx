@@ -8,7 +8,7 @@ import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey, communityKey } from '@/lib/i18n/labels';
 import { readingLabelKey, readingState, waitingDays } from '@/lib/items/review-order';
 import { NONE, filterQueue, queueOptions } from '@/lib/items/review-filter';
-import { accuracyPercent, queueSnippet, sourceParts } from '@/lib/items/queue-display';
+import { confidencePercent, queueSnippet, sourceParts } from '@/lib/items/queue-display';
 import type { Community, ItemCategory, ReviewQueueItem } from '@/lib/types';
 
 type QueueItem = ReviewQueueItem;
@@ -86,7 +86,7 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
             {readingState(item) === 'failed' && <AlertTriangle size={14} aria-hidden />}
             {t(readingLabelKey(readingState(item)))}
           </span>
-          {view === 'list' && <QueueAccuracy item={item} />}
+          {view === 'list' && <QueueConfidence item={item} />}
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
         {view === 'list' && <QueueDetails item={item} />}
@@ -103,11 +103,11 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
 }
 
 /** The reading's self-rating, beside its state. Experts only (/review); never public (ADR-012). */
-function QueueAccuracy({ item }: { item: QueueItem }) {
+function QueueConfidence({ item }: { item: QueueItem }) {
   const t = useMessages();
-  const percent = accuracyPercent(item.analysis);
+  const percent = confidencePercent(item.analysis);
   if (percent === null) return null;
-  return <>{' · '}<span className="inline-flex items-center rounded-full border border-control bg-paper px-2 font-medium text-ink">{t('queue.aiAccuracy', { percent })}</span></>;
+  return <>{' · '}<span className="inline-flex items-center rounded-full border border-control bg-paper px-2 font-medium text-ink">{t('queue.aiConfidence', { percent })}</span></>;
 }
 
 /** List view only: a two-line glimpse of the content and one line of where it came from. */

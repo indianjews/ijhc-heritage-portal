@@ -122,7 +122,7 @@ export const en = {
   'queue.pending': "Still reading",
   'queue.missing': "No reading",
   'queue.waitingDays': "Waiting {count} days",
-  'queue.aiAccuracy': "AI accuracy {percent}%",
+  'queue.aiConfidence': "AI confidence {percent}%",
   'queue.source': "Source",
   'queue.uncatalogued': "Published without a category",
   'queue.simulated': "Simulated analysis",

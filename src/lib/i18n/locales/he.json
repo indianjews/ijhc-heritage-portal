@@ -1284,7 +1284,7 @@
   "retryAi.nothing": "אין כאן יותר מה לנסות שוב (ה-AI אף פעם לא קורא סרטונים).",
   "retryAi.forbidden": "רק מומחה תוכן או מנהל יכולים לנסות שוב קריאות.",
   "retryAi.migration": "ניסיון חוזר צריך את עדכון מסד הנתונים 0049, שעוד לא הוחל.",
-  "queue.aiAccuracy": "דיוק ה-AI: {percent}%",
+  "queue.aiConfidence": "ביטחון ה-AI: {percent}%",
   "queue.source": "מקור",
   "wb.suggestion.add": "הוסף",
   "wb.suggestion.added": "נוסף",
