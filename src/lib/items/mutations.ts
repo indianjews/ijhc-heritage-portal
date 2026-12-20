@@ -528,6 +528,8 @@ async function writeFields(
 
 export interface ReviewInput {
   itemId: string;
+  /** Fields bulk approval filled from the reading (bulk-ai-fill.ts); recorded in the event. */
+  aiFilled?: string[];
   status: ItemStatus;
   title: string;
   category: ItemCategory | null;
@@ -644,6 +646,8 @@ export async function reviewItem(input: ReviewInput): Promise<ReviewOutcome> {
       // Recorded because withholding a record from the public is a decision
       // somebody may have to account for later.
       access: input.access,
+      // Which empty fields came from the machine's reading rather than a person.
+      ...(input.aiFilled?.length ? { ai_filled: input.aiFilled } : {}),
     },
   });
 

@@ -92,7 +92,8 @@ it('bulk review allows a suggested term without an open candidate and adds a fre
   fireEvent.change(screen.getByLabelText('Add a tag'), { target: { value: 'Typed tag' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create and add “Typed tag”' }));
   await screen.findByRole('button', { name: 'Remove Typed tag' });
-  fireEvent.click(screen.getByRole('button', { name: /Approve.*1/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /^I understand/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Approve 1 without filling other AI fields' }));
   await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.body?.toString().includes('"items"'))).toBe(true));
   const payload = JSON.parse(fetcher.mock.calls.find(([, init]) => init?.body?.toString().includes('"items"'))![1]!.body as string);
   expect(payload.items[0].review.keywords).toEqual(['AI tag', 'Typed tag']);

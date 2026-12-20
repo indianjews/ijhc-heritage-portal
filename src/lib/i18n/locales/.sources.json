@@ -897,7 +897,7 @@
     "review3.decline": "a2d285b352873457",
     "review3.batchLimit": "465760dcc2e29bf1",
     "review3.batchReview": "2e9f4b008685e8f8",
-    "review3.batchNote": "1b6ec9bfda48d93f",
+    "review3.batchNote": "ff7556bc7e6ab610",
     "review3.approveRecords": "1ffaa393b0c606a0",
     "review3.approveSelected": "4f91101f52d1daa6",
     "review3.approved": "87b42e40c2a290e0",
@@ -1290,7 +1290,14 @@
     "wb.suggestion.add": "9fd728c66c9a256b",
     "wb.suggestion.added": "6b02e0d363a4af1c",
     "wb.suggestion.addTo": "eff72fd49537163b",
-    "wb.suggestion.addedTo": "b5a372c711f69d17"
+    "wb.suggestion.addedTo": "b5a372c711f69d17",
+    "review3.approveGroup": "b062a011df991ad7",
+    "review3.aiConfirm": "d4ad5174d7ae5dff",
+    "review3.approveFillAi": "cfd9810fffdfc8cc",
+    "review3.approveNoFill": "719796262f842b19",
+    "review3.fillAiNote": "2e7ead3602b3a79d",
+    "review3.noFillNote": "b64523c828eae1bf",
+    "review3.aiCategoryHint": "30aabc2826e746ae"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",
