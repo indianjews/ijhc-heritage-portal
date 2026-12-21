@@ -104,11 +104,7 @@ src/app/                      pages and API routes (App Router)
                               created or claimed) fold into a collapsed "Older completed uploads (N)"
                               <details> below the main list (partitionBatches in batches/progress.ts);
                               their items stay in /review
-  review/import-drive/        Google Drive folder import (0050; component: drive-import-flow.tsx): paste a
-                              shared folder link → Check folder (POST /api/import/gdrive/inspect) → counts,
-                              a table of files that cannot be imported (path, name, plain reason) and a CSV
-                              of them → the batch answers (dating, copyright, consent) → Start background
-                              import (POST /api/import/gdrive/start) → /review/upload-status. Experts/admins only
+  review/import-drive/        old address of the Drive import: a guarded redirect to /archive-upload#drive-import
   archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
                               pages in numeric order; `x.txt` = its description, and context for the
@@ -118,7 +114,18 @@ src/app/                      pages and API routes (App Router)
                               orphan .txt files warned beside the button. Experts/admins always;
                               a `pending` account only inside its admin-set window (0043). Linked from
                               the Archive menu (experts) or the main bar after Contribute (windowed
-                              pending). `no-access/` = the 403 page the proxy rewrites to
+                              pending). `no-access/` = the 403 page the proxy rewrites to.
+                              One screen, three parts: (1) for experts/admins only, `#drive-import`
+                              (drive-import-section.tsx): a 3-step overview, a collapsed guide (sharing,
+                              subfolders and naming, limits, what is skipped), the folder link → Check folder
+                              (POST /api/import/gdrive/inspect) → counts, the skipped-files table and CSV,
+                              "Clear Drive folder"; (2) "Or upload files from this device": the dropzone;
+                              (3) ONE batch form (dating, copyright/collector, consent) and submit for both.
+                              With a folder checked, submit calls POST /api/import/gdrive/start and goes to
+                              /review/upload-status; the local picker is locked until the folder is
+                              cleared, and local files lock the Drive check until they are cleared. The
+                              batch answers survive switching. A windowed pending account sees (2) and (3)
+                              only (the Drive routes refuse it)
   manage/                     admin: accounts (incl. the archive-upload window editor for pending
                               accounts, archive-window-editor.tsx), bin, families, vocabulary, problems
   login/, login/forgot, login/reset   sign-in, account request, password reset

@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 21.12.2026 (PR #26)
+Updated: 21.12.2026 (PR #27)
 
 ## Current status
 
-- **`master`:** PRs #18–#25 are merged. PR #26 (`features/gdrive-folder-import`)
+- **`master`:** PRs #18–#26 are merged. PR #27 (`features/unified-archive-upload`)
   is open.
-- **Latest migration:** `0050_gdrive_import_queue.sql` (PR #26), **not applied
-  yet**. `0049` is applied.
+- **Latest migration:** `0050_gdrive_import_queue.sql` (PR #26), **not recorded
+  as applied yet**. `0049` is applied. PR #27 adds none.
 - **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
   calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
   GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
@@ -27,8 +27,19 @@ Updated: 21.12.2026 (PR #26)
 
 ## Last 5 PRs
 
-- **PR #26 — Background Google Drive folder import (experts and admins)** *(open)*
-  - `/review/import-drive`: paste a shared folder link → check (counts, a table
+- **PR #27 — One archive upload screen: Google Drive folder on top, local files below** *(open)*
+  - `/archive-upload` for experts/admins: `#drive-import` (3-step overview,
+    collapsed guide, link → Check folder, results, CSV, "Clear Drive folder"),
+    then "Or upload files from this device", then ONE batch form and submit for
+    both. A checked folder locks the local picker and local files lock the Drive
+    check; the batch answers survive switching.
+  - A windowed pending account keeps the local upload only (the Drive routes
+    refuse it). `/review/import-drive` is now a guarded redirect to
+    `/archive-upload#drive-import`; `/review` and the status page link there.
+  - No API, migration or worker change. `drive-import-flow.tsx` was replaced by
+    `drive-import-section.tsx`; four strings it alone used were removed.
+- **PR #26 — Background Google Drive folder import (experts and admins)**
+  - The Drive import screen (now part of `/archive-upload`, PR #27): paste a shared folder link → check (counts, a table
     and CSV of files that cannot be imported, with plain reasons) → batch
     answers → start; the page can then be closed. Items are grouped by the
     archive-upload naming rules.
@@ -66,17 +77,6 @@ Updated: 21.12.2026 (PR #26)
     disabled. The RUNBOOK gains SQL to check `cron.job`,
     `cron.job_run_details`, `net._http_response` and `ai_queue_runs`.
   - `0049` recorded as applied; the manual reminders are gone.
-- **PR #22 — RECITATION falls back down the model chain; no Retry AI for video-only failures**
-  - `withFallback` (`src/lib/ai/gemini.ts`) asks the next model when one stops
-    on `finishReason: RECITATION` (E-KPARNW), once per model, through the
-    metered client and the run deadline. A search-grounded first call that
-    recites falls through to the plain chain.
-  - If every model recites, the `EmptyModelResponse` names them all; RECITATION
-    is in `FINAL_FINISH`, so the queue fails the reading at once instead of
-    using its two automatic retries.
-  - `/review/upload-status`: `retryableFailure()` (`src/lib/batches/progress.ts`)
-    mirrors `requeue_failed_readings()` (0049). The per-item button and the batch
-    count include only items that function would requeue; the route's 409 stays.
 
 ## Known gaps / open items
 
@@ -110,8 +110,8 @@ Updated: 21.12.2026 (PR #26)
 
 ## Next planned tasks
 
-1. Complete PR #26's manual steps, then import a small shared test folder and
-   watch it on `/review/upload-status`.
+1. Complete PR #26's manual steps, then import a small shared test folder from
+   `/archive-upload#drive-import` and watch it on `/review/upload-status`.
 2. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.

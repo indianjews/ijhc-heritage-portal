@@ -6,6 +6,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, FolderUp, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { buttonClass } from '@/components/primitives';
 import { Dropzone } from '@/components/dropzone';
+import { DriveImportSection, type CheckedFolder } from '@/components/drive-import-section';
+import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { hashFile } from '@/lib/files/hash';
@@ -80,6 +82,12 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const [duplicateFiles, setDuplicateFiles] = useState<string[]>([]);
   // Administrators only, off by default: keep files the archive already holds (test mode).
   const [allowDuplicates, setAllowDuplicates] = useState(false);
+  // A checked Google Drive folder (experts and administrators only). While one
+  // is checked, submitting starts its background import; local files and a
+  // Drive folder are never sent together. The batch answers are shared.
+  const [drive, setDrive] = useState<CheckedFolder | null>(null);
+  const driveActive = expert && drive !== null;
+  const router = useRouter();
 
   // A folder picker is a non-standard attribute React does not know; set it on the element.
   useEffect(() => {
@@ -220,8 +228,33 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     return { status: DUPLICATE_STATUS[result.data.duplicate] ?? 'duplicate' };
   }
 
+  /** A checked Drive folder: queue its import with the shared batch answers, then follow it on the status page. */
+  async function startDrive() {
+    setShowErrors(true);
+    if (!drive || Object.keys(errors).length || !consented || !drive.inspection.summary.items) return;
+    setRunning(true);
+    setSendError(null);
+    try {
+      const response = await fetch('/api/import/gdrive/start', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: drive.url, period: periodUnknown ? undefined : period.trim(), periodUnknown, creditRequired,
+          collectorName: creditRequired ? collectorName.trim() : undefined, consentVersion,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!result?.ok) { setSendError(result?.error?.message ?? t('error.didNotGoThrough')); return; }
+      router.push(`/review/upload-status?driveStarted=${result.data.items}`);
+    } catch {
+      setSendError(t('error.didNotGoThrough'));
+    } finally {
+      setRunning(false);
+    }
+  }
+
   async function submit() {
     if (running) return;
+    if (driveActive) return startDrive();
     setShowErrors(true);
     if (Object.keys(errors).length || !consented || !pendingItems.length) return;
     setRunning(true);
@@ -289,19 +322,38 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const orphanId = `${id}-orphans`;
   return (
     <div className="space-y-8">
-      {/* ── 1. the files ─────────────────────────────────────────────── */}
+      {/* ── 0. a Google Drive folder (experts and administrators only: the
+             import routes refuse a pending account, even inside its window) ── */}
+      {expert && (
+        <DriveImportSection checked={drive} onChecked={setDrive} onCleared={() => setDrive(null)}
+          localActive={picked.length > 0} disabled={running} />
+      )}
+
+      {/* ── 1. the files from this device ─────────────────────────────── */}
       <section aria-labelledby={`${id}-files`} className="space-y-4">
-        <h2 id={`${id}-files`} className="font-display text-2xl">{t('archive.files')}</h2>
+        {expert ? (
+          // The divider between the two ways in is the section's own heading.
+          <h2 id={`${id}-files`} className="flex items-center gap-4 font-display text-2xl">
+            <span aria-hidden className="h-px flex-1 bg-rule-strong" />
+            <span className="shrink-0">{t('archive.local.heading')}</span>
+            <span aria-hidden className="h-px flex-1 bg-rule-strong" />
+          </h2>
+        ) : (
+          <h2 id={`${id}-files`} className="font-display text-2xl">{t('archive.files')}</h2>
+        )}
         <p className="text-muted">{t('archive.filesHint')}</p>
-        <Dropzone prompt={t('archive.dropPrompt')} onFiles={add} folders disabled={running}>
-          <label className={buttonClass('primary', 'cursor-pointer')}>
+        {driveActive && (
+          <p role="status" className="rounded-lg border-s-4 border-control bg-paper-2 px-4 py-3 text-sm text-ink">{t('archive.local.driveActive')}</p>
+        )}
+        <Dropzone prompt={t('archive.dropPrompt')} onFiles={add} folders disabled={running || driveActive}>
+          <label className={buttonClass('primary', cn('cursor-pointer', driveActive && 'pointer-events-none opacity-50'))}>
             <FolderUp size={18} aria-hidden /> {t('archive.chooseFolder')}
-            <input ref={folderInput} type="file" multiple className="sr-only" disabled={running}
+            <input ref={folderInput} type="file" multiple className="sr-only" disabled={running || driveActive}
               onChange={(e) => { add(pickedFrom(e.target.files)); e.target.value = ''; }} />
           </label>
-          <label className={buttonClass('quiet', 'cursor-pointer')}>
+          <label className={buttonClass('quiet', cn('cursor-pointer', driveActive && 'pointer-events-none opacity-50'))}>
             <Plus size={18} aria-hidden /> {t('archive.chooseFiles')}
-            <input type="file" multiple className="sr-only" disabled={running}
+            <input type="file" multiple className="sr-only" disabled={running || driveActive}
               onChange={(e) => { add(pickedFrom(e.target.files)); e.target.value = ''; }} />
           </label>
           {picked.length > 0 && !running && (
@@ -369,15 +421,20 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
       {/* ── 2. for the whole batch ───────────────────────────────────── */}
       <section aria-labelledby={`${id}-batch`} className="space-y-5">
         <h2 id={`${id}-batch`} className="font-display text-2xl">{t('archive.batch')}</h2>
-        <div className="space-y-1.5">
-          <label htmlFor={`${id}-batch-name`} className="block font-medium">{t('archive.batchName')}</label>
-          <p id={`${id}-batch-name-hint`} className="text-sm text-muted">
-            {t('archive.batchNameHint')} <bdi dir="auto" className="font-medium text-ink">{suggestedName}</bdi>
-          </p>
-          <input id={`${id}-batch-name`} type="text" dir="auto" maxLength={200} value={batchName}
-            className={cn(inputClass, 'max-w-xl')} disabled={running || batchStarted}
-            aria-describedby={`${id}-batch-name-hint`} onChange={(e) => setBatchName(e.target.value)} />
-        </div>
+        {driveActive ? (
+          // A Drive import's batch is named after its folder (the start route).
+          <p className="text-sm text-ink">{t('archive.drive.batchName')} <bdi dir="auto" className="font-medium">{drive!.inspection.folderName}</bdi></p>
+        ) : (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-batch-name`} className="block font-medium">{t('archive.batchName')}</label>
+            <p id={`${id}-batch-name-hint`} className="text-sm text-muted">
+              {t('archive.batchNameHint')} <bdi dir="auto" className="font-medium text-ink">{suggestedName}</bdi>
+            </p>
+            <input id={`${id}-batch-name`} type="text" dir="auto" maxLength={200} value={batchName}
+              className={cn(inputClass, 'max-w-xl')} disabled={running || batchStarted}
+              aria-describedby={`${id}-batch-name-hint`} onChange={(e) => setBatchName(e.target.value)} />
+          </div>
+        )}
         <fieldset className="space-y-2" disabled={running}>
           <legend className="font-medium">{t('bulk.dating')} <span className="text-critical">*</span></legend>
           <label htmlFor={`${id}-period`} className="block text-sm text-muted">{t('bulk.datingHint')}</label>
@@ -435,8 +492,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           {showErrors && !consented && <p id={`${id}-consent-error`} role="alert" className="text-sm text-critical">{t('bulk.err.consent')}</p>}
         </div>
 
-        {/* Administrators only: the route ignores the flag from anyone else. */}
-        {admin && (
+        {/* Administrators only: the route ignores the flag from anyone else. Not for Drive imports. */}
+        {admin && !driveActive && (
           <div className="rounded-lg border border-rule bg-paper-2 p-3">
             <label className="flex min-h-11 cursor-pointer items-start gap-3">
               <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-accent-strong)]" checked={allowDuplicates}
@@ -475,11 +532,19 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
         )}
         {sendError && <p role="alert" className="text-sm text-critical">{sendError}</p>}
         <div className="flex flex-wrap items-start gap-4">
-          <button type="button" onClick={submit} disabled={running || !pendingItems.length}
-            aria-describedby={grouping.orphanTextFiles.length ? orphanId : undefined} className={buttonClass('primary')}>
-            {running && <Loader2 size={18} className="animate-spin" aria-hidden />}
-            {failed > 0 && !running ? t('bulk.retryFailed', { count: pendingItems.length }) : t('archive.upload', { count: pendingItems.length })}
-          </button>
+          {driveActive ? (
+            <button type="button" onClick={submit} disabled={running || !drive!.inspection.summary.items}
+              aria-describedby={`${id}-drive-note`} className={buttonClass('primary')}>
+              {running && <Loader2 size={18} className="animate-spin" aria-hidden />}
+              {t('gdrive.start', { count: drive!.inspection.summary.items })}
+            </button>
+          ) : (
+            <button type="button" onClick={submit} disabled={running || !pendingItems.length}
+              aria-describedby={grouping.orphanTextFiles.length ? orphanId : undefined} className={buttonClass('primary')}>
+              {running && <Loader2 size={18} className="animate-spin" aria-hidden />}
+              {failed > 0 && !running ? t('bulk.retryFailed', { count: pendingItems.length }) : t('archive.upload', { count: pendingItems.length })}
+            </button>
+          )}
           {/* Beside the button on purpose: the moment someone is about to send is the moment to say what will be left out. */}
           {grouping.orphanTextFiles.length > 0 && (
             <div id={orphanId} role="alert" className="min-w-0 flex-1 rounded-lg border-s-4 border-critical bg-critical/8 px-3 py-2 text-sm text-critical">
@@ -488,10 +553,15 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
             </div>
           )}
         </div>
+        {driveActive && running && <p role="status" className="text-sm text-muted">{t('gdrive.starting')}</p>}
+        {driveActive ? (
+          <p id={`${id}-drive-note`} className="text-sm text-ink">{t('archive.drive.submitNote')}</p>
+        ) : (
         <p className="text-sm text-muted">
           {t(expert ? 'archive.afterExpert' : 'archive.afterWindow')}
           {expert && <>{' '}<Link href="/review/upload-status" className="underline underline-offset-2">{t('nav.uploadStatus')}</Link></>}
         </p>
+        )}
       </section>
     </div>
   );

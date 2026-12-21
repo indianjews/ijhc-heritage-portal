@@ -82,8 +82,9 @@ transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
 `/login*`, `/guides`, `/handling`, `/terms`, `/privacy`, `/accessibility`. Expert: `/review`, `/review/[id]`
 (workbench), `/review/bulk-upload`, `/review/corrections`,
 `/review/duplicates`, `/review/upload-status` (batch progress, queue
-heartbeat, Retry AI, Drive import progress), `/review/import-drive` (Google
-Drive folder import). Windowed/expert: `/archive-upload` (pairing
+heartbeat, Retry AI, Drive import progress). `/review/import-drive` only
+redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` (a Google Drive folder at the top for
+experts/admins, then local files, one batch form; pairing
 `name__N.ext`, `name.txt` = description and AI context). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
 (experts place/merge/split; admins also delete), `/manage/problems` (admin).

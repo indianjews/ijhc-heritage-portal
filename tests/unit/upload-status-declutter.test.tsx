@@ -160,6 +160,6 @@ describe('/review/upload-status: Google Drive imports', () => {
     render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({ driveStarted: '12' }) })}</MessagesProvider>);
     expect(screen.getByText(t('gdrive.started', { count: 12 }))).toHaveAttribute('role', 'status');
     expect(screen.queryByText(t('gdrive.badge'))).toBeNull();
-    expect(screen.getByRole('link', { name: t('gdrive.open') })).toHaveAttribute('href', '/review/import-drive');
+    expect(screen.getByRole('link', { name: t('gdrive.open') })).toHaveAttribute('href', '/archive-upload#drive-import');
   });
 });
