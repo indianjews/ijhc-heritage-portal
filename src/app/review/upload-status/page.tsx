@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { CloudDownload, Download } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AwaitingApproval } from '@/components/awaiting-approval';
@@ -62,6 +63,7 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const cancelled = first(query.cancelled);
   const retried = first(query.retried);
+  const driveStarted = first(query.driveStarted);
   const hour = israelHour();
   // Finished batches older than 3 days fold away below the main list (partitionBatches).
   const { activeOrRecent, olderCompleted } = partitionBatches(status?.batches ?? []);
@@ -92,7 +94,16 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
           </p>
         );
       })()}
-      <p className="mt-4"><Link href="/review" className="underline underline-offset-2">{t('batches.backToQueue')}</Link></p>
+      <p className="mt-4 flex flex-wrap gap-x-6">
+        <Link href="/review" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('batches.backToQueue')}</Link>
+        <Link href="/review/import-drive" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('gdrive.open')}</Link>
+      </p>
+
+      {driveStarted && (
+        <FocusedNotice className="mt-6 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
+          {t('gdrive.started', { count: Number(driveStarted) || 0 })}
+        </FocusedNotice>
+      )}
 
       {retried && (
         <FocusedNotice className="mt-6 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
@@ -204,8 +215,14 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
     <article aria-labelledby={headingId} className={cn('card min-w-0 p-5 sm:p-6', batch.is_paused && 'border-s-4 border-s-caution')}>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <h3 id={headingId} dir="auto" className="me-auto min-w-0 break-words font-display text-xl">{batch.name}</h3>
+        {batch.source === 'google_drive' && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-control bg-paper px-3 py-1 text-sm font-medium text-ink">
+            <CloudDownload size={14} aria-hidden />{t('gdrive.badge')}
+          </span>
+        )}
         <span className={cn('rounded-full px-3 py-1 text-sm', batch.is_paused ? 'bg-accent-wash text-caution' : 'bg-paper-2 text-muted')}>{state}</span>
       </div>
+      {progress.driveImport && <DriveImportProgress batchId={batch.id} drive={progress.driveImport} t={t} />}
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
         <span>{t('batches.uploader')}: <bdi className="text-ink">{progress.uploader ?? t('batches.unknownUploader')}</bdi></span>
         <span>{t('batches.created')}: <time dateTime={batch.created_at}>{when(batch.created_at)}</time></span>
@@ -279,5 +296,34 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
         </details>
       )}
     </article>
+  );
+}
+
+/**
+ * A Drive import's own progress, before the AI reading: how many files were
+ * copied in, failed, or are still to copy, and the report of every file left
+ * out or failed (path, name, reason) as CSV.
+ */
+function DriveImportProgress({ batchId, drive, t }: {
+  batchId: string;
+  drive: NonNullable<BatchProgress['driveImport']>;
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+}) {
+  const missing = drive.skipped + drive.failed;
+  return (
+    <div className="mt-3 rounded-lg border border-rule bg-paper-2 px-4 py-3">
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
+        <span className="font-medium">{t('gdrive.progress', { imported: drive.imported, total: drive.total })}</span>
+        {drive.waiting > 0 && <span>{t('gdrive.progressWaiting', { count: drive.waiting })}</span>}
+        {drive.failed > 0 && <span className="font-medium text-critical">{t('gdrive.progressFailed', { count: drive.failed })}</span>}
+        {drive.skipped > 0 && <span>{t('gdrive.progressSkipped', { count: drive.skipped })}</span>}
+      </p>
+      {missing > 0 && (
+        <a href={`/api/import/gdrive/${batchId}/report`} download
+          className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full border border-control bg-paper px-4 font-medium text-ink hover:bg-surface">
+          <Download size={16} aria-hidden />{t('gdrive.reportFailed')}
+        </a>
+      )}
+    </div>
   );
 }

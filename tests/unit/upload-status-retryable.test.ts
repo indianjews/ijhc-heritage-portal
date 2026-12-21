@@ -60,3 +60,20 @@ describe('readRetryableItems', () => {
     expect(await readRetryableItems('b1')).toEqual(['poster', 'mixed']);
   });
 });
+
+describe('readUploadStatus for a Google Drive import', () => {
+  it('counts the import queue per batch and keeps an importing batch out of the fold', async () => {
+    const { readUploadStatus } = await import('@/lib/batches/queries');
+    Object.assign(tables.archive_batches[0], { source: 'google_drive', skipped_files: [{ path: 'C', fileName: 'Doc', mimeType: 'x', sizeBytes: null, reasonKey: 'google_workspace_doc' }] });
+    tables.gdrive_import_items = [
+      { batch_id: 'b1', status: 'imported', updated_at: '2026-12-20T11:00:00Z' },
+      { batch_id: 'b1', status: 'failed', updated_at: '2026-12-20T11:05:00Z' },
+      { batch_id: 'b1', status: 'pending', updated_at: '2026-12-20T09:30:00Z' },
+      { batch_id: 'b1', status: 'processing', updated_at: '2026-12-20T09:30:00Z' },
+    ];
+    const [box] = (await readUploadStatus()).batches;
+    expect(box.driveImport).toEqual({ total: 4, imported: 1, failed: 1, waiting: 2, skipped: 1 });
+    expect(box.importWaiting).toBe(2);
+    expect(box.lastActivityAt).toBe('2026-12-20T11:05:00Z');
+  });
+});

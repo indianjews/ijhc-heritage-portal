@@ -40,6 +40,14 @@ export interface BatchProgress {
    * still belongs in the main list (partitionBatches).
    */
   lastActivityAt: string | null;
+  /**
+   * A Google Drive import's own progress (0050), before the AI reading: files
+   * queued, copied in, failed, still to copy, and left out at inspection.
+   * Null for a browser upload.
+   */
+  driveImport: { total: number; imported: number; failed: number; waiting: number; skipped: number } | null;
+  /** Drive files still to copy: a batch importing stays in the main list (partitionBatches). */
+  importWaiting: number;
   items: BatchItemRow[];
 }
 
@@ -51,6 +59,7 @@ export interface UploadStatus {
 }
 
 export { isMigrationMissing } from './errors';
+import { isMigrationMissing } from './errors';
 
 export async function readUploadStatus(): Promise<UploadStatus> {
   const db = await createServerSupabase();
@@ -77,6 +86,29 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     const { data, error } = await db.from('item_archive_paths').select('item_id, folder_path').in('item_id', ids.slice(at, at + 100));
     if (error) throw error;
     for (const row of data ?? []) paths.set(row.item_id as string, row.folder_path as string);
+  }
+
+  // Drive imports (0050): their queue's progress. Before 0050 there is no
+  // table; the page then shows browser uploads exactly as before.
+  const driveIds = (batches as ArchiveBatch[]).filter((b) => b.source === 'google_drive').map((b) => b.id);
+  const drive = new Map<string, { total: number; imported: number; failed: number; waiting: number; latest: string | null }>();
+  for (let at = 0; at < driveIds.length; at += 100) {
+    try {
+      const rows = await readPages((from, to) => db.from('gdrive_import_items').select('batch_id, status, updated_at')
+        .in('batch_id', driveIds.slice(at, at + 100)).order('id').range(from, to));
+      for (const row of rows) {
+        const entry = drive.get(row.batch_id as string) ?? { total: 0, imported: 0, failed: 0, waiting: 0, latest: null };
+        entry.total += 1;
+        if (row.status === 'imported') entry.imported += 1;
+        else if (row.status === 'failed') entry.failed += 1;
+        else entry.waiting += 1;
+        entry.latest = latestOf([entry.latest, row.updated_at as string]);
+        drive.set(row.batch_id as string, entry);
+      }
+    } catch (error) {
+      if (!isMigrationMissing(error)) throw error;
+      break;
+    }
   }
 
   const creators = [...new Set(batches.map((b) => b.created_by as string | null).filter((id): id is string => Boolean(id)))];
@@ -116,7 +148,9 @@ export async function readUploadStatus(): Promise<UploadStatus> {
       waiting: rows.filter((r) => r.state === 'waiting').length,
       failed: rows.filter((r) => r.state === 'failed').length,
       retryable: rows.filter((r) => r.retryable).length,
-      lastActivityAt: latestOf([batch.created_at, batch.last_processed_at, ...(activity.get(batch.id) ?? [])]),
+      lastActivityAt: latestOf([batch.created_at, batch.last_processed_at, drive.get(batch.id)?.latest ?? null, ...(activity.get(batch.id) ?? [])]),
+      driveImport: batch.source === 'google_drive' ? driveCounts(drive.get(batch.id), batch.skipped_files) : null,
+      importWaiting: drive.get(batch.id)?.waiting ?? 0,
       items: rows,
     };
   });
@@ -152,4 +186,11 @@ export async function readRetryableItems(batchId: string): Promise<string[]> {
       (item.item_files ?? []) as { id: string; mime_type: string | null }[],
     ).retryable)
     .map((item) => item.id as string);
+}
+
+function driveCounts(entry: { total: number; imported: number; failed: number; waiting: number } | undefined, skipped: unknown) {
+  return {
+    total: entry?.total ?? 0, imported: entry?.imported ?? 0, failed: entry?.failed ?? 0, waiting: entry?.waiting ?? 0,
+    skipped: Array.isArray(skipped) ? skipped.length : 0,
+  };
 }

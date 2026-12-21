@@ -64,7 +64,7 @@ export const RECENT_BATCH_MS = 72 * 60 * 60 * 1000;
  * ones the AI could not read. A batch whose last activity cannot be read stays
  * in view rather than disappear.
  */
-export function partitionBatches<T extends { waiting: number; lastActivityAt: string | null }>(
+export function partitionBatches<T extends { waiting: number; lastActivityAt: string | null; importWaiting?: number }>(
   batches: T[],
   now: Date = new Date(),
 ): { activeOrRecent: T[]; olderCompleted: T[] } {
@@ -73,7 +73,8 @@ export function partitionBatches<T extends { waiting: number; lastActivityAt: st
   for (const batch of batches) {
     const last = Date.parse(batch.lastActivityAt ?? '');
     const old = Number.isFinite(last) && now.getTime() - last > RECENT_BATCH_MS;
-    (batch.waiting > 0 || !old ? activeOrRecent : olderCompleted).push(batch);
+    // Still reading, still copying from Drive, or recent: stays in view.
+    (batch.waiting > 0 || (batch.importWaiting ?? 0) > 0 || !old ? activeOrRecent : olderCompleted).push(batch);
   }
   return { activeOrRecent, olderCompleted };
 }

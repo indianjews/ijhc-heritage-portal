@@ -59,6 +59,7 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 | `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at` |
 | `item_archive_paths` | sanitised folder path; a separate table because every `items` column of a published row is readable by `anon` |
 | `duplicate_enrichments` | a known file's new text awaiting expert merge |
+| `gdrive_import_items` | a Google Drive import's queue, one row per Drive file (0050); the batch keeps `skipped_files` and `import_settings` |
 | `ai_daily_spend` | USD/tokens per Israel date; written only by `increment_ai_daily_spend()` |
 | `ai_queue_runs` | one row per authorised queue call (caller, counts, reasons); 30-day retention; heartbeat for the status screen |
 | `problems` | error log, code `E-XXXXXX` (`recordProblem`), admin-readable at `/manage/problems?code=` |
@@ -81,7 +82,8 @@ transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
 `/login*`, `/guides`, `/handling`, `/terms`, `/privacy`, `/accessibility`. Expert: `/review`, `/review/[id]`
 (workbench), `/review/bulk-upload`, `/review/corrections`,
 `/review/duplicates`, `/review/upload-status` (batch progress, queue
-heartbeat, Retry AI). Windowed/expert: `/archive-upload` (pairing
+heartbeat, Retry AI, Drive import progress), `/review/import-drive` (Google
+Drive folder import). Windowed/expert: `/archive-upload` (pairing
 `name__N.ext`, `name.txt` = description and AI context). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
 (experts place/merge/split; admins also delete), `/manage/problems` (admin).
@@ -92,7 +94,7 @@ drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
 `corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
-`cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+`import/gdrive/*` (Drive import: inspect, start, report), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
 through `queries.ts` — no component talks to Supabase.
 
 ## 5. Background AI queue
@@ -139,6 +141,13 @@ Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-a
   reason as an `[ai:<reason>]` tag in `ai_analyses.error`; the full diagnostic
   stays in `problems` under the same code. Retry AI requeues only retryable
   failures.
+- **Google Drive import** (0050): an expert's shared folder is inspected and
+  queued by `/api/import/gdrive/*`; a second pg_cron job calls
+  `/api/cron/process-gdrive-import` (every 5 minutes, 220 s guard, 3 attempts,
+  403/404 permanent), which streams each file into Storage and creates the
+  archive item, whose reading then joins this queue. Only
+  `https://www.googleapis.com/drive/v3/` is ever fetched, with a folder id that
+  passed a strict pattern.
 - **Model chain:** `withFallback` moves to the next model on 429, 404, 503
   after one retry, its own per-model timeout, and `finishReason: RECITATION`
   (once per model, no retry on the same model). If every model recites, the
@@ -159,6 +168,7 @@ Other Vercel crons (all `CRON_HOME=1` + `CRON_SECRET`): `/api/cron/reread`
 - Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (server-only)
 - Site: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ARCHIVE_CONTACT`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_CLARITY_ID`, `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `GUIDES_BASE`
 - Crons: `CRON_SECRET`, `CRON_HOME`
+- Google Drive import: `GOOGLE_DRIVE_API_KEY` (server-only)
 - Gemini: `GEMINI_API_KEY` (server-only), `AI_PROVIDER`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `GEMINI_TRANSLATE_MODEL`, `GEMINI_TRANSLATE_MODELS`, `GEMINI_PAID_TIER`, `GEMINI_WEB_SEARCH`
 - Spend: `AI_DAILY_USD_CAP`, `GEMINI_PRICE_INPUT_PER_M`, `GEMINI_PRICE_OUTPUT_PER_M`, `GEMINI_PRICE_SEARCH_PER_CALL`
 - Queue: `AI_DAILY_BUDGET`, `AI_QUEUE_RESERVE`, `AI_QUEUE_PER_RUN`, `AI_QUEUE_BUSY_THRESHOLD`, `AI_QUEUE_SOFT_LIMIT_MS`, `AI_RETRY_DAILY`
