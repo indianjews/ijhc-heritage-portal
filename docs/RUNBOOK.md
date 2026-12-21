@@ -80,6 +80,7 @@ npx vercel --prod --yes --scope indianjews
 |---|---|---|
 | 0049 | `requeue_failed_readings(batch, item)` (SECURITY DEFINER, checks `is_volunteer()`): a batch's failed readings — one item's or all — back to `queued`, `retry_count` reset, videos and decided/binned records excluded, an item event each. **Not applied automatically** — until it is, the "Retry AI" buttons on /review/upload-status answer 503; nothing else changes | `drop function if exists public.requeue_failed_readings(uuid, uuid);` — tested against Postgres 16 |
 | 0050 | Google Drive folder import: `archive_batches.skipped_files` (jsonb, the files left out at inspection) and `import_settings` (the batch answers); table `gdrive_import_items` (one row per Drive file: `item_key`, `role` media/text, `drive_file_id`, `folder_path`, `status` pending/processing/imported/failed, `attempts`, `error_reason`, `item_id`, `result`). RLS: experts and administrators read; writes are the service role's only. **Not applied automatically** — until it is, the import routes answer 503 `migration_required` and /review/upload-status shows browser uploads as before | `drop table if exists public.gdrive_import_items; alter table public.archive_batches drop column if exists import_settings; alter table public.archive_batches drop column if exists skipped_files;` — tested against Postgres 16 |
+| 0051 | Advanced Archive Upload drafts: `staging_drafts`, `staging_folders`, `staging_items`, `staging_files`, and `staging_save_draft()` (one save = one transaction with a version check; security invoker). RLS: experts and administrators only; column grants keep status, copies and publishing to the service role. **No new bucket or Storage policy**: files live under `staging/` in the private `heritage` bucket. **No new pg_cron job**: `gdrive-import` also copies staging Drive files. **Not applied automatically** — until it is, `/api/staging/*` answers 503 and the Drive worker runs archive imports exactly as before | Remove staged objects first (Storage → heritage → `staging/`, or for each draft `DELETE /api/staging/drafts/[id]`), then `drop function if exists public.staging_save_draft(uuid, integer, text, jsonb, jsonb, jsonb, jsonb); drop table if exists public.staging_files, public.staging_items, public.staging_folders, public.staging_drafts;` — tested against Postgres 16 |
 | 0048 | `ai_queue_runs`: a row per queue run that reached the server (caller vercel-cron/external, counts and reasons; 30 days kept); RLS experts read. **Not applied automatically** — until it is, runs are not recorded and /review/upload-status shows no last-run line; the queue itself is unaffected | `drop table if exists public.ai_queue_runs;` — only the trace is lost |
 | 0047 | `keywords_admin_update` replaced by `keywords_expert_update` (experts and administrators may update `keywords`, only `branch_key` and `preferred_id`); `merge_keyword(from, into)` (SECURITY DEFINER, checks `is_volunteer()`): links the variant and moves every record from the old spelling to the preferred one in one transaction, with an `edited` event per record. Delete unchanged (administrators). **Not applied automatically** — until it is, a content expert's place/split answer 404 (honestly, instead of the old silent "done") and every merge answers 503 `migration_required`; an administrator's place/split still work | `begin; drop function if exists public.merge_keyword(uuid, uuid); drop policy if exists keywords_expert_update on public.keywords; create policy keywords_admin_update on public.keywords for update to authenticated using (is_admin()) with check (is_admin()); grant update on public.keywords to authenticated; commit;` — tested against Postgres 16; merges already made stay made |
 | 0046 | `duplicate_enrichments`: a known file sent again with different text, kept against the existing record for /review/duplicates (status queued_ai / pending_review / auto_dismissed / merged / rejected; AI what's-new, merged and web drafts with sources; `ai_claimed_at` lease; unique per record and normalized-text hash). RLS: experts and administrators only. **Not applied automatically** — until it is, a duplicate with new text on /archive-upload answers 503 `migration_required` (everything else uploads), the queue skips the duplicate check, and /review/duplicates shows the "apply 0046" notice | `drop table if exists public.duplicate_enrichments;` — **loses every text waiting for review; export them first** (`select * from public.duplicate_enrichments where status in ('queued_ai','pending_review');`) |
@@ -207,6 +208,20 @@ select folder_path, file_name, error_reason, attempts from public.gdrive_import_
 ```
 
 The details of each failure are in `problems` (place `drive import`).
+
+**Staging drafts (0051).** The Advanced Archive Upload keeps drafts before
+publishing. Their files are copied into `staging/{draft_id}/` in the `heritage`
+bucket at once (local: signed upload; Drive: the `gdrive-import` job, after
+ordinary Drive imports, same budget), so changes in Drive later cannot break a
+draft. Publishing moves each included item's pages to the normal archive paths
+and then deletes `staging/{draft_id}/`. Check them:
+
+```sql
+select status, count(*) from public.staging_drafts group by status;
+select copy_status, count(*) from public.staging_files group by copy_status;
+-- drafts left in 'publishing' (a call that stopped half-way): publish again to resume
+select id, title, updated_at from public.staging_drafts where status = 'publishing';
+```
 
 **Checking the pg_cron trigger** (SQL editor):
 

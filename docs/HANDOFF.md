@@ -4,30 +4,41 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 21.12.2026 (PR #27)
+Updated: 21.12.2026 (PR #28)
 
 ## Current status
 
-- **`master`:** PRs #18–#26 are merged. PR #27 (`features/unified-archive-upload`)
+- **`master`:** PRs #18–#27 are merged. PR #28 (`features/staging-workbench-backend`)
   is open.
-- **Latest migration:** `0050_gdrive_import_queue.sql` (PR #26), **not recorded
-  as applied yet**. `0049` is applied. PR #27 adds none.
-- **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
-  calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
-  GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
-  (23:30 UTC) stays as the fallback. The job is set up in Supabase, not in this
-  repository; checks are in `docs/RUNBOOK.md`.
-- **Manual steps pending (PR #26, Google Drive import; steps in `docs/RUNBOOK.md`):**
-  1. Apply `0050` in the Supabase SQL editor (undo SQL in the RUNBOOK). Until
-     then the import routes answer 503 and the status page is unchanged.
-  2. Set `GOOGLE_DRIVE_API_KEY` in Vercel (Drive API enabled, key restricted
-     to it; server-only, never `NEXT_PUBLIC_`).
-  3. Schedule the `gdrive-import` pg_cron job (every 5 minutes; reads
-     `CRON_SECRET` from Vault).
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28), **not applied yet**.
+  `0050` and `0049` are applied.
+- **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
+  `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
+  workflow is disabled; the daily Vercel cron stays as the fallback).
+- **Google Drive import (PR #26): live.** `0050` applied, `GOOGLE_DRIVE_API_KEY`
+  set in Vercel, and the `gdrive-import` pg_cron job (every 5 minutes) scheduled —
+  confirmed deployed in production.
+- **Manual steps pending (PR #28):** apply `0051` in the Supabase SQL editor (undo
+  SQL in `docs/RUNBOOK.md`). No new bucket, Storage policy or pg_cron job: staging
+  lives under `staging/` in the private `heritage` bucket, and the existing
+  `gdrive-import` job also copies staging drafts' Drive files.
 
 ## Last 5 PRs
 
-- **PR #27 — One archive upload screen: Google Drive folder on top, local files below** *(open)*
+- **PR #28 — Advanced Archive Upload, PR 1 of 2: staging drafts backend (no UI yet)** *(open)*
+  - `0051`: shared drafts (`staging_drafts`, version for optimistic locking),
+    a virtual tree (`staging_folders`, `staging_items`) and staged files
+    (`staging_files`, copy status); experts/admins only; one save =
+    `staging_save_draft()` (one transaction, version check, deferred keys).
+  - Both sources are snapshotted into `staging/{draft}/` at once: local files by
+    signed upload + `…/files/confirm`; Drive files by the existing
+    `process-gdrive-import` worker (after archive imports, same budget).
+  - Pure engine (`src/lib/staging/tree.ts`): inherited text/tags/category,
+    cascading exclusion, moves without cycles, reorder, merge, split, folders.
+  - `/api/staging/drafts/*`: list, create, confirm, get, PATCH (409 with who saved
+    last), delete (+ Storage), preview (signed Storage URL), CSV, publish
+    (resumable, item claims, `createItem` with the expert's category and terms).
+- **PR #27 — One archive upload screen: Google Drive folder on top, local files below**
   - `/archive-upload` for experts/admins: `#drive-import` (3-step overview,
     collapsed guide, link → Check folder, results, CSV, "Clear Drive folder"),
     then "Or upload files from this device", then ONE batch form and submit for
@@ -71,12 +82,6 @@ Updated: 21.12.2026 (PR #27)
   - `/review/upload-status`, the `/review` rows and the workbench notice show the
     kind and the plain reason. Retry AI (and the retry route, via
     `readRetryableItems`) requeues only retryable failures.
-- **PR #23 — Docs: the AI queue runs on Supabase pg_cron** *(docs only)*
-  - `ARCHITECTURE.md`, `CODEBASE-GUIDE.md` and `RUNBOOK.md` name `pg_cron` +
-    `pg_net` as the 10-minute trigger and mark the GitHub Actions workflow as
-    disabled. The RUNBOOK gains SQL to check `cron.job`,
-    `cron.job_run_details`, `net._http_response` and `ai_queue_runs`.
-  - `0049` recorded as applied; the manual reminders are gone.
 
 ## Known gaps / open items
 
@@ -102,6 +107,9 @@ Updated: 21.12.2026 (PR #27)
 - **Drive import limits:** 50 MB per file, 512 KB per `.txt`, 10 folder levels,
   25,000 entries per folder (import subfolders separately beyond that). Google
   Docs/Sheets/Slides are skipped (export them as PDF first).
+- **Staging drafts:** a local draft takes at most 1,000 files per create call
+  (one signed upload URL each); signed upload URLs expire after 2 hours. A draft
+  published with failures keeps its staged files and can be published again.
 - **Unused strings:** `review3.approveRecords` and `wb.noAnalysis` (left in the
   catalogue).
 - **Live `/upload` failures are classified by their text only:** the error stored
@@ -110,8 +118,8 @@ Updated: 21.12.2026 (PR #27)
 
 ## Next planned tasks
 
-1. Complete PR #26's manual steps, then import a small shared test folder from
-   `/archive-upload#drive-import` and watch it on `/review/upload-status`.
+1. PR 2 of 2: the 3-pane staging workbench UI on these APIs (tree, preview,
+   details; drafts list; publish progress), once `0051` is applied.
 2. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.

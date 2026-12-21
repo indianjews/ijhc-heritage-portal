@@ -31,6 +31,8 @@ export async function streamToStorage(
   contentType: string,
   fetchImpl: typeof fetch = fetch,
   max = MAX_FILE_BYTES,
+  /** Staging copies may be retried onto a partial object; archive paths are always new. */
+  upsert = false,
 ): Promise<void> {
   const limited = body.pipeThrough(byteLimit(max));
   const key = serviceRoleKey();
@@ -38,7 +40,7 @@ export async function streamToStorage(
   try {
     response = await fetchImpl(`${SUPABASE_URL}/storage/v1/object/heritage/${path.split('/').map(encodeURIComponent).join('/')}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${key}`, apikey: key, 'content-type': contentType, 'x-upsert': 'false' },
+      headers: { authorization: `Bearer ${key}`, apikey: key, 'content-type': contentType, 'x-upsert': upsert ? 'true' : 'false' },
       body: limited,
       // Node's fetch needs this to send a stream.
       duplex: 'half',

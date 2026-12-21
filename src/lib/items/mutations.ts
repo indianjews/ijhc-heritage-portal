@@ -215,6 +215,14 @@ export interface CreateItemInput {
    * AllFilesDuplicate when none is left. The archive upload (15.12.2026).
    */
   skipDuplicateFiles?: boolean;
+  /**
+   * Set only by publishing a staging draft (src/lib/staging/publish.ts): the
+   * category and vocabulary terms an expert chose while organising it. The
+   * record still enters as `pending` and goes through review; the AI never
+   * writes these columns (its reading goes to ai_analyses / item_fields).
+   */
+  category?: ItemCategory | null;
+  keywords?: string[];
   /** A dating the uploader entered (bulk upload by a content expert). Never the model's. */
   period?: string | null;
 }
@@ -287,6 +295,8 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
       contributor_keywords: input.contributorKeywords,
       ...(input.period !== undefined ? { period: input.period } : {}),
       ...(input.archiveBatchId ? { archive_batch_id: input.archiveBatchId } : {}),
+      ...(input.category ? { category: input.category } : {}),
+      ...(input.keywords?.length ? { keywords: input.keywords } : {}),
       status: 'pending',
       access: 'public',
     })

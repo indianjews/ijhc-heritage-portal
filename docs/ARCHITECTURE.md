@@ -59,6 +59,7 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 | `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at` |
 | `item_archive_paths` | sanitised folder path; a separate table because every `items` column of a published row is readable by `anon` |
 | `duplicate_enrichments` | a known file's new text awaiting expert merge |
+| `staging_drafts`, `staging_folders`, `staging_items`, `staging_files` | shared Advanced Archive Upload drafts (0051): a versioned draft, a virtual folder tree with notes/category/tags/exclusion that inherit down, and files snapshotted into `staging/{draft}/`; experts/admins only, never in `/review` or public until published |
 | `gdrive_import_items` | a Google Drive import's queue, one row per Drive file (0050); the batch keeps `skipped_files` and `import_settings` |
 | `ai_daily_spend` | USD/tokens per Israel date; written only by `increment_ai_daily_spend()` |
 | `ai_queue_runs` | one row per authorised queue call (caller, counts, reasons); 30-day retention; heartbeat for the status screen |
@@ -95,7 +96,7 @@ drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
 `corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
-`import/gdrive/*` (Drive import: inspect, start, report), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+`import/gdrive/*` (Drive import: inspect, start, report), `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
 through `queries.ts` — no component talks to Supabase.
 
 ## 5. Background AI queue
@@ -149,6 +150,12 @@ Vercel cron 23:30 UTC (fallback)    ─┴─► GET /api/cron/process-pending-a
   archive item, whose reading then joins this queue. Only
   `https://www.googleapis.com/drive/v3/` is ever fetched, with a folder id that
   passed a strict pattern.
+- **Staging drafts** (0051): the same worker then copies staging drafts' Drive
+  files into `staging/{draft}/` (after archive imports, same 220 s guard and
+  per-run cap, 3 attempts, 403/404 permanent); no second pg_cron job. Local
+  drafts upload by signed URL. Publishing a draft goes through `createItem`
+  like the archive upload (pending, AI reading queued), with the expert's
+  category and vocabulary terms, which the AI never writes.
 - **Model chain:** `withFallback` moves to the next model on 429, 404, 503
   after one retry, its own per-model timeout, and `finishReason: RECITATION`
   (once per model, no retry on the same model). If every model recites, the
