@@ -126,6 +126,33 @@ src/app/                      pages and API routes (App Router)
                               cleared, and local files lock the Drive check until they are cleared. The
                               batch answers survive switching. A windowed pending account sees (2) and (3)
                               only (the Drive routes refuse it)
+                              Experts/admins also get, above the Drive section, "Saved staging drafts"
+                              (staging/drafts-list.tsx: every shared draft but published ones; Continue,
+                              Delete with an alert dialog; a 503 says 0051 is not applied), and beside the
+                              submit an "Organize in Advanced Upload" button: a checked Drive folder →
+                              POST /api/staging/drafts {source google_drive}; local files (≤ 1,000, else a
+                              plain alert and the button is off) → the draft, signed uploads 4 at a time
+                              with progress, …/files/confirm, then the workbench. A windowed pending account
+                              sees none of it (no fetch either).
+  archive-upload/workbench/[id]/  the Advanced Upload workbench (staging/workbench.tsx) for one shared draft;
+                              server-guarded like the API (signed out → /login, pending → AwaitingApproval,
+                              not a uuid → 404). Top bar: back (confirm if unsaved; beforeunload while
+                              unsaved or publishing), title, source/status, copy pill + Refresh (polls every
+                              15 s while files copy and the page is visible), skipped/failed CSV, Save
+                              (PATCH with expectedVersion), Batch details (dialog, "incomplete" badge),
+                              Publish, Delete. 409 → an alert naming who saved last and when, edits locked,
+                              "Reload latest version". Three panes (one at a time below `lg`, picked by
+                              aria-pressed buttons): tree-pane.tsx (nested lists with disclosure buttons, not
+                              an ARIA tree; a toolbar for the selected row: new folder/subfolder, rename,
+                              up/down, move (MoveDialog disables the folder and its descendants), exclude/
+                              restore, delete empty folder, split; checkboxes + a merge bar), preview-pane.tsx
+                              (signed Storage URL per page, cached until 30 s before expiry; image/PDF
+                              iframe/video/file card; pages, page order; copying and failed states; a folder's
+                              breadcrumb and counts), details-pane.tsx (note dir=auto, category with
+                              "Inherit", vocabulary-only TagChooser, exclude, and the live effective result
+                              from view.ts/tree.ts). Edits run through applyOperation in the browser and are
+                              queued as operations (client.ts coalesce); the server re-applies them at save.
+                              Publish loops POST …/publish until nothing remains; failures listed + Retry
   manage/                     admin: accounts (incl. the archive-upload window editor for pending
                               accounts, archive-window-editor.tsx), bin, families, vocabulary, problems
   login/, login/forgot, login/reset   sign-in, account request, password reset
@@ -144,6 +171,9 @@ src/components/               presentational components; data arrives as props
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
   review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
+  staging/                    the Advanced Upload screens: drafts-list.tsx, workbench.tsx, tree-pane.tsx,
+                              preview-pane.tsx, details-pane.tsx, dialogs.tsx (name, move, confirm, batch
+                              details), modal.tsx (focus in, Tab trapped, Escape, focus back to the opener)
   dropzone.tsx                drag-and-drop panel around the real picker buttons (not a control
                               itself: no role, no tab stop); used by archive-upload-flow (files and
                               whole folders, paths kept) and each bulk-upload card's media area;
@@ -202,7 +232,7 @@ src/lib/
                               archive-pairing.ts), report.ts (CSV, UTF-8 BOM, formula-safe), import.ts (inspect,
                               queue), worker.ts (processDriveImports: claim an item's rows, stream each file
                               into Storage, createItem like the archive upload), storage.ts, queries.ts, guard.ts
-  staging/                    Advanced Archive Upload drafts (0051; PR 1 of 2, no UI yet): tree.ts (pure:
+  staging/                    Advanced Archive Upload drafts (0051; UI in src/components/staging/): tree.ts (pure:
                               effectiveFor — text root→item, tag union, closest category, cascading exclusion;
                               applyOperation — move without cycles, reorder, merge, split, folders;
                               validateTree), vocabulary.ts (categories and existing terms only), seed.ts (a
@@ -210,6 +240,11 @@ src/lib/
                               schema.ts (bodies; metadataErrors), server.ts (load, create, confirm, save via
                               staging_save_draft, delete + Storage, preview, CSV rows), publish.ts
                               (resumable publish with item claims), guard.ts (experts/admins; 409 answer)
+                              client.ts (browser-safe: response types, call(), saveDraftRequest,
+                              publishRequest, withConcurrency, coalesce), view.ts (pure, for the panes:
+                              nodeEffective with where the category comes from and which folder excludes,
+                              folderCounts, publishSummary, moveTargets); seed.ts exports folderPathOf so the
+                              browser matches signed uploads (which answer fileName + folderPath) the same way
   text/normalize.ts           normalizeText / normalizedTextHash / duplicateStage (pure)
   ai/model-errors.ts          EmptyModelResponse (finish/block reason, safety, tokens), isTransientAiError,
                               QUEUE_AUTO_RETRIES (2): the queue requeues transient failures (background-reading.ts)

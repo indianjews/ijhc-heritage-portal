@@ -112,7 +112,8 @@ async function discard(draftId: string) {
   await createAdminSupabase().from('staging_drafts').delete().eq('id', draftId);
 }
 
-export interface SignedUpload { fileId: string; path: string; token: string }
+/** One signed upload; the original name and folder let the browser match it to the file it holds. */
+export interface SignedUpload { fileId: string; path: string; token: string; fileName: string; folderPath: string }
 
 /**
  * A draft from files on the expert's computer. The files go straight from the
@@ -133,7 +134,7 @@ export async function createLocalDraft(input: { title: string; metadata?: DraftM
       const signed = await Promise.all(media.slice(at, at + 10).map(async (file) => {
         const { data, error } = await bucket.createSignedUploadUrl(file.storagePath!);
         if (error || !data) throw error ?? new Error('could not sign a staging upload');
-        return { fileId: file.id, path: file.storagePath!, token: data.token };
+        return { fileId: file.id, path: file.storagePath!, token: data.token, fileName: file.originalFileName, folderPath: file.originalFolderPath };
       }));
       uploads.push(...signed);
     }

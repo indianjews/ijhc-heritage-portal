@@ -59,7 +59,7 @@ const manifest = [
 async function createLocal(metadata: Record<string, unknown> = complete) {
   const response = await list.POST(req('POST', { source: 'browser', title: 'Levi box', metadata, files: manifest }));
   expect(response.status).toBe(201);
-  return (await response.json()).data as { draftId: string; uploads: { fileId: string; path: string; token: string }[]; skipped: { fileName: string; reasonKey: string }[] };
+  return (await response.json()).data as { draftId: string; uploads: { fileId: string; path: string; token: string; fileName: string; folderPath: string }[]; skipped: { fileName: string; reasonKey: string }[] };
 }
 const draftRow = (id: string) => m.db.tables.staging_drafts.find((d) => d.id === id)!;
 
@@ -97,6 +97,8 @@ describe('a draft from this computer', () => {
     const created = await createLocal();
     expect(created.uploads).toHaveLength(2);
     expect(created.uploads.every((u) => u.path.startsWith(`staging/${created.draftId}/`) && u.token)).toBe(true);
+    // The browser matches each signed upload to its own file by folder and name.
+    expect(created.uploads.map((u) => [u.folderPath, u.fileName]).sort()).toEqual([['Levi', 'wedding__1.jpg'], ['Levi', 'wedding__2.jpg']]);
     expect(created.skipped).toEqual([expect.objectContaining({ fileName: 'song.mp3', reasonKey: 'unsupported_type' })]);
     const item = m.db.tables.staging_items[0];
     expect(item).toMatchObject({ label: 'wedding', note_text: 'Sara and David' });

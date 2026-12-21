@@ -223,6 +223,15 @@ select copy_status, count(*) from public.staging_files group by copy_status;
 select id, title, updated_at from public.staging_drafts where status = 'publishing';
 ```
 
+The screens (PR #29): experts and administrators see "Saved staging drafts" on
+`/archive-upload` and work in `/archive-upload/workbench/[id]`. Until `0051` is
+applied both say so (503) and the rest of the page works. A draft left in
+`publishing` reopens with "Retry failed items" / Publish, which resumes it. A
+"Someone else saved this draft" banner means two people edited at once: the
+later one reloads and redoes their change. PR #29 adds no migration; to undo
+it, revert the PR (drafts already created stay and can be deleted from the
+list).
+
 **Checking the pg_cron trigger** (SQL editor):
 
 ```sql
