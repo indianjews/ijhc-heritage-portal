@@ -4,24 +4,44 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 20.12.2026 (PR #25)
+Updated: 21.12.2026 (PR #26)
 
 ## Current status
 
-- **`master`:** PRs #18–#24 are merged. PR #25
-  (`features/upload-status-declutter`) is open.
-- **Latest migration:** `0049_requeue_failed_readings.sql` (from PR #18),
-  **applied** in Supabase. PRs #20–#25 add none.
+- **`master`:** PRs #18–#25 are merged. PR #26 (`features/gdrive-folder-import`)
+  is open.
+- **Latest migration:** `0050_gdrive_import_queue.sql` (PR #26), **not applied
+  yet**. `0049` is applied.
 - **10-minute AI queue trigger:** now a **Supabase `pg_cron` + `pg_net`** job
   calling `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer. The
   GitHub Actions workflow `ai-queue.yml` is **disabled**; the daily Vercel cron
   (23:30 UTC) stays as the fallback. The job is set up in Supabase, not in this
   repository; checks are in `docs/RUNBOOK.md`.
-- **Manual steps pending:** none.
+- **Manual steps pending (PR #26, Google Drive import; steps in `docs/RUNBOOK.md`):**
+  1. Apply `0050` in the Supabase SQL editor (undo SQL in the RUNBOOK). Until
+     then the import routes answer 503 and the status page is unchanged.
+  2. Set `GOOGLE_DRIVE_API_KEY` in Vercel (Drive API enabled, key restricted
+     to it; server-only, never `NEXT_PUBLIC_`).
+  3. Schedule the `gdrive-import` pg_cron job (every 5 minutes; reads
+     `CRON_SECRET` from Vault).
 
 ## Last 5 PRs
 
-- **PR #25 — Upload status: finished batches older than 3 days fold away** *(open)*
+- **PR #26 — Background Google Drive folder import (experts and admins)** *(open)*
+  - `/review/import-drive`: paste a shared folder link → check (counts, a table
+    and CSV of files that cannot be imported, with plain reasons) → batch
+    answers → start; the page can then be closed. Items are grouped by the
+    archive-upload naming rules.
+  - Only `drive.google.com` folder links are accepted and only the id kept;
+    only `www.googleapis.com/drive/v3/` is fetched, with the server-only
+    `GOOGLE_DRIVE_API_KEY`. Start walks the folder again on the server.
+  - `gdrive_import_items` (0050) + `/api/cron/process-gdrive-import`: stream each
+    file into Storage, then `createItem` as the archive upload does (AI reading
+    queued). 403/404 permanent; 5xx/network back to the queue, 3 attempts, one
+    try per item per run.
+  - `/review/upload-status`: Drive badge, import progress, skipped/failed CSV;
+    an importing batch stays in the main list.
+- **PR #25 — Upload status: finished batches older than 3 days fold away**
   - `partitionBatches(batches, now)` (`src/lib/batches/progress.ts`): anything
     still waiting for the AI, or active in the last 72 h, stays in the main
     list; finished batches older than that (including ones with unavailable or
@@ -57,18 +77,6 @@ Updated: 20.12.2026 (PR #25)
   - `/review/upload-status`: `retryableFailure()` (`src/lib/batches/progress.ts`)
     mirrors `requeue_failed_readings()` (0049). The per-item button and the batch
     count include only items that function would requeue; the route's 409 stays.
-- **PR #21 — Bulk approval: confirmation, two equal choices, AI fill of empty fields**
-  - `POST /api/items/bulk-review` takes `adoptAiCategory` / `adoptAiOtherFields`
-    (default false). The route re-reads each record and fills only empty fields
-    (null or whitespace; tags only when none chosen) from a primary reading that
-    `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`).
-  - Tags come only from terms already in the vocabulary (never new terms). Values
-    are checked against allowed lists and cut to the review limits. Filled fields
-    are recorded as `item_events.changes.ai_filled`, set only through
-    `reviewRecord()`, never by a request body.
-  - `ReviewBulkTable` ends with an unchecked confirmation checkbox and two
-    identical buttons (fill / don't fill other fields); both adopt the AI
-    category for rows without one. `GET` returns each row's `suggestedCategory`.
 
 ## Known gaps / open items
 
@@ -91,6 +99,9 @@ Updated: 20.12.2026 (PR #25)
   should reach up to ~220 s on busy runs.
 - **Bulk approval can publish under the AI's category** once the expert ticks
   the confirmation box. Watch `item_events.changes.ai_filled` after release.
+- **Drive import limits:** 50 MB per file, 512 KB per `.txt`, 10 folder levels,
+  25,000 entries per folder (import subfolders separately beyond that). Google
+  Docs/Sheets/Slides are skipped (export them as PDF first).
 - **Unused strings:** `review3.approveRecords` and `wb.noAnalysis` (left in the
   catalogue).
 - **Live `/upload` failures are classified by their text only:** the error stored
@@ -99,10 +110,12 @@ Updated: 20.12.2026 (PR #25)
 
 ## Next planned tasks
 
-1. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
+1. Complete PR #26's manual steps, then import a small shared test folder and
+   watch it on `/review/upload-status`.
+2. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.
-2. Watch the `problems` log for RECITATION after PR #22: a scan that every
+3. Watch the `problems` log for RECITATION after PR #22: a scan that every
    model recites is now one clear failure, to be catalogued by hand.
-3. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
+4. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
    against the observed throughput.
