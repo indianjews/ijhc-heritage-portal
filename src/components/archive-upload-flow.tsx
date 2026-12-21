@@ -7,6 +7,11 @@ import { AlertTriangle, CheckCircle2, FileText, FolderUp, Loader2, Plus, Sparkle
 import { buttonClass } from '@/components/primitives';
 import { Dropzone } from '@/components/dropzone';
 import { DriveImportSection, type CheckedFolder } from '@/components/drive-import-section';
+import { DraftsList } from '@/components/staging/drafts-list';
+import { call, withConcurrency, workbenchUrl } from '@/lib/staging/client';
+import { MAX_LOCAL_FILES, folderPathOf } from '@/lib/staging/seed';
+import type { DraftMetadata } from '@/lib/staging/schema';
+import { MAX_SIDECAR_BYTES } from '@/lib/gdrive/walk';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
@@ -228,6 +233,79 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     return { status: DUPLICATE_STATUS[result.data.duplicate] ?? 'duplicate' };
   }
 
+  // Advanced Upload (staging drafts, 0051): experts and administrators only.
+  const [staging, setStaging] = useState<{ phase: 'creating' | 'uploading' | 'confirming'; done: number; total: number } | null>(null);
+  const [stagingError, setStagingError] = useState<string | null>(null);
+  const tooManyForStaging = picked.length > MAX_LOCAL_FILES;
+
+  /** The batch answers entered so far, as a draft keeps them (they may be unfinished). */
+  function draftMetadata(): DraftMetadata {
+    return {
+      ...(periodUnknown ? { periodUnknown: true } : period.trim() ? { period: period.trim(), periodUnknown: false } : {}),
+      ...(creditRequired !== null ? { creditRequired } : {}),
+      ...(creditRequired && collectorName.trim() ? { collectorName: collectorName.trim() } : {}),
+      ...(consented ? { consentVersion } : {}),
+    };
+  }
+
+  /** A checked Drive folder → a shared draft; its files are copied into staging in the background. */
+  async function organizeDrive() {
+    if (!drive || staging) return;
+    setStagingError(null);
+    setStaging({ phase: 'creating', done: 0, total: 0 });
+    try {
+      const answer = await call<{ draftId: string }>('/api/staging/drafts', {
+        method: 'POST', body: JSON.stringify({ source: 'google_drive', url: drive.url, metadata: draftMetadata() }),
+      });
+      if (!answer.ok) { setStagingError(answer.message || t('error.didNotGoThrough')); setStaging(null); return; }
+      router.push(workbenchUrl(answer.data.draftId));
+    } catch {
+      setStagingError(t('error.didNotGoThrough'));
+      setStaging(null);
+    }
+  }
+
+  /**
+   * Files from this computer → a shared draft: the files go straight to
+   * Storage by the signed URLs the draft answers (a few at a time, so the page
+   * stays responsive), each is confirmed, and the workbench opens.
+   */
+  async function organizeLocal() {
+    if (staging || !picked.length) return;
+    if (tooManyForStaging) { setStagingError(t('staging.err.tooMany', { max: MAX_LOCAL_FILES })); return; }
+    setStagingError(null);
+    setStaging({ phase: 'creating', done: 0, total: 0 });
+    try {
+      const files = await Promise.all(picked.map(async (entry) => {
+        const text = /\.txt$/i.test(entry.name) && entry.file.size <= MAX_SIDECAR_BYTES ? await entry.file.text() : undefined;
+        return { name: entry.name, relativePath: entry.relativePath, type: mediaType(entry), size: entry.file.size, ...(text !== undefined ? { text } : {}) };
+      }));
+      const answer = await call<{ draftId: string; uploads: { fileId: string; path: string; token: string; fileName: string; folderPath: string }[] }>('/api/staging/drafts', {
+        method: 'POST', body: JSON.stringify({ source: 'browser', title: (batchName.trim() || suggestedName).slice(0, 200), metadata: draftMetadata(), files }),
+      });
+      if (!answer.ok) { setStagingError(answer.message || t('error.didNotGoThrough')); setStaging(null); return; }
+      const byPlace = new Map(picked.map((entry) => [`${folderPathOf(entry.relativePath)}\n${entry.name}`, entry]));
+      const { draftId, uploads } = answer.data;
+      let done = 0;
+      setStaging({ phase: 'uploading', done, total: uploads.length });
+      await withConcurrency(uploads, 4, async (upload) => {
+        const entry = byPlace.get(`${upload.folderPath}\n${upload.fileName}`);
+        // A file that does not upload is confirmed as missing and listed in the draft's report.
+        if (entry) await uploadSignedFile(upload.path, upload.token, entry.file).catch(() => null);
+        done += 1;
+        setStaging({ phase: 'uploading', done, total: uploads.length });
+      });
+      setStaging({ phase: 'confirming', done, total: uploads.length });
+      if (uploads.length) {
+        await call(`/api/staging/drafts/${draftId}/files/confirm`, { method: 'POST', body: JSON.stringify({ fileIds: uploads.map((u) => u.fileId) }) });
+      }
+      router.push(workbenchUrl(draftId));
+    } catch {
+      setStagingError(t('error.didNotGoThrough'));
+      setStaging(null);
+    }
+  }
+
   /** A checked Drive folder: queue its import with the shared batch answers, then follow it on the status page. */
   async function startDrive() {
     setShowErrors(true);
@@ -324,6 +402,9 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     <div className="space-y-8">
       {/* ── 0. a Google Drive folder (experts and administrators only: the
              import routes refuse a pending account, even inside its window) ── */}
+      {/* Shared Advanced Upload drafts: experts and administrators only, never a windowed account. */}
+      {expert && <DraftsList />}
+
       {expert && (
         <DriveImportSection checked={drive} onChecked={setDrive} onCleared={() => setDrive(null)}
           localActive={picked.length > 0} disabled={running} />
@@ -545,6 +626,15 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
               {failed > 0 && !running ? t('bulk.retryFailed', { count: pendingItems.length }) : t('archive.upload', { count: pendingItems.length })}
             </button>
           )}
+          {/* Advanced Upload: organise in the workbench before publishing (experts and administrators). */}
+          {expert && (driveActive || picked.length > 0) && (
+            <button type="button" onClick={driveActive ? organizeDrive : organizeLocal}
+              disabled={running || staging !== null || (driveActive ? !drive!.inspection.summary.items : !grouping.items.length || tooManyForStaging)}
+              aria-describedby={`${id}-organize-note`} className={buttonClass('quiet')}>
+              {staging && <Loader2 size={18} className="animate-spin" aria-hidden />}
+              {t('staging.organize')}
+            </button>
+          )}
           {/* Beside the button on purpose: the moment someone is about to send is the moment to say what will be left out. */}
           {grouping.orphanTextFiles.length > 0 && (
             <div id={orphanId} role="alert" className="min-w-0 flex-1 rounded-lg border-s-4 border-critical bg-critical/8 px-3 py-2 text-sm text-critical">
@@ -554,6 +644,25 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           )}
         </div>
         {driveActive && running && <p role="status" className="text-sm text-muted">{t('gdrive.starting')}</p>}
+        {expert && (driveActive || picked.length > 0) && (
+          <div className="space-y-2">
+            <p id={`${id}-organize-note`} className="text-sm text-muted">{t('staging.organizeNote', { max: MAX_LOCAL_FILES })}</p>
+            {!driveActive && tooManyForStaging && <p role="alert" className="text-sm text-critical">{t('staging.err.tooMany', { max: MAX_LOCAL_FILES })}</p>}
+            {staging && (
+              <div role="status" aria-live="polite" className="space-y-2">
+                <p className="font-medium">{staging.phase === 'uploading'
+                  ? t('staging.uploading', { done: staging.done, total: staging.total })
+                  : t(staging.phase === 'creating' ? 'staging.creating' : 'staging.confirming')}</p>
+                {staging.phase === 'uploading' && staging.total > 0 && (
+                  <div className="h-3 w-full overflow-hidden rounded-full bg-paper-2" aria-hidden>
+                    <div className="h-full rounded-full bg-accent-strong transition-[width]" style={{ width: `${(staging.done / staging.total) * 100}%` }} />
+                  </div>
+                )}
+              </div>
+            )}
+            {stagingError && <p role="alert" className="text-sm text-critical">{stagingError}</p>}
+          </div>
+        )}
         {driveActive ? (
           <p id={`${id}-drive-note`} className="text-sm text-ink">{t('archive.drive.submitNote')}</p>
         ) : (

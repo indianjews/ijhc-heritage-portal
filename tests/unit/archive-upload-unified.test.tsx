@@ -105,7 +105,9 @@ describe('the unified /archive-upload screen', () => {
   });
 
   it('with a folder checked, the shared batch form starts the background Drive import', async () => {
-    const fetcher = vi.fn(async (url: string) => (url.endsWith('/inspect') ? json(inspection) : json({ batchId: 'b', queued: 6, items: 4 }, 201)));
+    const fetcher = vi.fn(async (url: string) => (url === '/api/staging/drafts' ? json({ drafts: [] }) : url.endsWith('/inspect') ? json(inspection) : json({ batchId: 'b', queued: 6, items: 4 }, 201)));
+    // The saved-drafts list loads on its own; only the import calls count here.
+    const importCalls = () => fetcher.mock.calls.filter(([url]) => url !== '/api/staging/drafts');
     vi.stubGlobal('fetch', fetcher);
     renderFlow();
     await checkFolder();
@@ -117,13 +119,13 @@ describe('the unified /archive-upload screen', () => {
     // The batch answers are required here too, and announced.
     fireEvent.click(start);
     expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(importCalls()).toHaveLength(1);
     fireEvent.click(screen.getByLabelText(t('bulk.dateUnknown')));
     fireEvent.click(screen.getByLabelText(t('bulk.creditNo')));
     fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(t('bulk.consent').slice(0, 20)) }));
     await act(async () => { fireEvent.click(start); });
     await waitFor(() => expect(m.push).toHaveBeenCalledWith('/review/upload-status?driveStarted=4'));
-    const [url, init] = fetcher.mock.calls[1] as unknown as [string, RequestInit];
+    const [url, init] = importCalls()[1] as unknown as [string, RequestInit];
     expect(url).toBe('/api/import/gdrive/start');
     expect(JSON.parse(init.body as string)).toEqual({ url: LINK, periodUnknown: true, creditRequired: false, consentVersion: 'v1' });
   });

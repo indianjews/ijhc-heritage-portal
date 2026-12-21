@@ -4,28 +4,50 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 21.12.2026 (PR #28)
+Updated: 21.12.2026 (PR #29)
 
 ## Current status
 
-- **`master`:** PRs #18–#27 are merged. PR #28 (`features/staging-workbench-backend`)
+- **`master`:** PRs #18–#28 are merged. PR #29 (`features/staging-workbench-ui`)
   is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28), **not applied yet**.
-  `0050` and `0049` are applied.
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PR #29 adds none.
+  `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
   workflow is disabled; the daily Vercel cron stays as the fallback).
 - **Google Drive import (PR #26): live.** `0050` applied, `GOOGLE_DRIVE_API_KEY`
   set in Vercel, and the `gdrive-import` pg_cron job (every 5 minutes) scheduled —
   confirmed deployed in production.
-- **Manual steps pending (PR #28):** apply `0051` in the Supabase SQL editor (undo
-  SQL in `docs/RUNBOOK.md`). No new bucket, Storage policy or pg_cron job: staging
+- **Manual steps pending (PR #28, still needed for PR #29's screens):** apply `0051`
+  in the Supabase SQL editor (undo SQL in `docs/RUNBOOK.md`); until then the drafts
+  list and the workbench say so calmly (503) and the rest of `/archive-upload` works. No new bucket, Storage policy or pg_cron job: staging
   lives under `staging/` in the private `heritage` bucket, and the existing
   `gdrive-import` job also copies staging drafts' Drive files.
 
 ## Last 5 PRs
 
-- **PR #28 — Advanced Archive Upload, PR 1 of 2: staging drafts backend (no UI yet)** *(open)*
+- **PR #29 — Advanced Archive Upload, PR 2 of 2: the Staging Workbench UI** *(open)*
+  - `/archive-upload` (experts/admins only; a windowed pending account sees the
+    old screen unchanged): a "Saved staging drafts" list (source, status, counts,
+    copy progress, last saved by/when, Continue, Delete with an alert dialog;
+    503 → a calm "0051 not applied" note) and an "Organize in Advanced Upload"
+    button for a checked Drive folder or local files (≤ 1,000, signed uploads 4
+    at a time with progress, confirm, then open the workbench).
+  - `/archive-upload/workbench/[id]` (server-guarded; pending → awaiting
+    approval): top bar (title, copy pill with polite 15 s polling, refresh,
+    skipped/failed CSV, save with `expectedVersion`, batch details, publish,
+    delete), a 409 banner naming who saved last with "Reload latest", and three
+    panes — tree (nested list + disclosure buttons, toolbar for every edit, merge
+    bar, split), preview (signed Storage URL cached until near expiry, pages,
+    copying/failed states, folder counts) and details (note, category with
+    "Inherit", vocabulary-only tags, exclusion, live effective preview from the
+    same pure engine). Publish loops until `remaining === 0`, lists failed items
+    and retries them.
+  - Edits are applied locally by `applyOperation` and queued (consecutive edits
+    of one node coalesced); the server re-applies them at save. Small contract
+    addition: signed uploads also return `fileName` and `folderPath`, and
+    `folderPathOf` is exported so the browser matches files the server's way.
+- **PR #28 — Advanced Archive Upload, PR 1 of 2: staging drafts backend (no UI yet)**
   - `0051`: shared drafts (`staging_drafts`, version for optimistic locking),
     a virtual tree (`staging_folders`, `staging_items`) and staged files
     (`staging_files`, copy status); experts/admins only; one save =
@@ -71,17 +93,6 @@ Updated: 21.12.2026 (PR #28)
     An unreadable activity time keeps a batch in view.
   - `readUploadStatus` gives each batch a `lastActivityAt` (created, last queue
     run, items added, readings created or claimed). Nothing leaves `/review`.
-- **PR #24 — AI reading status in plain words: "unavailable" vs "temporary failure"**
-  - `src/lib/ai/reading-status.ts` classifies an item's newest readings and files:
-    `unavailable` (video_only, recitation, safety, unsupported_or_unreadable,
-    unknown_unavailable) or `retryable_failure` (temporary_error, and
-    unknown_failure for older rows with no recorded reason).
-  - No migration: the queue tags `ai_analyses.error` with `[ai:<reason>]`
-    (`failureText`); untagged rows are read by their text. The full diagnostic
-    stays in `problems`; experts never see the raw error or code.
-  - `/review/upload-status`, the `/review` rows and the workbench notice show the
-    kind and the plain reason. Retry AI (and the retry route, via
-    `readRetryableItems`) requeues only retryable failures.
 
 ## Known gaps / open items
 
@@ -110,6 +121,10 @@ Updated: 21.12.2026 (PR #28)
 - **Staging drafts:** a local draft takes at most 1,000 files per create call
   (one signed upload URL each); signed upload URLs expire after 2 hours. A draft
   published with failures keeps its staged files and can be published again.
+  A local file whose upload fails is confirmed as missing (`upload_missing`) and
+  shows as failed; there is no in-workbench re-upload yet (start a new draft).
+  The workbench has no keyboard shortcuts and no drag-and-drop: every change is
+  a toolbar button (by design, for keyboard users).
 - **Unused strings:** `review3.approveRecords` and `wb.noAnalysis` (left in the
   catalogue).
 - **Live `/upload` failures are classified by their text only:** the error stored
@@ -118,8 +133,9 @@ Updated: 21.12.2026 (PR #28)
 
 ## Next planned tasks
 
-1. PR 2 of 2: the 3-pane staging workbench UI on these APIs (tree, preview,
-   details; drafts list; publish progress), once `0051` is applied.
+1. Apply `0051`, then try Advanced Upload end to end on production with a small
+   Drive folder and a small local folder (organize, save from two browsers to see
+   the 409 banner, publish, check `/review/upload-status`).
 2. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.

@@ -86,7 +86,11 @@ transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
 heartbeat, Retry AI, Drive import progress). `/review/import-drive` only
 redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` (a Google Drive folder at the top for
 experts/admins, then local files, one batch form; pairing
-`name__N.ext`, `name.txt` = description and AI context). Manage:
+`name__N.ext`, `name.txt` = description and AI context; experts/admins also
+see their shared staging drafts and "Organize in Advanced Upload").
+Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
+the proxy lets windowed pending accounts into `/archive-upload/*`, so the page
+itself refuses them). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
 (experts place/merge/split; admins also delete), `/manage/problems` (admin).
 
@@ -199,3 +203,4 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 8. Never edit an applied migration; add the next number, with undo SQL in `docs/RUNBOOK.md`.
 9. WCAG 2.0 AA / SI 5568: the accessibility guard tests stay green; no overlay widgets.
 10. Strings live in `messages.ts` + `he.json` with `.sources.json` hashes.
+11. Staging drafts are shared and versioned: a save or publish from an older version is refused (409, naming who saved last), never merged or overwritten silently. Staged files are shown only through signed Storage URLs, never from Drive, and nothing staged is public or in `/review` until it is published.

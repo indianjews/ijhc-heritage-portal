@@ -34,8 +34,8 @@ export function stagingPath(draftId: string, id: string, fileName: string): stri
   return `staging/${draftId}/${id}-${storageSafeName(fileName)}`;
 }
 
-/** Folder of a relative path, without the file name. */
-function folderPathOf(relativePath: string | undefined): string {
+/** Folder of a relative path, without the file name (the browser matches signed uploads by it). */
+export function folderPathOf(relativePath: string | undefined): string {
   const path = (relativePath ?? '').replace(/\\/g, '/');
   const cut = path.lastIndexOf('/');
   return cut > 0 ? path.slice(0, cut) : '';
