@@ -151,8 +151,10 @@ a conditional update. `pg_cron` does not wait for a run to finish, so the
 claim lease is what keeps overlapping calls apart.
 
 **Google Drive folder import (0050).** Experts and administrators paste a
-shared folder on `/review/import-drive`, see what can and cannot be imported
-(with a CSV of the files left out), answer the batch questions and start. A
+shared folder at the top of `/archive-upload` (`#drive-import`; the old
+`/review/import-drive` redirects there), see what can and cannot be imported
+(with a CSV of the files left out), answer the same batch questions as a local
+upload and start. A
 second `pg_cron` job then calls `GET /api/cron/process-gdrive-import`, which
 copies the files into Storage and creates the archive items; their AI reading
 is then queued like any archive upload.

@@ -96,7 +96,7 @@ export default async function UploadStatusPage({ searchParams }: { searchParams:
       })()}
       <p className="mt-4 flex flex-wrap gap-x-6">
         <Link href="/review" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('batches.backToQueue')}</Link>
-        <Link href="/review/import-drive" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('gdrive.open')}</Link>
+        <Link href="/archive-upload#drive-import" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('gdrive.open')}</Link>
       </p>
 
       {driveStarted && (
