@@ -121,3 +121,45 @@ describe('/review/upload-status layout', () => {
     expect(screen.queryByText(t('batches.noRecent'))).toBeNull();
   });
 });
+
+describe('/review/upload-status: Google Drive imports', () => {
+  afterEach(() => cleanup());
+  const driveCard = (extra: Record<string, unknown>) => ({
+    batch: { id: '44444444-4444-4444-8444-444444444444', name: 'Levi collection', source: 'google_drive', created_by: 'v', created_at: hoursAgo(24 * 10, new Date()), is_paused: false, active_from_hour: null, active_until_hour: null, last_processed_at: null },
+    uploader: 'Dina', total: 0, done: 0, waiting: 0, failed: 0, retryable: 0, lastActivityAt: hoursAgo(24 * 10, new Date()), items: [],
+    driveImport: { total: 120, imported: 80, failed: 2, waiting: 38, skipped: 5 }, importWaiting: 38, ...extra,
+  });
+
+  it('shows the Drive badge, the import progress and the report, and keeps an importing batch in the main list', async () => {
+    m.status = { totals: { waiting: 0, done: 0, failed: 0 }, unbatchedWaiting: 0, batches: [driveCard({})] };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({}) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { name: 'Levi collection' });
+    // Ten days old, but still copying from Drive: not folded away.
+    expect(card.closest('details')).toBeNull();
+    expect(within(card).getByText(t('gdrive.badge'))).toBeVisible();
+    expect(within(card).getByText(t('gdrive.progress', { imported: 80, total: 120 }))).toBeVisible();
+    expect(within(card).getByText(t('gdrive.progressWaiting', { count: 38 }))).toBeVisible();
+    expect(within(card).getByText(t('gdrive.progressFailed', { count: 2 }))).toBeVisible();
+    expect(within(card).getByText(t('gdrive.progressSkipped', { count: 5 }))).toBeVisible();
+    const report = within(card).getByRole('link', { name: t('gdrive.reportFailed') });
+    expect(report).toHaveAttribute('href', '/api/import/gdrive/44444444-4444-4444-8444-444444444444/report');
+    expect(report).toHaveAttribute('download');
+    expect(report).toHaveClass('min-h-11');
+  });
+
+  it('a finished Drive import with nothing missing folds away and offers no report', async () => {
+    m.status = { totals: { waiting: 0, done: 0, failed: 0 }, unbatchedWaiting: 0, batches: [driveCard({ driveImport: { total: 3, imported: 3, failed: 0, waiting: 0, skipped: 0 }, importWaiting: 0 })] };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({}) })}</MessagesProvider>);
+    const card = screen.getByRole('article', { hidden: true, name: 'Levi collection' });
+    expect(card.closest('details')).not.toBeNull();
+    expect(within(card).queryByRole('link', { hidden: true, name: t('gdrive.reportFailed') })).toBeNull();
+  });
+
+  it('a browser upload shows no Drive badge; the started notice takes focus', async () => {
+    m.status = { totals: { waiting: 0, done: 0, failed: 0 }, unbatchedWaiting: 0, batches: [] };
+    render(<MessagesProvider catalogue={en}>{await UploadStatusPage({ searchParams: Promise.resolve({ driveStarted: '12' }) })}</MessagesProvider>);
+    expect(screen.getByText(t('gdrive.started', { count: 12 }))).toHaveAttribute('role', 'status');
+    expect(screen.queryByText(t('gdrive.badge'))).toBeNull();
+    expect(screen.getByRole('link', { name: t('gdrive.open') })).toHaveAttribute('href', '/review/import-drive');
+  });
+});

@@ -79,6 +79,7 @@ npx vercel --prod --yes --scope indianjews
 | Migration | What it did | To undo |
 |---|---|---|
 | 0049 | `requeue_failed_readings(batch, item)` (SECURITY DEFINER, checks `is_volunteer()`): a batch's failed readings — one item's or all — back to `queued`, `retry_count` reset, videos and decided/binned records excluded, an item event each. **Not applied automatically** — until it is, the "Retry AI" buttons on /review/upload-status answer 503; nothing else changes | `drop function if exists public.requeue_failed_readings(uuid, uuid);` — tested against Postgres 16 |
+| 0050 | Google Drive folder import: `archive_batches.skipped_files` (jsonb, the files left out at inspection) and `import_settings` (the batch answers); table `gdrive_import_items` (one row per Drive file: `item_key`, `role` media/text, `drive_file_id`, `folder_path`, `status` pending/processing/imported/failed, `attempts`, `error_reason`, `item_id`, `result`). RLS: experts and administrators read; writes are the service role's only. **Not applied automatically** — until it is, the import routes answer 503 `migration_required` and /review/upload-status shows browser uploads as before | `drop table if exists public.gdrive_import_items; alter table public.archive_batches drop column if exists import_settings; alter table public.archive_batches drop column if exists skipped_files;` — tested against Postgres 16 |
 | 0048 | `ai_queue_runs`: a row per queue run that reached the server (caller vercel-cron/external, counts and reasons; 30 days kept); RLS experts read. **Not applied automatically** — until it is, runs are not recorded and /review/upload-status shows no last-run line; the queue itself is unaffected | `drop table if exists public.ai_queue_runs;` — only the trace is lost |
 | 0047 | `keywords_admin_update` replaced by `keywords_expert_update` (experts and administrators may update `keywords`, only `branch_key` and `preferred_id`); `merge_keyword(from, into)` (SECURITY DEFINER, checks `is_volunteer()`): links the variant and moves every record from the old spelling to the preferred one in one transaction, with an `edited` event per record. Delete unchanged (administrators). **Not applied automatically** — until it is, a content expert's place/split answer 404 (honestly, instead of the old silent "done") and every merge answers 503 `migration_required`; an administrator's place/split still work | `begin; drop function if exists public.merge_keyword(uuid, uuid); drop policy if exists keywords_expert_update on public.keywords; create policy keywords_admin_update on public.keywords for update to authenticated using (is_admin()) with check (is_admin()); grant update on public.keywords to authenticated; commit;` — tested against Postgres 16; merges already made stay made |
 | 0046 | `duplicate_enrichments`: a known file sent again with different text, kept against the existing record for /review/duplicates (status queued_ai / pending_review / auto_dismissed / merged / rejected; AI what's-new, merged and web drafts with sources; `ai_claimed_at` lease; unique per record and normalized-text hash). RLS: experts and administrators only. **Not applied automatically** — until it is, a duplicate with new text on /archive-upload answers 503 `migration_required` (everything else uploads), the queue skips the duplicate check, and /review/duplicates shows the "apply 0046" notice | `drop table if exists public.duplicate_enrichments;` — **loses every text waiting for review; export them first** (`select * from public.duplicate_enrichments where status in ('queued_ai','pending_review');`) |
@@ -148,6 +149,62 @@ cron (`vercel.json`, 23:30 UTC) stays as a fallback; Vercel's free plan allows
 only daily crons. Two runs at once are harmless: each reading is claimed with
 a conditional update. `pg_cron` does not wait for a run to finish, so the
 claim lease is what keeps overlapping calls apart.
+
+**Google Drive folder import (0050).** Experts and administrators paste a
+shared folder on `/review/import-drive`, see what can and cannot be imported
+(with a CSV of the files left out), answer the batch questions and start. A
+second `pg_cron` job then calls `GET /api/cron/process-gdrive-import`, which
+copies the files into Storage and creates the archive items; their AI reading
+is then queued like any archive upload.
+
+*Setting up the Drive API key (once):*
+
+1. Google Cloud Console → the Center's project → "APIs & Services" → "Library"
+   → **Google Drive API** → Enable.
+2. "Credentials" → "Create credentials" → **API key**. Under "API
+   restrictions" choose "Restrict key" → **Google Drive API** only.
+   Application restrictions: none (Vercel has no fixed IP); the key reads only
+   files shared as "Anyone with the link".
+3. Vercel → project `ijhc-heritage-portal` → Settings → Environment Variables
+   → `GOOGLE_DRIVE_API_KEY` = the key, Production (and Preview if wanted).
+   **Never** with a `NEXT_PUBLIC_` prefix. Redeploy. Without it the screen
+   answers "not set up yet" (503 `not_configured`) and the worker skips
+   (`stopReason: not_configured`).
+
+*The worker's pg_cron job (once, SQL editor; the secret is read from Vault,
+never written here):*
+
+```sql
+-- once: store CRON_SECRET in Vault (type the value in the dashboard: Project
+-- Settings → Vault, name `cron_secret`), or reuse the secret the AI-queue job reads.
+select cron.schedule(
+  'gdrive-import',
+  '*/5 * * * *',
+  $$
+  select net.http_get(
+    url := 'https://archive.indianjews.org/api/cron/process-gdrive-import',
+    headers := jsonb_build_object(
+      'Authorization',
+      'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
+    ),
+    timeout_milliseconds := 300000
+  );
+  $$
+);
+-- pause / remove it
+select cron.unschedule('gdrive-import');
+```
+
+Each run takes up to 25 items for at most 220 s. A file Drive answers 403/404
+for (unshared, deleted) fails at once; a 5xx, network or Storage error sends
+the item back to the queue for the next run, 3 attempts in all. Check it:
+
+```sql
+select status, count(*) from public.gdrive_import_items group by status;
+select folder_path, file_name, error_reason, attempts from public.gdrive_import_items where status = 'failed' order by updated_at desc limit 50;
+```
+
+The details of each failure are in `problems` (place `drive import`).
 
 **Checking the pg_cron trigger** (SQL editor):
 

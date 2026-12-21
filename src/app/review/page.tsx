@@ -72,6 +72,9 @@ export default async function ReviewPage() {
             <Link href="/review/upload-status" className={buttonClass('quiet')}>
               {t('nav.uploadStatus')}
             </Link>
+            <Link href="/review/import-drive" className={buttonClass('quiet')}>
+              {t('gdrive.open')}
+            </Link>
           </div>
         )}
       </header>

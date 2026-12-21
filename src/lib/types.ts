@@ -271,6 +271,8 @@ export interface ArchiveBatch {
   active_from_hour: number | null;
   active_until_hour: number | null;
   last_processed_at: string | null;
+  /** Drive imports (0050): files left out at inspection, for the report. */
+  skipped_files?: { path: string; fileName: string; mimeType: string; sizeBytes: number | null; reasonKey: string }[];
 }
 
 export const CATEGORY_LABELS: Record<ItemCategory, string> = {
