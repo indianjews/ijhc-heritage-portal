@@ -14,6 +14,7 @@ import { driveApiKey, driveDownload } from './client';
 import type { ImportSettings } from './settings';
 import { FileTooLarge, streamToStorage } from './storage';
 import { MAX_SIDECAR_BYTES } from './walk';
+import { isMigrationMissing } from '@/lib/batches/errors';
 
 /**
  * Step 3 of a Drive import: /api/cron/process-gdrive-import, called by a
@@ -64,6 +65,8 @@ export interface ImportRunResult {
   remaining: number;
   stopReason: 'done' | 'time_budget_reached' | 'per_run_limit' | 'not_configured';
   elapsedMs: number;
+  /** Staging drafts (0051): Drive files snapshotted into staging/ this run. */
+  staging: { copied: number; failed: number; retried: number; remaining: number };
 }
 
 async function download(apiKey: string, row: Row, fetchImpl: typeof fetch): Promise<Response> {
@@ -108,11 +111,17 @@ export async function processDriveImports(options: {
   const started = now();
   const softLimit = options.softLimitMs ?? IMPORT_SOFT_LIMIT_MS;
   const perRun = options.perRun ?? IMPORT_ITEMS_PER_RUN;
-  const result: ImportRunResult = { items: 0, created: 0, duplicates: 0, failedFiles: 0, retried: 0, remaining: 0, stopReason: 'done', elapsedMs: 0 };
+  const result: ImportRunResult = {
+    items: 0, created: 0, duplicates: 0, failedFiles: 0, retried: 0, remaining: 0, stopReason: 'done', elapsedMs: 0,
+    staging: { copied: 0, failed: 0, retried: 0, remaining: 0 },
+  };
   const admin = createAdminSupabase();
   const finish = async (reason: ImportRunResult['stopReason']) => {
     const { count } = await admin.from('gdrive_import_items').select('id', { count: 'exact', head: true }).in('status', ['pending', 'processing']);
-    return { ...result, remaining: count ?? 0, stopReason: reason, elapsedMs: now() - started };
+    // Before 0051 there is no staging table: the count simply stays 0.
+    const staged = await admin.from('staging_files').select('id', { count: 'exact', head: true }).in('copy_status', ['pending', 'processing']);
+    const stagingRemaining = staged.error ? 0 : staged.count ?? 0;
+    return { ...result, remaining: count ?? 0, staging: { ...result.staging, remaining: stagingRemaining }, stopReason: reason, elapsedMs: now() - started };
   };
 
   const apiKey = driveApiKey();
@@ -136,7 +145,7 @@ export async function processDriveImports(options: {
       .select('batch_id, item_key').eq('status', 'pending').order('created_at').order('id').limit(500);
     if (nextError) throw nextError;
     const candidate = ((next ?? []) as { batch_id: string; item_key: string }[]).find((r) => !tried.has(`${r.batch_id}\n${r.item_key}`));
-    if (!candidate) return finish('done');
+    if (!candidate) break;
     const { batch_id: batchId, item_key: itemKey } = candidate;
     tried.add(`${batchId}\n${itemKey}`);
 
@@ -158,6 +167,85 @@ export async function processDriveImports(options: {
       settingsCache.set(batchId, batch);
     }
     await importGroup(rows, batch, { admin, apiKey, fetchImpl, result, now });
+  }
+
+  // Then the staging drafts' Drive snapshots (0051), one file at a time, on the
+  // same time and per-run budget, so no second pg_cron job is needed. Archive
+  // imports go first and behave exactly as before.
+  try {
+    await admin.from('staging_files').update({ copy_status: 'pending' })
+      .eq('copy_status', 'processing').lt('last_attempt_at', new Date(now() - IMPORT_LEASE_MS).toISOString());
+    const stagingTried = new Set<string>();
+    for (;;) {
+      if (now() - started >= softLimit) return finish('time_budget_reached');
+      if (result.items >= perRun) return finish('per_run_limit');
+      const { data: next, error: nextError } = await admin.from('staging_files')
+        .select('id, drive_file_id').eq('copy_status', 'pending').order('created_at').order('id').limit(500);
+      if (nextError) throw nextError;
+      const candidate = ((next ?? []) as { id: string; drive_file_id: string | null }[]).find((r) => r.drive_file_id && !stagingTried.has(r.id));
+      if (!candidate) return finish('done');
+      stagingTried.add(candidate.id);
+      const { data: claimed, error: claimError } = await admin.from('staging_files')
+        .update({ copy_status: 'processing', last_attempt_at: new Date(now()).toISOString() })
+        .eq('id', candidate.id).eq('copy_status', 'pending')
+        .select('id, draft_id, item_id, role, drive_file_id, storage_path, mime_type, original_file_name, original_folder_path, copy_attempts');
+      if (claimError) throw claimError;
+      const row = (claimed ?? [])[0] as StagingRow | undefined;
+      if (!row) continue;
+      result.items += 1;
+      await copyStagingFile(row, { admin, apiKey, fetchImpl, result });
+    }
+  } catch (error) {
+    if (isMigrationMissing(error)) return finish('done');
+    throw error;
+  }
+}
+
+type StagingRow = {
+  id: string; draft_id: string; item_id: string; role: 'media' | 'text'; drive_file_id: string; storage_path: string | null;
+  mime_type: string; original_file_name: string; original_folder_path: string; copy_attempts: number;
+};
+
+/**
+ * One Drive file of a staging draft into staging/{draft}/… (a page), or into
+ * its item's note when the note is still empty (a .txt; nothing is stored).
+ * 403/404 and too large fail for good; anything else goes back to pending,
+ * 3 attempts in all, once per run.
+ */
+async function copyStagingFile(
+  row: StagingRow,
+  ctx: { admin: ReturnType<typeof createAdminSupabase>; apiKey: string; fetchImpl: typeof fetch; result: ImportRunResult },
+) {
+  const { admin, apiKey, fetchImpl, result } = ctx;
+  const asRow = { drive_file_id: row.drive_file_id } as Row;
+  try {
+    const response = await download(apiKey, asRow, fetchImpl);
+    if (row.role === 'text') {
+      const text = await readText(response);
+      if (text) {
+        await admin.from('staging_items').update({ note_text: text })
+          .eq('id', row.item_id).or('note_text.is.null,note_text.eq.');
+      }
+    } else {
+      await streamToStorage(row.storage_path!, response.body!, row.mime_type, fetchImpl, MAX_FILE_BYTES, true);
+    }
+    await admin.from('staging_files').update({ copy_status: 'ready', copy_error: null }).eq('id', row.id);
+    result.staging.copied += 1;
+  } catch (error) {
+    const permanent = error instanceof PermanentFileError ? error.reason : error instanceof FileTooLarge ? 'too_large' : null;
+    const attempts = row.copy_attempts + 1;
+    const giveUp = permanent !== null || attempts >= MAX_IMPORT_ATTEMPTS;
+    const described = describeThrown(error);
+    await recordProblem({
+      code: problemCode(), source: 'server', place: giveUp ? 'staging copy' : 'staging copy (will retry)', path: '/archive-upload',
+      message: permanent ? `Drive file ${row.drive_file_id} could not be staged: ${permanent}` : described.message,
+      detail: `${row.original_folder_path}/${row.original_file_name}`,
+    });
+    await admin.from('staging_files').update(giveUp
+      ? { copy_status: 'failed', copy_attempts: permanent ? row.copy_attempts : attempts, copy_error: permanent ?? 'drive_temporary' }
+      : { copy_status: 'pending', copy_attempts: attempts }).eq('id', row.id);
+    if (giveUp) result.staging.failed += 1;
+    else result.staging.retried += 1;
   }
 }
 
