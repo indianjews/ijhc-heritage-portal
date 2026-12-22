@@ -1,0 +1,144 @@
+import Link from 'next/link';
+import { ArrowRight, FileText, Image as ImageIcon, Music, Search, Video } from 'lucide-react';
+import { FilePreview } from '@/components/file-preview';
+import { getMessages } from '@/lib/i18n';
+import { categoryKey } from '@/lib/i18n/labels';
+import type { MessageKey } from '@/lib/i18n/messages';
+import { listCategoryShowcase, listRecentlyPublished } from '@/lib/items/queries';
+import { presentMany } from '@/lib/translate/render';
+import { CategorySlider, type CategoryCard } from './category-slider';
+import { featuredCategories, mediaKind, pickCover, type MediaKind } from './home-model';
+
+/**
+ * The redesigned home page (admin-only preview; see src/lib/ui-preview.ts).
+ * Hero with the archive search, the fixed categories as a row of arch cards,
+ * the newest published records, and three featured categories. Every number
+ * and picture comes from published records; nothing is invented.
+ */
+const RECENT = 8;
+const categoryHref = (category: string) => `/portal?category=${encodeURIComponent(category)}`;
+const MEDIA_ICON: Record<MediaKind, typeof ImageIcon> = { photo: ImageIcon, document: FileText, audio: Music, video: Video };
+
+export async function RedesignHome() {
+  const [{ t }, showcase, newest] = await Promise.all([
+    getMessages(),
+    listCategoryShowcase().catch(() => []),
+    listRecentlyPublished(RECENT).catch(() => []),
+  ]);
+  const { items: recent } = await presentMany(newest);
+  const label = (category: Parameters<typeof categoryKey>[0]) => t(categoryKey(category));
+
+  const cards: CategoryCard[] = showcase.map((entry) => {
+    const cover = pickCover(entry.items);
+    return {
+      category: entry.category,
+      label: label(entry.category),
+      countLabel: t(entry.count === 1 ? 'rd.categories.one' : 'rd.categories.count', { count: entry.count }),
+      href: categoryHref(entry.category),
+      cover: cover?.file ? { file: cover.file, alt: cover.title } : null,
+    };
+  });
+  const featured = featuredCategories(showcase);
+
+  return (
+    <div className="pb-6">
+      {/* ── hero ─────────────────────────────────────────────────────────── */}
+      <section aria-labelledby="rd-hero-title" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        <div className="rd-hero rd-on-dark relative overflow-hidden rounded-[2rem] px-6 py-20 text-center shadow-lg sm:py-28">
+          {/* A quiet arch, drawn in gold, behind the words. */}
+          <span aria-hidden className="pointer-events-none absolute inset-x-[12%] top-8 bottom-0 rounded-t-full border border-b-0 border-[var(--rd-gold)]/50" />
+          <div className="relative mx-auto max-w-3xl">
+            <p className="text-sm font-medium tracking-[0.18em] text-[var(--rd-on-dark)] uppercase">{t('site.name')}</p>
+            <h1 id="rd-hero-title" className="mt-4 font-display text-4xl leading-tight font-medium text-white sm:text-6xl">{t('rd.hero.title')}</h1>
+            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--rd-on-dark)]">{t('rd.hero.subtitle')}</p>
+            {/* A plain GET form: works without JavaScript, lands on the archive's own search. */}
+            <form action="/portal" method="get" role="search" aria-label={t('rd.hero.searchLabel')} className="mx-auto mt-9 flex max-w-xl items-center gap-2 rounded-full bg-[var(--rd-card)] p-1.5 shadow-md">
+              <label htmlFor="rd-hero-q" className="sr-only">{t('rd.hero.searchLabel')}</label>
+              <Search size={18} className="ms-3 shrink-0 text-[var(--rd-muted)]" aria-hidden />
+              <input id="rd-hero-q" name="q" type="search" dir="auto" required placeholder={t('rd.hero.searchHint')}
+                className="min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-2 text-[var(--rd-text)]" />
+              <button type="submit" className="rd-cta inline-flex min-h-11 shrink-0 items-center rounded-full px-6 font-medium">{t('rd.hero.searchButton')}</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      {/* ── categories ───────────────────────────────────────────────────── */}
+      <section aria-labelledby="rd-categories" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
+        <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="rd-categories" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.categories.heading')}</h2>
+            <p className="mt-1 text-[var(--rd-muted)]">{t('rd.categories.intro')}</p>
+          </div>
+        </div>
+        <span aria-hidden className="mb-6 block h-px w-24 bg-[var(--rd-gold)]" />
+        <CategorySlider cards={cards} />
+      </section>
+
+      {/* ── recently added ───────────────────────────────────────────────── */}
+      {recent.length > 0 && (
+        <section aria-labelledby="rd-recent" className="mt-14 bg-[var(--rd-tint)] py-14">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="mb-8 flex flex-wrap items-baseline justify-between gap-3">
+              <h2 id="rd-recent" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.recent.heading')}</h2>
+              <Link href="/portal" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-[var(--rd-saffron-hover)] underline-offset-4 hover:underline">
+                {t('rd.recent.all')}<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />
+              </Link>
+            </div>
+            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {recent.map((item) => {
+                const kind = mediaKind(item.file);
+                const Icon = MEDIA_ICON[kind];
+                return (
+                  <li key={item.id}>
+                    <Link href={`/portal/${item.id}`} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--rd-gold)]/60 bg-[var(--rd-card)] shadow-sm transition-shadow hover:shadow-md focus-visible:outline-offset-4">
+                      <span className="block aspect-[4/3] bg-[var(--rd-tint)] p-3">
+                        <span className="block h-full w-full overflow-hidden rounded-lg">
+                          <FilePreview file={item.file} alt={item.title} still fit="contain" />
+                        </span>
+                      </span>
+                      <span className="flex flex-1 flex-col gap-2 p-4">
+                        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[var(--rd-indigo)]/20 bg-[var(--rd-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--rd-indigo)]">
+                          <Icon size={13} aria-hidden />{t(`rd.media.${kind}` as MessageKey)}
+                        </span>
+                        <span dir="auto" className="line-clamp-2 text-lg font-medium text-[var(--rd-indigo)] group-hover:underline">{item.title}</span>
+                        <span className="mt-auto text-sm text-[var(--rd-muted)]">
+                          {label(item.category)}{item.period ? <> · <bdi dir="auto">{item.period}</bdi></> : null}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {/* ── featured categories ──────────────────────────────────────────── */}
+      <section aria-labelledby="rd-featured" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
+        <h2 id="rd-featured" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.featured.heading')}</h2>
+        <span aria-hidden className="mt-2 mb-8 block h-px w-24 bg-[var(--rd-gold)]" />
+        <ul className="grid gap-6 md:grid-cols-3">
+          {featured.map((entry) => {
+            const cover = pickCover(entry.items);
+            return (
+              <li key={entry.category} className="rd-on-dark flex flex-col rounded-3xl bg-[var(--rd-indigo)] p-5 shadow-md">
+                <span className="block aspect-[4/3] overflow-hidden rounded-2xl border border-[var(--rd-gold)] bg-[var(--rd-indigo-2)]">
+                  {cover?.file ? <FilePreview file={cover.file} alt="" still /> : (
+                    <span aria-hidden className="flex h-full items-center justify-center text-[var(--rd-on-dark-muted)]"><ImageIcon size={36} /></span>
+                  )}
+                </span>
+                <h3 className="mt-5 text-2xl font-medium text-white">{label(entry.category)}</h3>
+                <p className="mt-2 flex-1 leading-relaxed text-[var(--rd-on-dark-muted)]">{t(`rd.category.${entry.category}` as MessageKey)}</p>
+                <Link href={categoryHref(entry.category)} className="rd-cta mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full px-5 font-medium">
+                  {t('rd.featured.cta', { category: label(entry.category) })}<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  );
+}

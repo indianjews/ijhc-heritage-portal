@@ -11,6 +11,7 @@ import { getContributor } from '@/lib/contributors';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
 import { REVIEW_QUEUE_STATUSES } from './status';
+import { CATEGORIES } from '@/lib/types';
 import type { ReviewDraftPayload } from './draft-schema';
 import { verifyReceipt } from './receipt';
 import { inTreeOrder } from '@/lib/fields/registry';
@@ -331,6 +332,21 @@ export async function listRecentlyPublished(limit = 8): Promise<(Item & { file: 
   return (data ?? []).map(({ item_files, ...item }) => ({
     ...(item as Item),
     file: primaryFile(item_files as FileRow[]),
+  }));
+}
+
+/**
+ * For the redesign preview's home page: each fixed category with how many
+ * public records it holds and its newest public records (to find a picture
+ * for its card). Public rows only, as the portal reads them.
+ */
+export async function listCategoryShowcase(perCategory = 12): Promise<{ category: ItemCategory; count: number; items: (Item & { file: ItemFile | null })[] }[]> {
+  return Promise.all(CATEGORIES.map(async (category) => {
+    const [count, items] = await Promise.all([
+      countPublishedItems({ category }).catch(() => 0),
+      listPublishedItems({ category, limit: perCategory }).catch(() => []),
+    ]);
+    return { category, count, items };
   }));
 }
 

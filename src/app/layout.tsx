@@ -17,6 +17,10 @@ import { cookies } from 'next/headers';
 import { getMessages } from '@/lib/i18n';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import { ProblemListener } from '@/components/problem-listener';
+import { PreviewBar } from '@/components/redesign/preview-bar';
+import { RedesignFooter } from '@/components/redesign/redesign-footer';
+import { RedesignFrame } from '@/components/redesign/redesign-frame';
+import { resolveUiPreview } from '@/lib/ui-preview-server';
 import './globals.css';
 
 /**
@@ -190,6 +194,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const { t, language, dir, catalogue } = await getMessages();
   const statsChoice = readChoice((await cookies()).get(STATS_COOKIE)?.value);
   const bucket = await currentBucket();
+  // Admin-only redesign preview: resolved on the server from the role AND the
+  // cookie; false for everyone else, whatever their browser sends.
+  const preview = await resolveUiPreview();
+  // The one main landmark on every page; pages must not add another.
+  // tabIndex -1 lets the skip link move keyboard focus here, not just scroll.
+  const page = (
+    <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
+      {children}
+    </main>
+  );
 
   return (
     <html lang={language.code} dir={dir} className={[
@@ -209,12 +223,37 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <MessagesProvider catalogue={catalogue}>
           <ProblemListener />
-          <Masthead />
-          {/* The one main landmark on every page; pages must not add another.
-              tabIndex -1 lets the skip link move keyboard focus here, not just scroll. */}
-          <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
-            {children}
-          </main>
+          {preview.isAdmin && <PreviewBar active={preview.active} />}
+          {preview.active ? (
+            <RedesignFrame header={<Masthead />} footer={<RedesignFooter t={t} />} classicFooter={<ClassicFooter t={t} />}>
+              {page}
+            </RedesignFrame>
+          ) : (
+            <>
+              <Masthead />
+              {page}
+              <ClassicFooter t={t} />
+            </>
+          )}
+        <Stats
+          measurementId={process.env.NEXT_PUBLIC_GA_ID?.trim() || null}
+          heatmapId={process.env.NEXT_PUBLIC_CLARITY_ID?.trim() || null}
+          initial={statsChoice}
+          bucket={bucket}
+        />
+        </MessagesProvider>
+      </body>
+    </html>
+  );
+}
+
+/**
+ * The classic footer and the blue band it closes with, unchanged; a component
+ * only so the admin-only redesign preview can swap it per page.
+ */
+function ClassicFooter({ t }: { t: Awaited<ReturnType<typeof getMessages>>['t'] }) {
+  return (
+    <>
         {/*
           The campaign's blue foot, flush against the bar it closes.
           
@@ -261,14 +300,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </p>
           </div>
         </footer>
-        <Stats
-          measurementId={process.env.NEXT_PUBLIC_GA_ID?.trim() || null}
-          heatmapId={process.env.NEXT_PUBLIC_CLARITY_ID?.trim() || null}
-          initial={statsChoice}
-          bucket={bucket}
-        />
-        </MessagesProvider>
-      </body>
-    </html>
+    </>
   );
 }

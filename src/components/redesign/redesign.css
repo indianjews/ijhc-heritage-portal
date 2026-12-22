@@ -1,0 +1,106 @@
+/*
+ * The "Modern Living Digital Museum" palette for the admin-only redesign
+ * preview. Everything is scoped under [data-ui-theme="redesign"], which only
+ * the server-gated RedesignFrame ever sets: the classic site never matches.
+ *
+ * 60% warm parchment (#FAF8F5 page, #F5EFE6 tint, #FFFFFF cards)
+ * 30% deep indigo   (#1B2A4A, hover #2A3F6E; body text #1F2937)
+ * 10% saffron       (#B8500E filled CTAs with white text, 5.0:1; hover #9A420B;
+ *                    saffron *text* is #9A420B, because #B8500E is 4.38:1 on the
+ *                    tint; bright #E07A22 only for lines/icons or under indigo
+ *                    text, never under white text)
+ * antique gold      (#C59B27) for 1px hairlines and card borders only, never text.
+ *
+ * The existing Tailwind tokens are re-pointed here, so the shared header and
+ * menus take the palette without a second copy of the navigation. Contrast of
+ * every pair is asserted in tests/unit/redesign-preview.test.tsx.
+ */
+[data-ui-theme="redesign"] {
+  --rd-bg: #faf8f5;
+  --rd-tint: #f5efe6;
+  --rd-card: #ffffff;
+  --rd-indigo: #1b2a4a;
+  --rd-indigo-2: #2a3f6e;
+  --rd-text: #1f2937;
+  --rd-muted: #4b5563;
+  --rd-saffron: #b8500e;
+  --rd-saffron-hover: #9a420b;
+  --rd-saffron-bright: #e07a22;
+  --rd-gold: #c59b27;
+  --rd-on-dark: #f5efe6;
+  --rd-on-dark-muted: #d6dce8;
+  --rd-ring-dark: #f2b36b;
+
+  /* The shared tokens, re-pointed. */
+  --color-paper: #faf8f5;
+  --color-paper-2: #f5efe6;
+  --color-paper-3: #efe6d8;
+  --color-surface: #f5efe6;
+  --color-surface-2: #efe6d8;
+  --color-ink: #1b2a4a;
+  --color-ink-2: #2a3f6e;
+  --color-ink-3: #2a3f6e;
+  --color-muted: #4b5563;
+  --color-placeholder: #5b6475;
+  --color-accent: #9a420b;
+  --color-accent-strong: #9a420b;
+  --color-accent-wash: #fbeee2;
+  --color-rule: #e8dfcf;
+  --color-rule-strong: #d9cbb2;
+  --color-control: #7a6e5d;
+  --color-primary: #1b2a4a;
+  --color-primary-strong: #2a3f6e;
+  --color-primary-wash: #e8ecf4;
+  --color-brand-blue: #1b2a4a;
+  --color-brand-blue-deep: #2a3f6e;
+  --color-brand-saffron: #e07a22;
+
+  background-color: var(--rd-bg);
+  color: var(--rd-text);
+}
+
+/* The header: parchment, with a gold hairline under it. */
+[data-ui-theme="redesign"] > header {
+  border-bottom: 1px solid var(--rd-gold);
+}
+
+/* The focus ring stays visible on the dark surfaces (hero, indigo cards, footer). */
+[data-ui-theme="redesign"] .rd-on-dark :focus-visible {
+  outline-color: var(--rd-ring-dark);
+}
+
+/* Filled saffron call to action: white text on #B8500E (5.0:1), #9A420B on hover (6.7:1). */
+[data-ui-theme="redesign"] .rd-cta {
+  background-color: var(--rd-saffron);
+  color: #ffffff;
+  transition: background-color 200ms ease;
+}
+[data-ui-theme="redesign"] .rd-cta:hover {
+  background-color: var(--rd-saffron-hover);
+}
+
+/*
+ * The hero: the synagogue photograph when public/images/hero-synagogue.jpg is
+ * present, always under a dark scrim; if it is missing the browser drops that
+ * layer and the indigo arch gradient underneath carries the section alone.
+ */
+[data-ui-theme="redesign"] .rd-hero {
+  background-color: var(--rd-indigo);
+  background-image:
+    linear-gradient(180deg, rgb(15 23 42 / 0.62) 0%, rgb(27 42 74 / 0.78) 55%, rgb(27 42 74 / 0.92) 100%),
+    url("/images/hero-synagogue.jpg"),
+    radial-gradient(120% 90% at 50% 0%, #2a3f6e 0%, #1b2a4a 55%, #121d35 100%);
+  background-size: cover, cover, cover;
+  background-position: center, center, center;
+}
+
+/* A slider that scrolls smoothly, unless the reader asked for less motion. */
+[data-ui-theme="redesign"] .rd-slider {
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-theme="redesign"] .rd-slider {
+    scroll-behavior: auto;
+  }
+}

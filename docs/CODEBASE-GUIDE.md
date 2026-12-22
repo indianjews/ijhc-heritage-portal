@@ -57,7 +57,11 @@ Also: the site is **light only** (no dark mode, anywhere); every user-facing str
 
 ```
 src/app/                      pages and API routes (App Router)
-  page.tsx                    home: hero, counts, "Recently added" (catalogued + published only)
+  page.tsx                    home: hero, counts, "Recently added" (catalogued + published only); for an administrator
+                              in the redesign preview it returns RedesignHome instead (see below)
+  layout.tsx                  lang/dir, skip link, the one <main>; reads resolveUiPreview(): an admin gets the
+                              PreviewBar (switch) above the header; with the preview active the header, <main>
+                              and footers go through RedesignFrame, which themes only the redesigned routes
   portal/page.tsx             public archive: search (every term ANDed; "quoted words" = one phrase;
                               a quote inside a word, as in ד"ר, is kept) + advanced filters (all in the URL);
                               `?person=` = every published record naming that contributor (`source`)
@@ -171,6 +175,16 @@ src/components/               presentational components; data arrives as props
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
   review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
+  redesign/                   the ADMIN-ONLY redesign preview (PR 1 of 2), self-contained so it can be
+                              promoted or deleted as one folder: preview-bar.tsx (the "Try new design" /
+                              "Back to classic design" switch → POST /api/ui-preview, router.refresh()),
+                              redesign-frame.tsx (client; usePathname → data-ui-theme="redesign" + the indigo
+                              footer on REDESIGN_ROUTES, classic elsewhere; same Masthead in both),
+                              redesign.css (palette, every selector scoped under [data-ui-theme="redesign"],
+                              re-points the shared Tailwind tokens), redesign-footer.tsx, redesign-home.tsx
+                              (hero + GET search to /portal?q=, category arch cards, newest records, three
+                              featured categories), category-slider.tsx (RTL-aware Previous/Next), home-model.ts
+                              (pure: pickCover, featuredCategories, mediaKind)
   staging/                    the Advanced Upload screens: drafts-list.tsx, workbench.tsx, tree-pane.tsx,
                               preview-pane.tsx, details-pane.tsx, dialogs.tsx (name, move, confirm, batch
                               details), modal.tsx (focus in, Tab trapped, Escape, focus back to the opener)
@@ -183,8 +197,12 @@ src/components/               presentational components; data arrives as props
   portal-filters.tsx, related-value.tsx     filters/chips and linked field values
 
 src/lib/
+  ui-preview.ts               the redesign gate, pure: cookie `ijhc_ui_preview`, isRedesignActive(role, cookie)
+                              = role === 'admin' && cookie === 'redesign', REDESIGN_ROUTES (['/'] for now)
+  ui-preview-server.ts        resolveUiPreview() (server-only, React cache per request): profile role + cookie
   items/queries.ts            ALL item reads (search/facets in portal-facets.ts, queue order in
-                              review-order.ts, duplicates/retry reads re-exported); listReviewQueue also reads
+                              review-order.ts, duplicates/retry reads re-exported; listCategoryShowcase for the
+                              redesign home: per fixed category, its public count and newest records); listReviewQueue also reads
                               `confidence` and, as the expert's session, each row's contributor name, batch name
                               and folder path in three chunked lookups (a refused lookup leaves them null)
   items/mutations.ts          ALL item writes (create, review decision, drafts, bulk, collector,
@@ -301,6 +319,7 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | Path | What it does | Guard |
 |---|---|---|
 | `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
+| `POST /api/ui-preview` `{mode?: classic \| redesign}` | sets the administrator's own design-preview cookie (`ijhc_ui_preview`, HttpOnly, SameSite=Lax, 180 days); without `mode` it toggles. The cookie is a preference only: every page re-checks the role on the server (`resolveUiPreview`) | admin only: 401 signed out, 403 everyone else (experts and pending included) |
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for signed-in experts | public, Zod |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler, `reviewRecord`); publishing needs a category. Bulk takes `adoptAiCategory` / `adoptAiOtherFields` (default false): the route re-reads each record and fills only **empty** fields (null or whitespace; tags only when none chosen) from its primary reading when it `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`): category; then description, community, language, period, origin, tags already in the vocabulary (never new terms), and the AI's catalogue rows. What was filled is recorded as `item_events.changes.ai_filled`. The screen asks for an explicit confirmation checkbox, then offers two equal buttons (fill / don't fill other fields); `GET` gives each row's usable `suggestedCategory` | expert; accepted records need the 0036 rule |
