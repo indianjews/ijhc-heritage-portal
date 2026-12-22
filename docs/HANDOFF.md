@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 22.12.2026 (PR #30)
+Updated: 22.12.2026 (PR #31)
 
 ## Current status
 
-- **`master`:** PRs #18–#29 are merged. PR #30 (`features/redesign-preview-home`)
+- **`master`:** PRs #18–#30 are merged. PR #31 (`features/redesign-preview-portal`)
   is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29 and #30 add none.
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#31 add none.
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -23,13 +23,26 @@ Updated: 22.12.2026 (PR #30)
   list and the workbench say so calmly (503) and the rest of `/archive-upload` works. No new bucket, Storage policy or pg_cron job: staging
   lives under `staging/` in the private `heritage` bucket, and the existing
   `gdrive-import` job also copies staging drafts' Drive files.
-- **Manual step (PR #30, optional):** add the hero photograph at
+- **Manual step (PRs #30/#31, optional):** add the hero photograph at
   `public/images/hero-synagogue.jpg` (see `docs/RUNBOOK.md` → "The admin-only
   redesign preview"); without it the hero shows its indigo gradient.
 
 ## Last 5 PRs
 
-- **PR #30 — Admin-only public redesign preview, PR 1 of 2: shell + home page** *(open)*
+- **PR #31 — Admin-only public redesign preview, PR 2 of 2: `/portal`** *(open)*
+  - `REDESIGN_ROUTES` = `/` and `/portal` (exactly; record pages stay classic). The
+    same server gate; non-admins get the classic `/portal` byte for byte (tested).
+  - Redesigned search: "Back to Home", an explicit Home link in the header (via
+    `useRedesign()` in `PrimaryNav`), a faceted sidebar (Category, Media type,
+    Period, Tags, Community; counts from `getPortalFacetOptions`, folding behind
+    one toggle below `lg`), a search combobox with tag suggestions, saffron
+    filter pills with "Clear all", a 3/2/1-column grid of uniform 4:3 cards
+    drawn per media type with tag chips that toggle, pagination and an empty
+    state. The URL is the state; classic parameter names.
+  - `FacetFilters.keywords` (several tags ANDed via repeated `keyword`), sent only
+    by the redesign. Hero photograph is now an `<img>` (`object-cover`, high
+    priority, fades in; missing → gradient).
+- **PR #30 — Admin-only public redesign preview, PR 1 of 2: shell + home page**
   - Gate: `isRedesignActive = role === 'admin' && cookie ijhc_ui_preview === 'redesign'`,
     resolved on the server per request (`resolveUiPreview`); `POST /api/ui-preview`
     (admin only: 401/403) sets the HttpOnly cookie. Everyone else gets the classic
@@ -88,26 +101,15 @@ Updated: 22.12.2026 (PR #30)
     `/archive-upload#drive-import`; `/review` and the status page link there.
   - No API, migration or worker change. `drive-import-flow.tsx` was replaced by
     `drive-import-section.tsx`; four strings it alone used were removed.
-- **PR #26 — Background Google Drive folder import (experts and admins)**
-  - The Drive import screen (now part of `/archive-upload`, PR #27): paste a shared folder link → check (counts, a table
-    and CSV of files that cannot be imported, with plain reasons) → batch
-    answers → start; the page can then be closed. Items are grouped by the
-    archive-upload naming rules.
-  - Only `drive.google.com` folder links are accepted and only the id kept;
-    only `www.googleapis.com/drive/v3/` is fetched, with the server-only
-    `GOOGLE_DRIVE_API_KEY`. Start walks the folder again on the server.
-  - `gdrive_import_items` (0050) + `/api/cron/process-gdrive-import`: stream each
-    file into Storage, then `createItem` as the archive upload does (AI reading
-    queued). 403/404 permanent; 5xx/network back to the queue, 3 attempts, one
-    try per item per run.
-  - `/review/upload-status`: Drive badge, import progress, skipped/failed CSV;
-    an importing batch stays in the main list.
 ## Known gaps / open items
 
-- **Redesign preview:** only `/` is redesigned so far; the category cards read
-  each category's count and newest 12 public records (8 queries, admins in the
-  preview only). The header is the classic navigation in the new palette, not a
-  new layout.
+- **Redesign preview:** `/` and `/portal` are redesigned; record pages and the
+  rest stay classic. The home category cards read each category's count and
+  newest 12 public records (8 queries, admins in the preview only). The header
+  is the classic navigation in the new palette plus a Home link. `/portal` has no
+  sort order to choose (neither had the classic page). Tags in the sidebar and
+  suggestions are the tags the current results carry; several tags are ANDed.
+  Not yet seen by eye in a browser.
 
 - **The nightly `/api/cron/reread` still retries RECITATION failures** (≤ 5 a
   night, 3 tries each): it retries any failed reading. Translations
@@ -146,8 +148,8 @@ Updated: 22.12.2026 (PR #30)
 
 ## Next planned tasks
 
-1. PR 2 of 2 of the redesign preview: the archive search/browse (`/portal`) and
-   record pages in the new design (add them to `REDESIGN_ROUTES`).
+1. Review the redesign preview by eye (`/`, `/portal`, English and Hebrew, phone
+   and desktop) and decide on promoting it; record pages would be next.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

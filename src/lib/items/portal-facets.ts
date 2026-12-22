@@ -8,6 +8,12 @@ export type FacetFilters = Partial<Record<Facet, string>> & {
   to?: string;
   /** A contributor or collector name, matched whole against `source` and `collector_name`. */
   person?: string;
+  /**
+   * Several tags at once, all required (AND). Only the redesign preview's
+   * portal sends it (repeated `keyword` params); the classic page uses the
+   * single `keyword` facet and never sets this.
+   */
+  keywords?: string[];
 };
 export interface FacetRow {
   id: string;
@@ -85,6 +91,7 @@ export function personHref(name: string): string {
 export function matchesFacets(row: FacetRow, filters: FacetFilters, except?: Facet): boolean {
   if (!FACETS.every(key => key === except || !filters[key] || facetValues(row, key).some(v => v.value === filters[key]))) return false;
   if (!matchesPerson(row, filters.person)) return false;
+  if (filters.keywords?.length && !filters.keywords.every(term => row.keywords.includes(term))) return false;
   const from = validDay(filters.from);
   const to = validDay(filters.to);
   const day = row.reviewed_at?.slice(0, 10);
@@ -146,7 +153,7 @@ export function portalHref(key: string, value: string): string {
 }
 
 export function hasPortalFilters(filters: FacetFilters & { query?: string }): boolean {
-  return Boolean(filters.query?.trim() || filters.person?.trim() || FACETS.some(key => filters[key]) || validDay(filters.from) || validDay(filters.to));
+  return Boolean(filters.query?.trim() || filters.person?.trim() || FACETS.some(key => filters[key]) || validDay(filters.from) || validDay(filters.to) || filters.keywords?.length);
 }
 
 export function pagination(total: number, requested: string | undefined, size = 48) {

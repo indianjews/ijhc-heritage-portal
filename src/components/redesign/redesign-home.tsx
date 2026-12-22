@@ -7,6 +7,7 @@ import type { MessageKey } from '@/lib/i18n/messages';
 import { listCategoryShowcase, listRecentlyPublished } from '@/lib/items/queries';
 import { presentMany } from '@/lib/translate/render';
 import { CategorySlider, type CategoryCard } from './category-slider';
+import { HeroImage } from './hero-image';
 import { featuredCategories, mediaKind, pickCover, type MediaKind } from './home-model';
 
 /**
@@ -44,7 +45,9 @@ export async function RedesignHome() {
     <div className="pb-6">
       {/* ── hero ─────────────────────────────────────────────────────────── */}
       <section aria-labelledby="rd-hero-title" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-        <div className="rd-hero rd-on-dark relative overflow-hidden rounded-[2rem] px-6 py-20 text-center shadow-lg sm:py-28">
+        <div className="rd-hero rd-on-dark relative isolate overflow-hidden rounded-[2rem] px-6 py-20 text-center shadow-lg sm:py-28">
+          <HeroImage />
+          <span aria-hidden className="rd-hero-scrim absolute inset-0" />
           {/* A quiet arch, drawn in gold, behind the words. */}
           <span aria-hidden className="pointer-events-none absolute inset-x-[12%] top-8 bottom-0 rounded-t-full border border-b-0 border-[var(--rd-gold)]/50" />
           <div className="relative mx-auto max-w-3xl">

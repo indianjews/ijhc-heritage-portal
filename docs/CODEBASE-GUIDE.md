@@ -65,7 +65,8 @@ src/app/                      pages and API routes (App Router)
   portal/page.tsx             public archive: search (every term ANDed; "quoted words" = one phrase;
                               a quote inside a word, as in ד"ר, is kept) + advanced filters (all in the URL);
                               `?person=` = every published record naming that contributor (`source`)
-                              or collector (`collector_name`), whole name, case-insensitive
+                              or collector (`collector_name`), whole name, case-insensitive; for an
+                              administrator in the redesign preview it returns RedesignPortal instead
   portal/[id]/page.tsx        public record: media, fields (linked when shared), credit line (names
                               linked to ?person=; the Center is "the archive", never "©" owner, plus
                               the Terms' rights sentence), approver name, comments, "suggest a
@@ -175,7 +176,7 @@ src/components/               presentational components; data arrives as props
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
   review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
-  redesign/                   the ADMIN-ONLY redesign preview (PR 1 of 2), self-contained so it can be
+  redesign/                   the ADMIN-ONLY redesign preview (PRs #30 and #31), self-contained so it can be
                               promoted or deleted as one folder: preview-bar.tsx (the "Try new design" /
                               "Back to classic design" switch → POST /api/ui-preview, router.refresh()),
                               redesign-frame.tsx (client; usePathname → data-ui-theme="redesign" + the indigo
@@ -184,7 +185,21 @@ src/components/               presentational components; data arrives as props
                               re-points the shared Tailwind tokens), redesign-footer.tsx, redesign-home.tsx
                               (hero + GET search to /portal?q=, category arch cards, newest records, three
                               featured categories), category-slider.tsx (RTL-aware Previous/Next), home-model.ts
-                              (pure: pickCover, featuredCategories, mediaKind)
+                              (pure: pickCover, featuredCategories, mediaKind), hero-image.tsx (the optional
+                              public/images/hero-synagogue.jpg, object-cover, fades in, gone if missing),
+                              redesign-context.tsx (useRedesign(): true only inside RedesignFrame on a
+                              redesigned route; site-nav's PrimaryNav then adds an explicit Home link)
+    portal/                   the redesigned /portal: portal-model.ts (pure: the URL is the state; classic
+                              param names, repeated `keyword` = several tags ANDed; hrefWith/toggleHref/
+                              toggleKeywordHref/pageHref/activePills), redesign-portal.tsx (server: same
+                              queries as the classic page; facet counts from getPortalFacetOptions; "Back to
+                              Home", h1, sidebar of Category/Media type/Period/Tags/Community, search, saffron
+                              pills, status, grid, pagination, empty state), portal-search.tsx (ARIA combobox
+                              with ↓/↑/Enter/Escape; tag suggestions from the results' own tags; a GET form
+                              without JS), facet-section.tsx (h3 + disclosure, option links with counts, "Show
+                              all"), filter-drawer.tsx (one toggle below `lg`), result-card.tsx + result-media.tsx
+                              (4:3 frame per kind: photo mat, document page or parchment, audio waveform, video
+                              plate; metadata, indigo category pill, up to 3 tag chips that toggle)
   staging/                    the Advanced Upload screens: drafts-list.tsx, workbench.tsx, tree-pane.tsx,
                               preview-pane.tsx, details-pane.tsx, dialogs.tsx (name, move, confirm, batch
                               details), modal.tsx (focus in, Tab trapped, Escape, focus back to the opener)
@@ -200,7 +215,8 @@ src/lib/
   ui-preview.ts               the redesign gate, pure: cookie `ijhc_ui_preview`, isRedesignActive(role, cookie)
                               = role === 'admin' && cookie === 'redesign', REDESIGN_ROUTES (['/'] for now)
   ui-preview-server.ts        resolveUiPreview() (server-only, React cache per request): profile role + cookie
-  items/queries.ts            ALL item reads (search/facets in portal-facets.ts, queue order in
+  items/queries.ts            ALL item reads (search/facets in portal-facets.ts — FacetFilters.keywords: several
+                              tags ANDed, sent only by the redesigned search; queue order in
                               review-order.ts, duplicates/retry reads re-exported; listCategoryShowcase for the
                               redesign home: per fixed category, its public count and newest records); listReviewQueue also reads
                               `confidence` and, as the expert's session, each row's contributor name, batch name

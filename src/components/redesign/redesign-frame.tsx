@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { isRedesignRoute } from '@/lib/ui-preview';
+import { RedesignProvider } from './redesign-context';
 import './redesign.css';
 
 /**
@@ -12,7 +13,8 @@ import './redesign.css';
  * current path: the redesigned routes get `data-ui-theme="redesign"` and the
  * redesigned footer; every other page keeps the classic look. The header is
  * the same component in both (one navigation, never two that drift apart),
- * restyled by the scoped tokens in `redesign.css`.
+ * restyled by the scoped tokens in `redesign.css`; it adds an explicit Home
+ * link when the context says the page is redesigned.
  */
 export function RedesignFrame({ header, children, footer, classicFooter }: {
   header: ReactNode;
@@ -22,10 +24,12 @@ export function RedesignFrame({ header, children, footer, classicFooter }: {
 }) {
   const redesign = isRedesignRoute(usePathname());
   return (
-    <div data-ui-theme={redesign ? 'redesign' : undefined} className="flex flex-1 flex-col">
-      {header}
-      {children}
-      {redesign ? footer : classicFooter}
-    </div>
+    <RedesignProvider value={redesign}>
+      <div data-ui-theme={redesign ? 'redesign' : undefined} className="flex flex-1 flex-col">
+        {header}
+        {children}
+        {redesign ? footer : classicFooter}
+      </div>
+    </RedesignProvider>
   );
 }

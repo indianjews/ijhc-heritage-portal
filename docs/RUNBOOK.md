@@ -492,14 +492,19 @@ one run fails in between if they disagree.
 Administrators see a slim strip above the header with **Try new design** /
 **Back to classic design**. It sets their own `ijhc_ui_preview` cookie through
 `POST /api/ui-preview`; the server checks the role on every request, so no one
-else can turn it on (a pasted cookie does nothing). In this first part only the
-home page `/` is redesigned; other pages keep the classic look.
+else can turn it on (a pasted cookie does nothing). The home page `/` and the
+archive search `/portal` are redesigned; record pages (`/portal/[id]`), the
+work areas and every other page keep the classic look.
 
 **Hero photograph.** Drop a landscape JPEG (about 2400×1200, under 400 KB) at
-`public/images/hero-synagogue.jpg` and deploy. Until it is there, the hero shows
-the deep-indigo arch gradient: the CSS layers the photograph over the gradient,
-so a missing file just leaves the gradient. The photograph always sits under a
-dark scrim, so the white headline stays readable on any picture. If the
+`public/images/hero-synagogue.jpg` and deploy. It is drawn as an `<img>`
+(`object-cover`, centred, requested first, decorative) inside a frame whose size
+never depends on it, so it cannot move the page; it fades in once loaded. Until
+the file is there, or if it fails to load, the hero shows the deep-indigo arch
+gradient and no broken-image icon. The photograph always sits under a dark
+scrim, so the white headline stays readable on any picture. To check it: sign
+in as an administrator, switch to the new design, open `/` at phone and desktop
+widths, and confirm the headline and search are readable over the picture. If the
 photograph needs a credit line, add it under the hero search in
 `src/components/redesign/redesign-home.tsx`, as a string in both languages.
 
@@ -507,8 +512,15 @@ photograph needs a credit line, add it under the hero search in
 `src/lib/ui-preview.ts` to `[]` (admins keep the strip, but every page stays
 classic). Leftover cookies are harmless. **Remove it completely:** delete
 `src/components/redesign/`, `src/lib/ui-preview*.ts`, `src/app/api/ui-preview/`,
-the `preview.*`/`rd.*` strings, and the preview lines in `src/app/layout.tsx`
-and `src/app/page.tsx`.
+the `preview.*`/`rd.*` strings, the preview lines in `src/app/layout.tsx`,
+`src/app/page.tsx` and `src/app/portal/page.tsx`, the `useRedesign()` Home link in
+`src/components/site-nav.tsx`, and (optionally) the `keywords` list in
+`src/lib/items/portal-facets.ts`, which only the redesigned search sends.
+
+**The redesigned search** reads the same URL as the classic one (`q`, `category`,
+`kind`, `period`, `community`, `keyword`, `page`, …) plus repeated `keyword`
+params for several tags at once (all required). A non-admin opening such a link
+gets the classic page filtered by the first tag.
 
 ## Rollback triggers
 
