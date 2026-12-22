@@ -11,6 +11,8 @@ import { presentMany } from '@/lib/translate/render';
 import { frontDoor, WALL } from '@/lib/items/front-door';
 import { getMessages } from '@/lib/i18n';
 import { communityKey } from '@/lib/i18n/labels';
+import { RedesignHome } from '@/components/redesign/redesign-home';
+import { resolveUiPreview } from '@/lib/ui-preview-server';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getMessages();
@@ -46,6 +48,10 @@ export async function generateMetadata(): Promise<Metadata> {
 const RECENT = 8;
 
 export default async function Home() {
+  // The admin-only redesign preview (server-resolved: role AND cookie). Everyone
+  // else gets the classic front door below, unchanged.
+  if ((await resolveUiPreview()).active) return <RedesignHome />;
+
   const [items, counts, total, { t }, newest] = await Promise.all([
     /*
      * Enough to fill the wall with a hundred images, asked for once.

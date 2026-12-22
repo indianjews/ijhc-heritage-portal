@@ -487,6 +487,29 @@ one run fails in between if they disagree.
 
 ---
 
+## The admin-only redesign preview
+
+Administrators see a slim strip above the header with **Try new design** /
+**Back to classic design**. It sets their own `ijhc_ui_preview` cookie through
+`POST /api/ui-preview`; the server checks the role on every request, so no one
+else can turn it on (a pasted cookie does nothing). In this first part only the
+home page `/` is redesigned; other pages keep the classic look.
+
+**Hero photograph.** Drop a landscape JPEG (about 2400×1200, under 400 KB) at
+`public/images/hero-synagogue.jpg` and deploy. Until it is there, the hero shows
+the deep-indigo arch gradient: the CSS layers the photograph over the gradient,
+so a missing file just leaves the gradient. The photograph always sits under a
+dark scrim, so the white headline stays readable on any picture. If the
+photograph needs a credit line, add it under the hero search in
+`src/components/redesign/redesign-home.tsx`, as a string in both languages.
+
+**Turn it off for everyone at once:** revert the PR, or set `REDESIGN_ROUTES` in
+`src/lib/ui-preview.ts` to `[]` (admins keep the strip, but every page stays
+classic). Leftover cookies are harmless. **Remove it completely:** delete
+`src/components/redesign/`, `src/lib/ui-preview*.ts`, `src/app/api/ui-preview/`,
+the `preview.*`/`rd.*` strings, and the preview lines in `src/app/layout.tsx`
+and `src/app/page.tsx`.
+
 ## Rollback triggers
 
 Roll back if any of these is true:

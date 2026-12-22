@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 21.12.2026 (PR #29)
+Updated: 22.12.2026 (PR #30)
 
 ## Current status
 
-- **`master`:** PRs #18–#28 are merged. PR #29 (`features/staging-workbench-ui`)
+- **`master`:** PRs #18–#29 are merged. PR #30 (`features/redesign-preview-home`)
   is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PR #29 adds none.
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29 and #30 add none.
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -23,10 +23,27 @@ Updated: 21.12.2026 (PR #29)
   list and the workbench say so calmly (503) and the rest of `/archive-upload` works. No new bucket, Storage policy or pg_cron job: staging
   lives under `staging/` in the private `heritage` bucket, and the existing
   `gdrive-import` job also copies staging drafts' Drive files.
+- **Manual step (PR #30, optional):** add the hero photograph at
+  `public/images/hero-synagogue.jpg` (see `docs/RUNBOOK.md` → "The admin-only
+  redesign preview"); without it the hero shows its indigo gradient.
 
 ## Last 5 PRs
 
-- **PR #29 — Advanced Archive Upload, PR 2 of 2: the Staging Workbench UI** *(open)*
+- **PR #30 — Admin-only public redesign preview, PR 1 of 2: shell + home page** *(open)*
+  - Gate: `isRedesignActive = role === 'admin' && cookie ijhc_ui_preview === 'redesign'`,
+    resolved on the server per request (`resolveUiPreview`); `POST /api/ui-preview`
+    (admin only: 401/403) sets the HttpOnly cookie. Everyone else gets the classic
+    markup byte for byte, even with the cookie (tested).
+  - Admins get a slim strip above the header: "Try new design" / "Back to classic
+    design" (`role="status"` announcement, `router.refresh()`), on every page.
+  - With the preview on, `/` gets `data-ui-theme="redesign"` (parchment, indigo,
+    saffron, gold hairlines; tokens scoped in `redesign.css`, contrast asserted in
+    tests), the same header in the new palette, an indigo footer with all the
+    classic links, and the new home: hero with a GET search to `/portal?q=`, an
+    arch-card row of the 4 fixed categories (→ `/portal?category=`), the newest
+    published records, three featured categories. Other pages stay classic until
+    PR 2 (search and record pages).
+- **PR #29 — Advanced Archive Upload, PR 2 of 2: the Staging Workbench UI**
   - `/archive-upload` (experts/admins only; a windowed pending account sees the
     old screen unchanged): a "Saved staging drafts" list (source, status, counts,
     copy progress, last saved by/when, Continue, Delete with an alert dialog;
@@ -85,16 +102,12 @@ Updated: 21.12.2026 (PR #29)
     try per item per run.
   - `/review/upload-status`: Drive badge, import progress, skipped/failed CSV;
     an importing batch stays in the main list.
-- **PR #25 — Upload status: finished batches older than 3 days fold away**
-  - `partitionBatches(batches, now)` (`src/lib/batches/progress.ts`): anything
-    still waiting for the AI, or active in the last 72 h, stays in the main
-    list; finished batches older than that (including ones with unavailable or
-    failed items) go into a collapsed `<details>` "Older completed uploads (N)".
-    An unreadable activity time keeps a batch in view.
-  - `readUploadStatus` gives each batch a `lastActivityAt` (created, last queue
-    run, items added, readings created or claimed). Nothing leaves `/review`.
-
 ## Known gaps / open items
+
+- **Redesign preview:** only `/` is redesigned so far; the category cards read
+  each category's count and newest 12 public records (8 queries, admins in the
+  preview only). The header is the classic navigation in the new palette, not a
+  new layout.
 
 - **The nightly `/api/cron/reread` still retries RECITATION failures** (≤ 5 a
   night, 3 tries each): it retries any failed reading. Translations
@@ -133,13 +146,15 @@ Updated: 21.12.2026 (PR #29)
 
 ## Next planned tasks
 
-1. Apply `0051`, then try Advanced Upload end to end on production with a small
+1. PR 2 of 2 of the redesign preview: the archive search/browse (`/portal`) and
+   record pages in the new design (add them to `REDESIGN_ROUTES`).
+2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).
-2. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
+3. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.
-3. Watch the `problems` log for RECITATION after PR #22: a scan that every
+4. Watch the `problems` log for RECITATION after PR #22: a scan that every
    model recites is now one clear failure, to be catalogued by hand.
-4. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
+5. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
    against the observed throughput.
