@@ -69,6 +69,12 @@
   outline-color: var(--rd-ring-dark);
 }
 
+/* Inside a filled saffron pill the ring is white and drawn inside the control (5.0:1 on #B8500E). */
+[data-ui-theme="redesign"] .rd-on-saffron :focus-visible {
+  outline-color: #ffffff;
+  outline-offset: -3px;
+}
+
 /* Filled saffron call to action: white text on #B8500E (5.0:1), #9A420B on hover (6.7:1). */
 [data-ui-theme="redesign"] .rd-cta {
   background-color: var(--rd-saffron);
@@ -80,18 +86,22 @@
 }
 
 /*
- * The hero: the synagogue photograph when public/images/hero-synagogue.jpg is
- * present, always under a dark scrim; if it is missing the browser drops that
- * layer and the indigo arch gradient underneath carries the section alone.
+ * The hero. Its ground is the indigo arch gradient; the photograph
+ * (public/images/hero-synagogue.jpg, HeroImage) is an <img> laid over it with
+ * object-cover, and .rd-hero-scrim lies over both, so white type stays above
+ * 4.5:1 on any picture. Without the photograph the gradient is the hero.
  */
 [data-ui-theme="redesign"] .rd-hero {
   background-color: var(--rd-indigo);
-  background-image:
-    linear-gradient(180deg, rgb(15 23 42 / 0.62) 0%, rgb(27 42 74 / 0.78) 55%, rgb(27 42 74 / 0.92) 100%),
-    url("/images/hero-synagogue.jpg"),
-    radial-gradient(120% 90% at 50% 0%, #2a3f6e 0%, #1b2a4a 55%, #121d35 100%);
-  background-size: cover, cover, cover;
-  background-position: center, center, center;
+  background-image: radial-gradient(120% 90% at 50% 0%, #2a3f6e 0%, #1b2a4a 55%, #121d35 100%);
+}
+[data-ui-theme="redesign"] .rd-hero-scrim {
+  background-image: linear-gradient(180deg, rgb(15 23 42 / 0.62) 0%, rgb(27 42 74 / 0.78) 55%, rgb(27 42 74 / 0.92) 100%);
+}
+
+/* Navigation targets at least 44px tall in the redesigned header. */
+[data-ui-theme="redesign"] > header nav a {
+  min-height: 2.75rem;
 }
 
 /* A slider that scrolls smoothly, unless the reader asked for less motion. */

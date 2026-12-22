@@ -13,6 +13,8 @@ import { CATEGORIES, COMMUNITIES, type Community, type ItemCategory } from '@/li
 import { getMessages } from '@/lib/i18n';
 import { presentMany } from '@/lib/translate/render';
 import { listItemsByContributor } from '@/lib/items/queries';
+import { RedesignPortal } from '@/components/redesign/portal/redesign-portal';
+import { resolveUiPreview } from '@/lib/ui-preview-server';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getMessages();
@@ -27,6 +29,9 @@ function one(value: string | string[] | undefined): string | undefined {
 
 export default async function PortalPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
+  // The admin-only redesign preview (server-resolved: role AND cookie). Everyone
+  // else gets the classic page below, unchanged.
+  if ((await resolveUiPreview()).active) return <RedesignPortal params={params} />;
 
   const query = one(params.q);
   const categoryParam = one(params.category);

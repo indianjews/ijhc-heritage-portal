@@ -17,7 +17,8 @@ import {
   FolderUp,
   UserPlus,
   Users,
-  Video, Activity, CopyCheck } from 'lucide-react';
+  Video, Activity, CopyCheck, House as HomeIcon } from 'lucide-react';
+import { useRedesign } from '@/components/redesign/redesign-context';
 import type { Profile } from '@/lib/types';
 import { useMessages } from '@/lib/i18n/provider';
 
@@ -67,9 +68,12 @@ const PRIMARY = [
 export function PrimaryNav({ layout, archiveUpload = false }: { layout: Layout; archiveUpload?: boolean }) {
   const t = useMessages();
   const pathname = usePathname();
-  const links = archiveUpload
+  // The admin-only redesign preview adds an explicit Home link; elsewhere this is false.
+  const redesign = useRedesign();
+  const base = archiveUpload
     ? [PRIMARY[0], PRIMARY[1], { href: '/archive-upload', key: 'nav.archiveUpload', icon: FolderUp } as const, PRIMARY[2]]
     : PRIMARY;
+  const links = redesign ? [{ href: '/', key: 'rd.nav.home', icon: HomeIcon } as const, ...base] : base;
   return (
     <nav
       aria-label={t('nav.main')}
@@ -78,7 +82,7 @@ export function PrimaryNav({ layout, archiveUpload = false }: { layout: Layout; 
       {links.map(({ href, key, icon: Icon }) => {
         // /upload has archive sub-paths (e.g. /upload/recording) that belong to
       // ArchiveNav; use exact match so they don't keep the contribute link lit.
-      const current = href === '/upload' ? pathname === href : pathname.startsWith(href);
+      const current = href === '/upload' || href === '/' ? pathname === href : pathname.startsWith(href);
         return (
           <Link
             key={href}

@@ -28,11 +28,12 @@ export function isRedesignActive(role: string | null | undefined, cookie: string
 }
 
 /**
- * The pages that have a redesigned version so far. PR 2 adds the archive's
- * search and record pages; every other page keeps the classic look even while
- * the preview is on (the admin bar is there to switch back).
+ * The pages that have a redesigned version: the home page and the archive's
+ * search (`/portal`, exactly — record pages `/portal/[id]` stay classic). Every
+ * other page keeps the classic look even while the preview is on (the admin
+ * bar is there to switch back).
  */
-export const REDESIGN_ROUTES: readonly string[] = ['/'];
+export const REDESIGN_ROUTES: readonly string[] = ['/', '/portal'];
 
 export function isRedesignRoute(pathname: string | null | undefined): boolean {
   return pathname != null && REDESIGN_ROUTES.includes(pathname);
