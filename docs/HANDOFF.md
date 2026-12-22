@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 22.12.2026 (PR #31)
+Updated: 22.12.2026 (PR #32)
 
 ## Current status
 
-- **`master`:** PRs #18–#30 are merged. PR #31 (`features/redesign-preview-portal`)
-  is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#31 add none.
+- **`master`:** PRs #18–#31 are merged. PR #32 (`features/redesign-preview-portal`,
+  the hero photograph) is open.
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#32 add none.
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -23,13 +23,19 @@ Updated: 22.12.2026 (PR #31)
   list and the workbench say so calmly (503) and the rest of `/archive-upload` works. No new bucket, Storage policy or pg_cron job: staging
   lives under `staging/` in the private `heritage` bucket, and the existing
   `gdrive-import` job also copies staging drafts' Drive files.
-- **Manual step (PRs #30/#31, optional):** add the hero photograph at
-  `public/images/hero-synagogue.jpg` (see `docs/RUNBOOK.md` → "The admin-only
-  redesign preview"); without it the hero shows its indigo gradient.
+- **Hero photograph: added (PR #32).** `public/images/hero-synagogue.jpg`
+  (1920×1080, 380 KB). Still to do: look at it on `/` as an administrator in the
+  preview, at phone and desktop widths (`docs/RUNBOOK.md` → "The admin-only
+  redesign preview").
 
 ## Last 5 PRs
 
-- **PR #31 — Admin-only public redesign preview, PR 2 of 2: `/portal`** *(open)*
+- **PR #32 — Hero photograph: renamed to `hero-synagogue.jpg` and sized for the web** *(open)*
+  - The upload committed straight to `master` (`hero-synagogue.jpeg`, 2688×1512,
+    quality 100, 3.3 MB) becomes `public/images/hero-synagogue.jpg`, the path
+    `HeroImage` already uses: 1920×1080, quality 72, progressive, sRGB, metadata
+    stripped, 380 KB. No code change.
+- **PR #31 — Admin-only public redesign preview, PR 2 of 2: `/portal`**
   - `REDESIGN_ROUTES` = `/` and `/portal` (exactly; record pages stay classic). The
     same server gate; non-admins get the classic `/portal` byte for byte (tested).
   - Redesigned search: "Back to Home", an explicit Home link in the header (via
@@ -90,17 +96,7 @@ Updated: 22.12.2026 (PR #31)
   - `/api/staging/drafts/*`: list, create, confirm, get, PATCH (409 with who saved
     last), delete (+ Storage), preview (signed Storage URL), CSV, publish
     (resumable, item claims, `createItem` with the expert's category and terms).
-- **PR #27 — One archive upload screen: Google Drive folder on top, local files below**
-  - `/archive-upload` for experts/admins: `#drive-import` (3-step overview,
-    collapsed guide, link → Check folder, results, CSV, "Clear Drive folder"),
-    then "Or upload files from this device", then ONE batch form and submit for
-    both. A checked folder locks the local picker and local files lock the Drive
-    check; the batch answers survive switching.
-  - A windowed pending account keeps the local upload only (the Drive routes
-    refuse it). `/review/import-drive` is now a guarded redirect to
-    `/archive-upload#drive-import`; `/review` and the status page link there.
-  - No API, migration or worker change. `drive-import-flow.tsx` was replaced by
-    `drive-import-section.tsx`; four strings it alone used were removed.
+
 ## Known gaps / open items
 
 - **Redesign preview:** `/` and `/portal` are redesigned; record pages and the
@@ -149,7 +145,8 @@ Updated: 22.12.2026 (PR #31)
 ## Next planned tasks
 
 1. Review the redesign preview by eye (`/`, `/portal`, English and Hebrew, phone
-   and desktop) and decide on promoting it; record pages would be next.
+   and desktop, now with the hero photograph) and decide on promoting it;
+   record pages would be next.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).
