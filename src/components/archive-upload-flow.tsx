@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, FileText, FolderUp, Loader2, Plus, Sparkle
 import { buttonClass } from '@/components/primitives';
 import { Dropzone } from '@/components/dropzone';
 import { DriveImportSection, type CheckedFolder } from '@/components/drive-import-section';
+import { AttributionPicker, type AttributedUser } from '@/components/attribution-picker';
 import { DraftsList } from '@/components/staging/drafts-list';
 import { call, withConcurrency, workbenchUrl } from '@/lib/staging/client';
 import { MAX_LOCAL_FILES, folderPathOf } from '@/lib/staging/seed';
@@ -69,6 +70,9 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const [creditRequired, setCreditRequired] = useState<boolean | null>(null);
   const [collectorName, setCollectorName] = useState('');
   const [consented, setConsented] = useState(false);
+  // Experts and administrators only (0052): the donor this Collection Upload is for.
+  const [attributed, setAttributed] = useState<AttributedUser | null>(null);
+  const attributedUserId = expert ? attributed?.id ?? null : null;
   const [showErrors, setShowErrors] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
@@ -255,7 +259,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     setStaging({ phase: 'creating', done: 0, total: 0 });
     try {
       const answer = await call<{ draftId: string }>('/api/staging/drafts', {
-        method: 'POST', body: JSON.stringify({ source: 'google_drive', url: drive.url, metadata: draftMetadata() }),
+        method: 'POST', body: JSON.stringify({ source: 'google_drive', url: drive.url, metadata: draftMetadata(), ...(attributedUserId ? { attributedUserId } : {}) }),
       });
       if (!answer.ok) { setStagingError(answer.message || t('error.didNotGoThrough')); setStaging(null); return; }
       router.push(workbenchUrl(answer.data.draftId));
@@ -281,7 +285,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
         return { name: entry.name, relativePath: entry.relativePath, type: mediaType(entry), size: entry.file.size, ...(text !== undefined ? { text } : {}) };
       }));
       const answer = await call<{ draftId: string; uploads: { fileId: string; path: string; token: string; fileName: string; folderPath: string }[] }>('/api/staging/drafts', {
-        method: 'POST', body: JSON.stringify({ source: 'browser', title: (batchName.trim() || suggestedName).slice(0, 200), metadata: draftMetadata(), files }),
+        method: 'POST', body: JSON.stringify({ source: 'browser', title: (batchName.trim() || suggestedName).slice(0, 200), metadata: draftMetadata(), ...(attributedUserId ? { attributedUserId } : {}), files }),
       });
       if (!answer.ok) { setStagingError(answer.message || t('error.didNotGoThrough')); setStaging(null); return; }
       const byPlace = new Map(picked.map((entry) => [`${folderPathOf(entry.relativePath)}\n${entry.name}`, entry]));
@@ -318,6 +322,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
         body: JSON.stringify({
           url: drive.url, period: periodUnknown ? undefined : period.trim(), periodUnknown, creditRequired,
           collectorName: creditRequired ? collectorName.trim() : undefined, consentVersion,
+          ...(attributedUserId ? { attributedUserId } : {}),
         }),
       });
       const result = await response.json().catch(() => null);
@@ -343,7 +348,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
       if (!batchId.current) {
         const response = await fetch('/api/archive-batches', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: batchName.trim() || suggestedName }),
+          body: JSON.stringify({ name: batchName.trim() || suggestedName, ...(attributedUserId ? { attributedUserId } : {}) }),
         });
         const result = await response.json().catch(() => null);
         if (!result?.ok) {
@@ -558,6 +563,13 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
             </div>
           )}
         </fieldset>
+
+        {/* Experts and administrators: whose account the items will belong to (their My Space). */}
+        {expert && (
+          <div className="rounded-lg border border-rule bg-paper-2 p-3">
+            <AttributionPicker value={attributed} onChange={setAttributed} disabled={running} />
+          </div>
+        )}
 
         <div>
           <label className="flex min-h-11 cursor-pointer items-start gap-3">

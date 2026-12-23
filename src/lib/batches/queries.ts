@@ -28,6 +28,8 @@ export interface BatchItemRow {
 export interface BatchProgress {
   batch: ArchiveBatch;
   uploader: string | null;
+  /** The donor the batch is attributed to (0052), with a name to show. */
+  attributed: { id: string; name: string | null; email: string } | null;
   total: number;
   done: number;
   waiting: number;
@@ -111,12 +113,16 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     }
   }
 
-  const creators = [...new Set(batches.map((b) => b.created_by as string | null).filter((id): id is string => Boolean(id)))];
+  const creators = [...new Set(batches.flatMap((b) => [b.created_by as string | null, (b.attributed_user_id as string | null) ?? null]).filter((id): id is string => Boolean(id)))];
   const names = new Map<string, string>();
+  const people = new Map<string, { id: string; name: string | null; email: string }>();
   if (creators.length) {
     const { data, error } = await db.from('profiles').select('id, full_name, email').in('id', creators);
     if (error) throw error;
-    for (const p of data ?? []) names.set(p.id as string, (p.full_name as string | null) || (p.email as string));
+    for (const p of data ?? []) {
+      names.set(p.id as string, (p.full_name as string | null) || (p.email as string));
+      people.set(p.id as string, { id: p.id as string, name: (p.full_name as string | null)?.trim() || null, email: p.email as string });
+    }
   }
 
   const byBatch = new Map<string, BatchItemRow[]>();
@@ -143,6 +149,7 @@ export async function readUploadStatus(): Promise<UploadStatus> {
     return {
       batch,
       uploader: batch.created_by ? names.get(batch.created_by) ?? null : null,
+      attributed: batch.attributed_user_id ? people.get(batch.attributed_user_id) ?? { id: batch.attributed_user_id, name: null, email: '' } : null,
       total: rows.length,
       done: rows.filter((r) => r.state === 'done').length,
       waiting: rows.filter((r) => r.state === 'waiting').length,

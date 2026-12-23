@@ -225,7 +225,7 @@ describe('POST /api/archive-batches', () => {
     m.uploader = { profile: { ...person('pending'), id: 'p-1' }, access: 'window' };
     const res = await post({ name: '  Box 1 ' });
     expect(res.status).toBe(201);
-    expect(m.create).toHaveBeenCalledWith({ name: 'Box 1', createdBy: 'p-1' });
+    expect(m.create).toHaveBeenCalledWith({ name: 'Box 1', createdBy: 'p-1', attributedUserId: null });
     expect((await post({ name: '' })).status).toBe(400);
   });
 });

@@ -9,6 +9,7 @@ import { cardErrors } from '@/lib/items/bulk-upload';
 import type { DraftMetadata } from '@/lib/staging/schema';
 import { cn } from '@/lib/utils';
 import { Modal } from './modal';
+import { AttributionPicker, type AttributedUser } from '@/components/attribution-picker';
 
 const inputClass = 'min-h-11 w-full rounded-lg border border-control bg-paper px-3 py-2 text-start';
 
@@ -99,9 +100,9 @@ export function ConfirmDialog({ title, body, confirmLabel, danger = false, onCon
 }
 
 /** The /archive-upload batch answers, for the whole draft: dating, copyright and collector, consent. */
-export function BatchDetailsDialog({ initial, consentVersion, readOnly, onApply, onClose }: {
-  initial: DraftMetadata; consentVersion: string; readOnly: boolean;
-  onApply: (metadata: DraftMetadata) => void; onClose: () => void;
+export function BatchDetailsDialog({ initial, initialAttribution = null, consentVersion, readOnly, onApply, onClose }: {
+  initial: DraftMetadata; initialAttribution?: AttributedUser | null; consentVersion: string; readOnly: boolean;
+  onApply: (metadata: DraftMetadata, attribution: AttributedUser | null) => void; onClose: () => void;
 }) {
   const t = useMessages();
   const id = useId();
@@ -110,6 +111,7 @@ export function BatchDetailsDialog({ initial, consentVersion, readOnly, onApply,
   const [creditRequired, setCreditRequired] = useState<boolean | null>(initial.creditRequired ?? null);
   const [collectorName, setCollectorName] = useState(initial.collectorName ?? '');
   const [consented, setConsented] = useState(Boolean(initial.consentVersion));
+  const [attribution, setAttribution] = useState<AttributedUser | null>(initialAttribution);
   const errors = cardErrors({ fileCount: 1, youtubeUrl: '', period, periodUnknown, creditRequired, collectorName });
   const err = (field: keyof typeof errors) => (errors[field] ? t(errors[field] as MessageKey) : null);
 
@@ -120,7 +122,7 @@ export function BatchDetailsDialog({ initial, consentVersion, readOnly, onApply,
       ...(creditRequired !== null ? { creditRequired } : {}),
       ...(creditRequired && collectorName.trim() ? { collectorName: collectorName.trim() } : {}),
       ...(consented ? { consentVersion: initial.consentVersion || consentVersion } : {}),
-    });
+    }, attribution);
   }
 
   return (
@@ -170,6 +172,8 @@ export function BatchDetailsDialog({ initial, consentVersion, readOnly, onApply,
             <Link href="/handling" className="underline underline-offset-2" target="_blank">{t('bulk.consentLink')}</Link>
           </span>
         </label>
+        {/* Whose account every published item will belong to (0052). */}
+        <AttributionPicker value={attribution} onChange={setAttribution} disabled={readOnly} />
         <div className="flex flex-wrap gap-3">
           {!readOnly && <button type="submit" className={buttonClass('primary')}>{t('staging.batch.apply')}</button>}
           <button type="button" className={buttonClass('quiet')} onClick={onClose}>{t(readOnly ? 'staging.dialog.close' : 'staging.dialog.cancel')}</button>

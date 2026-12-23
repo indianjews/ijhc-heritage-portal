@@ -17,7 +17,7 @@ import {
   FolderUp,
   UserPlus,
   Users,
-  Video, Activity, CopyCheck, House as HomeIcon } from 'lucide-react';
+  Video, Activity, CopyCheck, House as HomeIcon, UserRound } from 'lucide-react';
 import type { Profile } from '@/lib/types';
 import { useMessages } from '@/lib/i18n/provider';
 
@@ -103,9 +103,24 @@ export function PrimaryNav({ layout, archiveUpload = false }: { layout: Layout; 
 
 export function AccountNav({ profile, layout }: { profile: Profile | null; layout: Layout }) {
   const t = useMessages();
+  const pathname = usePathname();
 
   if (profile) {
     return (
+      <div className={layout === 'bar' ? 'flex items-center gap-1.5' : 'flex flex-col gap-2'}>
+      {/* Everything this person uploaded, or that was uploaded for them (0052). */}
+      <Link
+        href="/my-space"
+        aria-current={pathname === '/my-space' ? 'page' : undefined}
+        className={[
+          'flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-colors duration-200 hover:bg-surface hover:text-ink',
+          pathname === '/my-space' ? 'bg-surface-2 text-ink' : 'text-muted',
+          layout === 'bar' ? 'h-11 px-3.5 text-sm' : 'h-12 px-4',
+        ].join(' ')}
+      >
+        <UserRound size={16} strokeWidth={1.8} aria-hidden />
+        {t('nav.mySpace')}
+      </Link>
       <form action="/api/auth/signout" method="post">
         <button
           type="submit"
@@ -119,6 +134,7 @@ export function AccountNav({ profile, layout }: { profile: Profile | null; layou
           {t('nav.signOut')}
         </button>
       </form>
+      </div>
     );
   }
 

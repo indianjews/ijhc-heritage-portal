@@ -25,6 +25,8 @@ export interface DraftRow {
   drive_folder_id: string | null;
   drive_skipped: SkippedFile[];
   published_batch_id: string | null;
+  /** The donor the draft is uploaded for (0052); every published item takes it. */
+  attributed_user_id?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -120,11 +122,11 @@ export interface SignedUpload { fileId: string; path: string; token: string; fil
  * browser to Storage (staging/{draft}/…) by signed upload, never through the
  * app (Vercel's request size limit); confirmFiles then checks each arrived.
  */
-export async function createLocalDraft(input: { title: string; metadata?: DraftMetadata; files: LocalManifestFile[]; createdBy: string }) {
+export async function createLocalDraft(input: { title: string; metadata?: DraftMetadata; files: LocalManifestFile[]; createdBy: string; attributedUserId?: string | null }) {
   const draftId = crypto.randomUUID();
   const seed = seedFromLocal(draftId, input.files);
   if (!seed.tree.items.length) return { draftId: null, uploads: [], skipped: seed.skipped };
-  await insertDraft({ id: draftId, title: input.title, source: 'browser', metadata: input.metadata ?? {}, created_by: input.createdBy });
+  await insertDraft({ id: draftId, title: input.title, source: 'browser', metadata: input.metadata ?? {}, created_by: input.createdBy, ...(input.attributedUserId ? { attributed_user_id: input.attributedUserId } : {}) });
   try {
     await insertTree(draftId, seed.tree);
     const bucket = createAdminSupabase().storage.from('heritage');
@@ -151,7 +153,7 @@ export async function createLocalDraft(input: { title: string; metadata?: DraftM
  * background by /api/cron/process-gdrive-import, so changes to the Drive
  * folder later cannot break the draft.
  */
-export async function createDriveDraft(input: { url: string; title?: string; metadata?: DraftMetadata; createdBy: string }) {
+export async function createDriveDraft(input: { url: string; title?: string; metadata?: DraftMetadata; createdBy: string; attributedUserId?: string | null }) {
   const plan = await inspectDriveFolder(input.url);
   const draftId = crypto.randomUUID();
   const seed = seedFromDrivePlan(draftId, plan);
@@ -159,6 +161,7 @@ export async function createDriveDraft(input: { url: string; title?: string; met
   await insertDraft({
     id: draftId, title: (input.title?.trim() || plan.rootName).slice(0, 200) || 'Google Drive', source: 'google_drive',
     metadata: input.metadata ?? {}, drive_folder_id: plan.folderId, drive_skipped: plan.skipped, created_by: input.createdBy,
+    ...(input.attributedUserId ? { attributed_user_id: input.attributedUserId } : {}),
   });
   try {
     await insertTree(draftId, seed.tree);
@@ -206,6 +209,12 @@ export async function saveDraft(draftId: string, expectedVersion: number, title:
   });
   if (error) throw error;
   return (data as number | null) ?? null;
+}
+
+/** Sets or clears the donor a draft is uploaded for (0052). Called after a save that passed its version check. */
+export async function setDraftAttribution(draftId: string, attributedUserId: string | null): Promise<void> {
+  const { error } = await createAdminSupabase().from('staging_drafts').update({ attributed_user_id: attributedUserId }).eq('id', draftId).eq('status', 'draft');
+  if (error) throw error;
 }
 
 /** Every object under staging/{draftId}/, removed. */

@@ -5,6 +5,7 @@ import { driveImporter } from '@/lib/gdrive/guard';
 import { driveErrorAnswer } from '@/lib/gdrive/errors';
 import { inspectDriveFolder, startDriveImport } from '@/lib/gdrive/import';
 import { DriveImportBody, importSettings } from '@/lib/gdrive/settings';
+import { userExists } from '@/lib/users/queries';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 
 /**
@@ -26,9 +27,12 @@ export async function POST(request: NextRequest) {
     const parsed = DriveImportBody.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
 
+    const attributedUserId = parsed.data.attributedUserId ?? null;
+    if (attributedUserId && !(await userExists(attributedUserId))) return fail(422, 'unknown_user', t('attr.err.unknownUser'));
+
     const plan = await inspectDriveFolder(parsed.data.url);
     if (!plan.items.length) return fail(409, 'nothing_to_import', t('gdrive.err.nothing'));
-    const { batchId, queued } = await startDriveImport(plan, importSettings(parsed.data, language.code), expert.id);
+    const { batchId, queued } = await startDriveImport(plan, importSettings(parsed.data, language.code), expert.id, attributedUserId);
     return ok({ batchId, queued, items: plan.items.length }, { status: 201 });
   } catch (error) {
     return driveErrorAnswer(error, t) ?? unexpected(error, '/api/import/gdrive/start');

@@ -29,6 +29,8 @@ const m = vi.hoisted(() => ({
   setWindow: vi.fn(async () => true),
   /** Does the batch belong to the caller? */
   ownsBatch: vi.fn(async () => true),
+  /** The donor the caller's batch is attributed to (0052). */
+  batchAttribution: null as string | null,
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => m.pathname, useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), redirect: vi.fn() }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => [], set: () => {}, get: () => undefined }) }));
@@ -41,7 +43,8 @@ vi.mock('@supabase/ssr', () => ({
 }));
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: english, language: { code: 'en' } }) }));
 vi.mock('@/lib/items/mutations', () => ({ createItem: m.createItem }));
-vi.mock('@/lib/batches/mutations', () => ({ ownsArchiveBatch: m.ownsBatch, createArchiveBatch: vi.fn(), updateArchiveBatch: vi.fn(), markBatchesProcessed: vi.fn() }));
+vi.mock('@/lib/batches/mutations', () => ({ ownsArchiveBatch: m.ownsBatch,
+  ownArchiveBatch: async (id: string) => ((await m.ownsBatch()) ? { id, attributedUserId: m.batchAttribution } : null), createArchiveBatch: vi.fn(), updateArchiveBatch: vi.fn(), markBatchesProcessed: vi.fn() }));
 vi.mock('@/lib/vocabulary/mutations', () => ({ setArchiveWindow: m.setWindow, setAccountRole: vi.fn(), setAccountNotices: vi.fn(), declineAccount: vi.fn() }));
 vi.mock('@/lib/files/upload', () => ({ uploadSignedFile: vi.fn(async () => ({ error: null })) }));
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key-for-grants');
@@ -227,6 +230,17 @@ describe('POST /api/items/archive-upload', () => {
     const input = m.createItem.mock.calls[0][0] as { files: Record<string, unknown>[] } & Record<string, unknown>;
     expect(input).toMatchObject({ contributorDescription: 'Wedding in Mumbai, 1954.', title: 'wedding 1954', uploadedBy: 'admin-1', contributorEmail: null, archiveBatchId: BATCH });
     expect(input.files.map((f) => [f.mimeType, f.analysisQueued, f.noAnalysis])).toEqual([['image/jpeg', true, false], ['video/mp4', false, true]]);
+  });
+
+  it('items of a batch attributed to a donor belong to the donor, read from the batch row, never the body (0052)', async () => {
+    signIn(profile('volunteer')); m.rpc = { data: true, error: null };
+    m.batchAttribution = '9d3f0c1e-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
+    // An attribution in the request body is dropped: only the batch row decides.
+    expect((await post({ attributedUserId: '11111111-1111-4111-8111-111111111111' })).status).toBe(201);
+    expect(m.createItem.mock.calls[0][0]).toMatchObject({ uploadedBy: 'volunteer-1', attributedUserId: '9d3f0c1e-1a2b-4c3d-8e4f-5a6b7c8d9e0f' });
+    m.batchAttribution = null;
+    expect((await post({ attributedUserId: '11111111-1111-4111-8111-111111111111' })).status).toBe(201);
+    expect(m.createItem.mock.calls[1][0]).toMatchObject({ attributedUserId: null });
   });
 
   it('stores the folder sanitised, and only joins the caller’s own batch', async () => {

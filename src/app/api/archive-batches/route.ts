@@ -6,6 +6,7 @@ import { createArchiveBatch } from '@/lib/batches/mutations';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { getArchiveUploader } from '@/lib/upload/archive-access-server';
+import { userExists } from '@/lib/users/queries';
 
 /**
  * Starts an archive batch (0044): one per /archive-upload submission.
@@ -15,7 +16,11 @@ import { getArchiveUploader } from '@/lib/upload/archive-access-server';
  * service role, and still cannot read or change any batch — that is the
  * experts' (RLS, the PATCH route, /review/upload-status).
  */
-const Body = z.object({ name: z.string().trim().min(1).max(200) }).strict();
+const Body = z.object({
+  name: z.string().trim().min(1).max(200),
+  /** Experts and administrators only (0052): the donor the batch is uploaded for. */
+  attributedUserId: z.uuid().nullable().optional(),
+}).strict();
 
 export async function POST(request: NextRequest) {
   const { t } = await getMessages();
@@ -29,7 +34,13 @@ export async function POST(request: NextRequest) {
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
 
-    const batch = await createArchiveBatch({ name: parsed.data.name, createdBy: uploader.profile.id });
+    const attributedUserId = parsed.data.attributedUserId ?? null;
+    if (attributedUserId) {
+      // A windowed pending account uploads only as itself.
+      if (uploader.access !== 'expert') return fail(403, 'forbidden', t('attr.err.forbidden'));
+      if (!(await userExists(attributedUserId))) return fail(422, 'unknown_user', t('attr.err.unknownUser'));
+    }
+    const batch = await createArchiveBatch({ name: parsed.data.name, createdBy: uploader.profile.id, attributedUserId });
     return ok(batch, { status: 201 });
   } catch (error) {
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('batches.migration'));

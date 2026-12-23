@@ -39,6 +39,8 @@ export async function GET(request: NextRequest) {
           language: item.language, period: item.period, origin_place: item.origin_place,
           access: item.access, keywords: item.keywords, contributor_keywords: item.contributor_keywords,
           fields: item.fields, analysis: item.analysis ? { keywords: item.analysis.keywords } : null,
+          // A contributor asked for deletion (0052): shown, never approved in bulk.
+          contributor_delete_requested: Boolean(item.contributor_delete_requested),
         },
         familyIds: await listItemFamilyIds(id), candidates: await readReviewCandidates(id),
         // The category approval would adopt when none is chosen: null unless the
@@ -68,6 +70,11 @@ export async function POST(request: NextRequest) {
       // A fresh read of the record's own reading and catalogue fields, on the
       // expert's session. Missing (or not theirs): the handler answers for it.
       const current = await getItemDetail(entry.id);
+      // Never approved in bulk once its contributor asked for deletion (0052): an expert opens it.
+      if (current?.status === 'pending' && current.contributor_delete_requested) {
+        results.push({ id: entry.id, status: 409, ok: false, error: { code: 'deletion_requested', message: t('del.bulkSkipped') } });
+        continue;
+      }
       if (current) {
         const filled = fillFromAi(review, { analysis: current.analysis, fields: current.fields }, vocabulary, { adoptAiCategory, adoptAiOtherFields });
         review = filled.review;

@@ -12,6 +12,9 @@ import { listFamilies, listItemFamilyIds } from '@/lib/vocabulary/queries';
 import { readVocabulary } from '@/lib/vocabulary/load';
 import { formatDate } from '@/lib/utils';
 import { getMessages } from '@/lib/i18n';
+import { DeletionRequestBanner } from '@/components/deletion-request';
+import { AttributionEditor } from '@/components/attribution-editor';
+import { getUserSummaries } from '@/lib/users/queries';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getMessages();
@@ -30,12 +33,14 @@ export default async function ReviewItemPage({ params }: { params: Params }) {
   if (!actor) notFound();
   if (!canEditRecord(actor, item)) return <div className="mx-auto max-w-5xl px-4 py-8"><ReviewReadOnly item={item} /></div>;
 
-  const [events, vocabulary, families, selectedFamilyIds] = await Promise.all([
+  const [events, vocabulary, families, selectedFamilyIds, people] = await Promise.all([
     listItemEvents(id),
     readVocabulary(),
     listFamilies(),
     listItemFamilyIds(id),
+    getUserSummaries([item.attributed_user_id]),
   ]);
+  const attributed = item.attributed_user_id ? people[item.attributed_user_id] ?? null : null;
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-8">
@@ -44,6 +49,17 @@ export default async function ReviewItemPage({ params }: { params: Params }) {
       </Link>
       {/* The title is an editable field below; the page still needs its one h1. */}
       <h1 className="sr-only" dir="auto">{item.title}</h1>
+
+      {/* The contributor asked for this item to be deleted (0052): first thing on the page. */}
+      {item.status === 'pending' && item.contributor_delete_requested && item.contributor_delete_note && (
+        <DeletionRequestBanner note={item.contributor_delete_note} requestedAt={item.contributor_delete_requested_at ?? null}
+          when={(iso) => formatDate(iso)} t={t} decisionHref="#review-decision" />
+      )}
+
+      {/* Whose My Space this item is in (0052): the donor it was uploaded for, else the uploader. */}
+      <div className="mb-6 rounded-lg border border-rule bg-paper-2 px-4 py-3">
+        <AttributionEditor endpoint={`/api/items/${item.id}/attribution`} current={attributed} scope="item" />
+      </div>
 
       <ReviewDraftScope><ReviewWorkbench
         item={item}

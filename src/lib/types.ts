@@ -74,6 +74,12 @@ export interface Item {
   status: ItemStatus;
   access: AccessLevel;
   uploaded_by?: string | null;
+  /** The account this was uploaded for (0052, Collection Upload on a donor's behalf). Owner = attributed_user_id ?? uploaded_by. */
+  attributed_user_id?: string | null;
+  /** A contributor's critical deletion request on a pending item (0052). */
+  contributor_delete_requested?: boolean;
+  contributor_delete_note?: string | null;
+  contributor_delete_requested_at?: string | null;
   submitted_by: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
@@ -273,6 +279,8 @@ export interface ArchiveBatch {
   last_processed_at: string | null;
   /** Drive imports (0050): files left out at inspection, for the report. */
   skipped_files?: { path: string; fileName: string; mimeType: string; sizeBytes: number | null; reasonKey: string }[];
+  /** The donor the batch is uploaded for (0052). */
+  attributed_user_id?: string | null;
 }
 
 export const CATEGORY_LABELS: Record<ItemCategory, string> = {

@@ -7,6 +7,7 @@ import { categoryKey } from '@/lib/i18n/labels';
 import { CATEGORIES, type ItemDetail, type ItemCategory, type AccessLevel } from '@/lib/types';
 import { ACCESS_LEVELS } from '@/lib/access';
 import { fieldDef } from '@/lib/fields/registry';
+import { AlertOctagon } from 'lucide-react';
 import type { ReviewCandidate } from '@/lib/items/queries';
 import { normaliseChosen, resolveTerms, type VocabularyTerm } from '@/lib/vocabulary/thesaurus';
 
@@ -45,7 +46,8 @@ export function ReviewBulkTable({ ids, close, completed }: { ids: string[]; clos
   function patch(id: string, value: Partial<Row>) { setRows(previous => previous.map(row => row.item.id === id ? { ...row, ...value } : row)); }
   // A row can be approved with a category chosen here, or with the AI's, which
   // the server adopts only for a row left without one.
-  const eligible = rows.filter(row => (row.category || row.suggestedCategory) && !results[row.item.id]?.ok);
+  const flagged = rows.filter(row => row.item.contributor_delete_requested);
+  const eligible = rows.filter(row => (row.category || row.suggestedCategory) && !results[row.item.id]?.ok && !row.item.contributor_delete_requested);
   async function approve(adoptAiOtherFields: boolean) {
     setBusy(true);
     setError('');
@@ -126,13 +128,18 @@ export function ReviewBulkTable({ ids, close, completed }: { ids: string[]; clos
                 {ACCESS_LEVELS.map(access => <option key={access} value={access}>{t(`review3.access.${access}`)}</option>)}
               </select>
             </label></td>
-            <td className="block break-words py-3 align-top lg:table-cell lg:p-3" role="status">{results[row.item.id]?.message}</td>
+            <td className="block break-words py-3 align-top lg:table-cell lg:p-3" role="status">
+              {row.item.contributor_delete_requested
+                ? <span className="inline-flex items-center gap-1.5 font-medium text-critical"><AlertOctagon size={15} aria-hidden />{t('del.bulkSkipped')}</span>
+                : results[row.item.id]?.message}
+            </td>
           </tr>;
         })}</tbody>
       </table>
     </div>
     <div role="group" aria-labelledby={`${controlId}-heading`} className="mt-4 space-y-4 border-t border-rule pt-4">
       <h3 id={`${controlId}-heading`} className="font-display text-xl">{t('review3.approveGroup')}</h3>
+      {flagged.length > 0 && <p role="status" className="mb-2 flex items-center gap-1.5 font-medium text-critical"><AlertOctagon size={16} aria-hidden />{t('del.bulkSummary', { count: flagged.length })}</p>}
       <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
         <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-accent-strong)]" checked={confirmed}
           disabled={busy || tagsBusy} onChange={e => setConfirmed(e.target.checked)} />

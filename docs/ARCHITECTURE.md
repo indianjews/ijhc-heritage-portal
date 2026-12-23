@@ -37,8 +37,8 @@ that check the role themselves), the route handler, and the render (plus
 | Role | Can | Cannot |
 |---|---|---|
 | anonymous | read published + catalogued + not-binned records; contribute via `/upload` (enters `pending`); comment, suggest a correction, report a problem | query the archive for duplicates; see anything unpublished; `/review`, `/manage` |
-| `pending` (new account) | same as anonymous; `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches |
-| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, Quick Upload (`/review/bulk-upload`), Collection Upload (`/archive-upload`), duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
+| `pending` (new account) | same as anonymous, plus their own space (`/my-space`: read their own items, pending included; edit a pending item's words or ask for its deletion, 0052); `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches |
+| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, Quick Upload (`/review/bulk-upload`), Collection Upload (`/archive-upload`), attribute uploads to a registered account and look accounts up (id, name, e-mail; 0052), duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
 | `admin` (= super admin) | everything an expert can, plus accounts and windows, bin, delete terms, cancel & delete a batch, `problems`, spend | — |
 
 SQL helpers: `is_volunteer()` (true for volunteer **and** admin), `is_admin()`,
@@ -51,12 +51,12 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 
 | Table | Role in the system |
 |---|---|
-| `items` | the public record; `status` pending/accepted/rejected/shadow_gallery; `category` NULL ⇒ never public; `deleted_at` = bin; `archive_batch_id` |
+| `items` | the public record; `status` pending/accepted/rejected/shadow_gallery; `category` NULL ⇒ never public; `deleted_at` = bin; `archive_batch_id`; owner = `coalesce(attributed_user_id, uploaded_by)` (0052); `contributor_delete_*` = a pending item's deletion request, cleared by trigger on the decision |
 | `item_files` | files; `checksum` SHA-256 (server-computed is truth); `backed_up_at` |
 | `ai_analyses` | machine reading per file: `queued`/`pending`/`succeeded`/`failed`, `error`, `retry_count`, `last_retry_at` (= queue claim lease) |
 | `item_fields` | catalogue values with `source` contributor/ai/expert |
 | `item_events` | audit trail (edited, published, reading_requeued, …) |
-| `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at` |
+| `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at`; `attributed_user_id` = the donor every item belongs to (0052) |
 | `item_archive_paths` | sanitised folder path; a separate table because every `items` column of a published row is readable by `anon` |
 | `duplicate_enrichments` | a known file's new text awaiting expert merge |
 | `staging_drafts`, `staging_folders`, `staging_items`, `staging_files` | shared Advanced Archive Upload drafts (0051): a versioned draft, a virtual folder tree with notes/category/tags/exclusion that inherit down, and files snapshotted into `staging/{draft}/`; experts/admins only, never in `/review` or public until published |
@@ -88,7 +88,7 @@ redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` 
 experts/admins, then local files, one batch form; pairing
 `name__N.ext`, `name.txt` = description and AI context; experts/admins also
 see their shared staging drafts and "Organize in Advanced Upload").
-Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
+Any signed-in account: `/my-space` (My Personal Space, 0052). Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
 the proxy lets windowed pending accounts into `/archive-upload/*`, so the page
 itself refuses them). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
@@ -100,7 +100,7 @@ drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
 `corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
-`import/gdrive/*` (Drive import: inspect, start, report), `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+`import/gdrive/*` (Drive import: inspect, start, report), `users/search` (experts: accounts by name or e-mail), `my-items/[id]` (an owner's pending item), `archive-batches/[id]/attribution` and `items/[id]/attribution`, `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
 through `queries.ts` — no component talks to Supabase.
 
 ## 5. Background AI queue
@@ -205,3 +205,4 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 10. Strings live in `messages.ts` + `he.json` with `.sources.json` hashes.
 11. Staging drafts are shared and versioned: a save or publish from an older version is refused (409, naming who saved last), never merged or overwritten silently. Staged files are shown only through signed Storage URLs, never from Drive, and nothing staged is public or in `/review` until it is published.
 12. The public pages (`/`, `/portal`, `/portal/[id]`; `src/components/redesign/routes.ts`) use the museum design for every visitor, whatever their role or cookie; there is no per-user design switch. Its colours live only under `[data-ui-theme="redesign"]` (`redesign.css`, contrast asserted in tests) and its components in `src/components/redesign/`; the work areas keep the working look in the same header, which always carries an explicit Home link. Gold `#C59B27` is for lines only, never text; white text sits only on `#B8500E` or darker saffron and on indigo.
+13. An item belongs to `coalesce(attributed_user_id, uploaded_by)`. Its owner reads it (RLS `items_owner_select`) and, only while it is `pending`, changes its words or asks for its deletion through `PATCH /api/my-items/[id]` — never files, status, category or attribution, and there is no owner write policy. A deletion request is cleared by trigger when the item is decided, so no note reaches a published row (every column of which anon can read). Comment and correction authors (`author_id`) are server-only. Decision record: `docs/decisions-personal-space.md`.

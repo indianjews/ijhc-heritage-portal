@@ -18,7 +18,7 @@ vi.mock('@/lib/items/mutations', () => ({
   createPublicFeedback: mocks.create, moderateRecordComment: mocks.moderate, saveCollector: vi.fn(),
   decideRecordCorrection: mocks.decide, objectToCorrection: mocks.object,
 }));
-vi.mock('@/lib/supabase/server', () => ({ getCurrentVolunteer: mocks.expert }));
+vi.mock('@/lib/supabase/server', () => ({ getCurrentVolunteer: mocks.expert, getCurrentProfile: async () => null }));
 vi.mock('@/lib/mail/record-feedback', () => ({ notifyRecordFeedback: vi.fn() }));
 import { POST as feedback } from '@/app/api/records/[id]/feedback/route';
 import { POST as moderation } from '@/app/api/records/[id]/moderation/route';

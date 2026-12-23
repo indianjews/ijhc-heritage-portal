@@ -30,12 +30,16 @@ import type {
 
 export interface PublicComment {
   id: string; author_name: string | null; anonymous: boolean; body: string; created_at: string; hidden_at?: string | null;
+  /** Written by the item's own contributor (0052). */
+  from_contributor?: boolean;
 }
 export interface RecordCorrection {
   id: string; item_id: string; changes: CorrectionChanges; note: string | null;
   record_title: string | null;
   proposer_name: string | null; anonymous: boolean; created_at: string;
   objection_at: string | null; objection_note: string | null; status: string;
+  /** Proposed by the item's own contributor (0052). */
+  from_contributor?: boolean;
 }
 export async function readRecordComments(itemId: string, expert = false): Promise<PublicComment[]> {
   const supabase = await createServerSupabase();
@@ -47,8 +51,11 @@ export async function readRecordComments(itemId: string, expert = false): Promis
       .eq('item_id', itemId).order('created_at').order('id').range(offset, offset + 199);
     if (error) throw error;
     comments.push(...(data ?? []) as unknown as PublicComment[]);
-    if ((data?.length ?? 0) < 200) return comments;
+    if ((data?.length ?? 0) < 200) break;
   }
+  // Which came from the item's own contributor; an anonymous one is marked for experts only.
+  const marks = comments.length ? await readContributorFeedback([itemId], { includeAnonymous: allowed }).catch(() => null) : null;
+  return comments.map((comment) => ({ ...comment, from_contributor: Boolean(marks?.comments.has(comment.id)) }));
 }
 /** This is the only public projection of the approver: never email or a profile row. */
 export async function readApproverName(itemId: string): Promise<string | null> {
@@ -66,10 +73,13 @@ export async function readRecordCorrections(itemId?: string): Promise<RecordCorr
   if (itemId) query = query.eq('item_id', itemId);
   const { data, error } = await query.limit(200);
   if (error) throw error;
+  const marks = data?.length
+    ? await readContributorFeedback(data.map(row => row.item_id as string), { includeAnonymous: true }).catch(() => null)
+    : null;
   return (data ?? []).map(row => {
     const { record, ...correction } = row;
     const linked = record as unknown as { title: string } | null;
-    return { ...correction, record_title: linked?.title ?? null } as RecordCorrection;
+    return { ...correction, record_title: linked?.title ?? null, from_contributor: Boolean(marks?.corrections.has(row.id as string)) } as RecordCorrection;
   });
 }
 
@@ -484,6 +494,92 @@ async function queueOrigins(supabase: Awaited<ReturnType<typeof createServerSupa
     batches: toMap(batches, 'id', 'name'),
     paths: toMap(paths, 'item_id', 'folder_path'),
   };
+}
+
+/**
+ * Who an item belongs to and where it stands, for the routes that decide
+ * whether a contributor or an expert may change it (0052). Server-side,
+ * service role: the routes compare `itemOwner(row)` with the caller.
+ */
+export async function readItemOwnership(id: string): Promise<{
+  id: string; status: Item['status']; deleted_at: string | null; uploaded_by: string | null; attributed_user_id: string | null; reviewed_by: string | null;
+} | null> {
+  const { data, error } = await createAdminSupabase().from('items')
+    .select('id, status, deleted_at, uploaded_by, attributed_user_id, reviewed_by').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return (data as never) ?? null;
+}
+
+/** One of a person's own items, as "My Personal Space" lists it (0052). */
+export interface MyItem {
+  id: string; title: string; status: Item['status']; access: Item['access']; category: Item['category'];
+  keywords: string[]; contributor_keywords: string[]; period: string | null; origin_place: string | null;
+  community: Item['community']; contributor_description: string | null; created_at: string; reviewed_at: string | null;
+  uploaded_by: string | null; attributed_user_id: string | null;
+  contributor_delete_requested: boolean; contributor_delete_note: string | null; contributor_delete_requested_at: string | null;
+  file: ItemFile | null;
+  /** Uploaded for this person by an expert (a Collection Upload attributed to them). */
+  uploadedForYou: boolean;
+}
+
+/**
+ * Everything that belongs to this person: coalesce(attributed_user_id,
+ * uploaded_by) = them, pending items included (0052). On their own session,
+ * so RLS (items_owner_select) is the second gate; the explicit filter keeps
+ * an expert's space to their own items although RLS lets them see every one.
+ */
+export async function listMyItems(ownerId: string): Promise<MyItem[]> {
+  const db = await createServerSupabase();
+  const rows = await readPages((from, to) => db.from('items')
+    .select('id, title, status, access, category, keywords, contributor_keywords, period, origin_place, community, contributor_description, created_at, reviewed_at, uploaded_by, attributed_user_id, contributor_delete_requested, contributor_delete_note, contributor_delete_requested_at, item_files(*)')
+    .or(`attributed_user_id.eq.${ownerId},and(attributed_user_id.is.null,uploaded_by.eq.${ownerId})`)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false }).order('id').range(from, to));
+  return (rows ?? []).map(({ item_files, ...row }) => {
+    const item = row as unknown as Omit<MyItem, 'file' | 'uploadedForYou'>;
+    return {
+      ...item,
+      keywords: item.keywords ?? [], contributor_keywords: item.contributor_keywords ?? [],
+      contributor_delete_requested: Boolean(item.contributor_delete_requested),
+      file: primaryFile(item_files as FileRow[]),
+      uploadedForYou: Boolean(item.attributed_user_id && item.uploaded_by !== ownerId),
+    };
+  });
+}
+
+/**
+ * Which comments and corrections were written by the item's own contributor
+ * (0052): the signed-in author is coalesce(attributed_user_id, uploaded_by)
+ * of the item, today (so a later re-attribution is reflected). Ids only — the
+ * author's account never leaves the server. On the public record page an
+ * anonymous comment is never marked, so the mark cannot unmask anyone.
+ */
+export async function readContributorFeedback(itemIds: string[], { includeAnonymous = false } = {}): Promise<{ comments: Set<string>; corrections: Set<string> }> {
+  const comments = new Set<string>();
+  const corrections = new Set<string>();
+  const ids = [...new Set(itemIds)];
+  if (!ids.length) return { comments, corrections };
+  const admin = createAdminSupabase();
+  for (let at = 0; at < ids.length; at += 100) {
+    const chunk = ids.slice(at, at + 100);
+    const [items, commentRows, correctionRows] = await Promise.all([
+      admin.from('items').select('id, uploaded_by, attributed_user_id').in('id', chunk),
+      admin.from('record_comments').select('id, item_id, author_id, anonymous').in('item_id', chunk).not('author_id', 'is', null),
+      admin.from('record_corrections').select('id, item_id, author_id, anonymous').in('item_id', chunk).not('author_id', 'is', null),
+    ]);
+    for (const result of [items, commentRows, correctionRows]) if (result.error) throw result.error;
+    const owners = new Map((items.data ?? []).map((row) => [row.id as string, ((row.attributed_user_id ?? row.uploaded_by) as string | null) ?? null]));
+    const mark = (rows: { id: string; item_id: string; author_id: string; anonymous: boolean }[] | null, into: Set<string>) => {
+      for (const row of rows ?? []) {
+        if (row.anonymous && !includeAnonymous) continue;
+        const owner = owners.get(row.item_id);
+        if (owner && owner === row.author_id) into.add(row.id);
+      }
+    };
+    mark(commentRows.data as never, comments);
+    mark(correctionRows.data as never, corrections);
+  }
+  return { comments, corrections };
 }
 
 /** Full detail for the review workbench. */

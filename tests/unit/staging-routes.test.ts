@@ -386,3 +386,37 @@ describe('expert-set category and tags are never overwritten by the AI', () => {
     expect(filled).toEqual([]);
   });
 });
+
+describe('attribution (0052)', () => {
+  it('a draft attributed to a donor publishes its batch and every item for them', async () => {
+    const d = seedPublishable();
+    draftRow(d).attributed_user_id = COLLEAGUE;
+    const progress = (await (await publish.POST(req('POST', { expectedVersion: 4 }), ctx({ id: d }))).json()).data;
+    expect(m.db.tables.archive_batches).toEqual([expect.objectContaining({ id: progress.batchId, attributed_user_id: COLLEAGUE })]);
+    expect(m.createItem.mock.calls[0][0]).toMatchObject({ uploadedBy: EXPERT.id, attributedUserId: COLLEAGUE });
+  });
+
+  it('PATCH sets and clears the attribution only after a save that passed its version check; an unknown account is refused', async () => {
+    const { draftId } = await createLocal();
+    const unknown = await one.PATCH(req('PATCH', { expectedVersion: 1, attributedUserId: '0ccccccc-cccc-4ccc-8ccc-cccccccccccc' }), ctx({ id: draftId }));
+    expect(unknown.status).toBe(422);
+    expect(draftRow(draftId).attributed_user_id ?? null).toBeNull();
+    const set = await one.PATCH(req('PATCH', { expectedVersion: 1, attributedUserId: COLLEAGUE }), ctx({ id: draftId }));
+    expect(set.status).toBe(200);
+    expect(draftRow(draftId).attributed_user_id).toBe(COLLEAGUE);
+    const loaded = (await (await one.GET(req('GET'), ctx({ id: draftId }))).json()).data;
+    expect(loaded.attribution).toEqual({ id: COLLEAGUE, name: 'Avi', email: 'avi@example.org' });
+    // A stale version changes nothing, the attribution included.
+    const stale = await one.PATCH(req('PATCH', { expectedVersion: 1, attributedUserId: null }), ctx({ id: draftId }));
+    expect(stale.status).toBe(409);
+    expect(draftRow(draftId).attributed_user_id).toBe(COLLEAGUE);
+    await one.PATCH(req('PATCH', { expectedVersion: draftRow(draftId).version, attributedUserId: null }), ctx({ id: draftId }));
+    expect(draftRow(draftId).attributed_user_id).toBeNull();
+  });
+
+  it('a new draft can be created for a donor', async () => {
+    const response = await list.POST(req('POST', { source: 'browser', title: 'For Avi', metadata: complete, attributedUserId: COLLEAGUE, files: manifest }));
+    expect(response.status).toBe(201);
+    expect(draftRow((await response.json()).data.draftId).attributed_user_id).toBe(COLLEAGUE);
+  });
+});

@@ -9,6 +9,7 @@ import { CorrectionDecision } from '@/components/correction-decision';
 import { fieldDef } from '@/lib/fields/registry';
 import { fieldLabel } from '@/lib/fields/labels';
 import { buttonClass } from '@/components/primitives';
+import { ContributorBadge } from '@/components/contributor-badge';
 
 export default async function CorrectionsPage() {
   if (!await getCurrentVolunteer()) redirect('/login');
@@ -43,7 +44,8 @@ export default async function CorrectionsPage() {
     <div className="mt-6 space-y-8">
       {corrections.map(correction => <article key={correction.id} className="card min-w-0 p-5 sm:p-7">
         <h3 dir="auto" className="mb-3 break-words font-display text-2xl">{correction.record_title || t('record.notFound')}</h3>
-        <p className="flex flex-wrap gap-3"><strong>{correction.anonymous ? t('public.anonymous') : correction.proposer_name}</strong>
+        <p className="flex flex-wrap items-center gap-3"><strong>{correction.anonymous ? t('public.anonymous') : correction.proposer_name}</strong>
+          {correction.from_contributor && <ContributorBadge label={t('contrib.badge')} />}
           <time dateTime={correction.created_at}>{new Date(correction.created_at).toLocaleDateString(language.code)}</time></p>
         <Link href={`/portal/${correction.item_id}`} className={buttonClass('quiet', 'my-4')}>{t('public.view')}</Link>
         {correction.objection_at && <aside className="mb-5 border-s-4 border-caution bg-accent-wash p-4">

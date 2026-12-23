@@ -7,7 +7,9 @@ import { getMessages } from '@/lib/i18n';
 import { fail, unexpected } from '@/lib/api';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { makeThumb } from '@/lib/files/rendition';
-import { getCurrentAdmin, getCurrentVolunteer } from '@/lib/supabase/server';
+import { getCurrentAdmin, getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
+import { readItemOwnership } from '@/lib/items/queries';
+import { itemOwner } from '@/lib/items/my-items';
 
 const SIGNED_URL_TTL_SECONDS = 600;
 
@@ -30,7 +32,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ fil
 
     const { data: file, error } = await admin
       .from('item_files')
-      .select('storage_path, preview_path, mime_type, checksum, items(status, access, deleted_at, collector_name, source)')
+      .select('item_id, storage_path, preview_path, mime_type, checksum, items(status, access, deleted_at, collector_name, source)')
       .eq('id', fileId)
       .maybeSingle();
 
@@ -70,7 +72,12 @@ export async function GET(request: NextRequest, context: { params: Promise<{ fil
      */
     const expert = await getCurrentVolunteer();
     if (!isPublished && !expert) {
-      return fail(403, 'forbidden', t('err.fileNotPublic'));
+      // The item's own contributor sees their own unpublished files (0052, My Personal Space),
+      // never one in the bin and never anyone else's. Read only here, and a database
+      // without 0052 simply answers "not theirs", as before.
+      const viewer = item && !item.deleted_at ? await getCurrentProfile().catch(() => null) : null;
+      const ownership = viewer ? await readItemOwnership((file as { item_id: string }).item_id).catch(() => null) : null;
+      if (!viewer || !ownership || ownership.deleted_at || itemOwner(ownership) !== viewer.id) return fail(403, 'forbidden', t('err.fileNotPublic'));
     }
 
     // A record in the bin is an administrator's to look at, the same as the row
@@ -165,4 +172,4 @@ export async function GET(request: NextRequest, context: { params: Promise<{ fil
   } catch (error) {
     return unexpected(error, '/api/files/[fileId]');
   }
-}
+}

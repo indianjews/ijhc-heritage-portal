@@ -85,7 +85,7 @@ export async function publishDraft(input: {
 
   let batchId = draft.published_batch_id;
   if (!batchId) {
-    const batch = await createArchiveBatch({ name: draft.title, createdBy: input.publisher.id, source: draft.source });
+    const batch = await createArchiveBatch({ name: draft.title, createdBy: input.publisher.id, source: draft.source, attributedUserId: draft.attributed_user_id ?? null });
     batchId = batch.id;
     const { error } = await admin.from('staging_drafts').update({ published_batch_id: batchId }).eq('id', draft.id);
     if (error) throw error;
@@ -131,6 +131,8 @@ export async function publishDraft(input: {
       try {
         const created = await createItem({
           uploadedBy: input.publisher.id,
+          // The donor the draft is for (0052): every item belongs to them.
+          attributedUserId: draft.attributed_user_id ?? null,
           contributorLanguage: input.language,
           title: deriveTitle({ title: item.label, fileNames: [pages[0].originalFileName] }),
           source: null, sourceUrl: null, contributorEmail: null, contributorFullName: null,

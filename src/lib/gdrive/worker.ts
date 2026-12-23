@@ -131,7 +131,7 @@ export async function processDriveImports(options: {
   await admin.from('gdrive_import_items').update({ status: 'pending', claimed_at: null })
     .eq('status', 'processing').lt('claimed_at', new Date(now() - IMPORT_LEASE_MS).toISOString());
 
-  const settingsCache = new Map<string, { settings: ImportSettings; createdBy: string | null }>();
+  const settingsCache = new Map<string, { settings: ImportSettings; createdBy: string | null; attributedUserId: string | null }>();
   const tried = new Set<string>();
 
   for (;;) {
@@ -161,9 +161,14 @@ export async function processDriveImports(options: {
 
     let batch = settingsCache.get(batchId);
     if (!batch) {
-      const { data, error } = await admin.from('archive_batches').select('created_by, import_settings').eq('id', batchId).maybeSingle();
+      // `*`: works before and after 0052 (attributed_user_id), so an import never stops on a missing column.
+      const { data, error } = await admin.from('archive_batches').select('*').eq('id', batchId).maybeSingle();
       if (error) throw error;
-      batch = { settings: (data?.import_settings ?? null) as ImportSettings, createdBy: (data?.created_by as string | null) ?? null };
+      batch = {
+        settings: (data?.import_settings ?? null) as ImportSettings, createdBy: (data?.created_by as string | null) ?? null,
+        // Read when the item is made, so an attribution changed while the import runs still applies.
+        attributedUserId: (data?.attributed_user_id as string | null) ?? null,
+      };
       settingsCache.set(batchId, batch);
     }
     await importGroup(rows, batch, { admin, apiKey, fetchImpl, result, now });
@@ -251,7 +256,7 @@ async function copyStagingFile(
 
 async function importGroup(
   rows: Row[],
-  batch: { settings: ImportSettings; createdBy: string | null },
+  batch: { settings: ImportSettings; createdBy: string | null; attributedUserId: string | null },
   ctx: { admin: ReturnType<typeof createAdminSupabase>; apiKey: string; fetchImpl: typeof fetch; result: ImportRunResult; now: () => number },
 ) {
   const { admin, apiKey, fetchImpl, result } = ctx;
@@ -308,6 +313,7 @@ async function importGroup(
     try {
       const item = await createItem({
         uploadedBy: batch.createdBy,
+        attributedUserId: batch.attributedUserId,
         contributorLanguage: s?.language ?? null,
         title: deriveTitle({ fileNames: [first.item_name] }),
         source: null,
