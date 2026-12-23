@@ -10,18 +10,20 @@ controls.
 
 | Who | May | Where it is enforced |
 |---|---|---|
-| An **approved** account (content expert or administrator) whose sharing is not blocked | create links to items it owns (`coalesce(attributed_user_id, uploaded_by)`), list and revoke its own | `canCreateShareLinks` in `POST /api/my-shares`; ownership re-checked per item; RLS: owners read only their own links, nobody writes them directly |
+| **Any registered account** — a contributor's `pending` account, a content expert or an administrator — whose sharing is not blocked | create links to items it owns (`coalesce(attributed_user_id, uploaded_by)`), list and revoke its own | `canCreateShareLinks` in `POST /api/my-shares`; ownership re-checked per item; RLS: owners read only their own links, nobody writes them directly |
 | The same, while an administrator's **pending-item permission** lasts (temporary until a date, or permanent) | include its own pending items, shown as files only | `canShareUnapprovedItems`, checked at creation **and on every view and every file** |
 | Administrators only | block or unblock an account's sharing (optionally revoking every link), set the pending-item permission | `PATCH /api/manage/accounts/[id]/sharing` (401/403 for everyone else, experts included); `profiles_admin_update` (0007) is the only UPDATE policy on `profiles` |
 | Anyone holding a link | see what it resolves to now, and those files | `/share/[token]` and `/api/shares/[token]/files/[id]`, resolved with the service role from the exact token; anon has no access to the tables |
 
-**"Approved" here means a role an administrator granted** (`volunteer` =
-content expert, or `admin`): a `pending` account, including one inside an
-archive-upload window, cannot share. Ordinary contributors therefore cannot
-share their items until an administrator approves their account. **Open
-question for the Center before PR 4:** should contributors whose accounts stay
-`pending` be able to share their own published items? Changing that is one
-line in `canCreateShareLinks` plus this record.
+**Contributors share too (decided 23.12.2026, before PR #35 was merged).**
+Ordinary contributors keep `pending` accounts, so limiting sharing to roles an
+administrator grants would have left them out. Instead every registered
+account may create links unless an administrator blocks it. This is safe
+because what a link shows is limited separately: the pending-item permission
+is off by default, so a contributor's link shows only items already published —
+exactly what the public portal shows. Administrators see and manage sharing on
+every account on `/manage/accounts`, contributors' included: block someone who
+misuses it, or grant a donor temporary or permanent pending-item sharing.
 
 ## What a link may show
 
@@ -36,7 +38,7 @@ line in `canCreateShareLinks` plus this record.
 - **Pending without the permission, and everything else** (rejected, shadow
   gallery, restricted, binned, reassigned to another owner): left out without a
   trace — no entry, no count.
-- **A revoked link, or an owner who is blocked or no longer approved**: the
+- **A revoked link, or an owner who is blocked or whose account is gone**: the
   same calm 404 as a link that never existed.
 
 ## Unchanged on purpose

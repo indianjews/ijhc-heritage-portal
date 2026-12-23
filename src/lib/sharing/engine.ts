@@ -24,15 +24,19 @@ export interface SharingProfile {
   unapproved_sharing_expires_at?: string | null;
 }
 
+/** The roles a registered account can hold; anything else fails closed. */
+const REGISTERED_ROLES = new Set(['pending', 'volunteer', 'admin']);
+
 /**
- * An approved account (in this archive: a content expert or an administrator,
- * the roles an administrator grants) whose sharing is not blocked. A pending
- * account — awaiting approval, or inside an upload window — cannot share.
+ * Any registered account — a contributor's `pending` account included — whose
+ * sharing an administrator has not blocked (decided 23.12.2026). This is safe
+ * because what a link shows is limited separately: published items only,
+ * unless an administrator grants the pending-item permission
+ * (`canShareUnapprovedItems`), which is off by default.
  */
 export function canCreateShareLinks(profile: SharingProfile | null | undefined): boolean {
-  if (!profile) return false;
-  const approved = profile.role === 'volunteer' || profile.role === 'admin';
-  return approved && profile.sharing_blocked !== true;
+  if (!profile || !REGISTERED_ROLES.has(profile.role)) return false;
+  return profile.sharing_blocked !== true;
 }
 
 /** Sharing pending items as files-only previews: permanent, or temporary and not yet expired. */

@@ -139,12 +139,19 @@ describe('loadShare', () => {
     expect(await loadShare(REVOKED)).toBeNull();
   });
 
-  it('an owner who is blocked, or no longer approved, switches every link off at once', async () => {
+  it('a blocked owner, or one whose account is gone, switches every link off at once', async () => {
     owner().sharing_blocked = true;
     expect(await loadShare(TOKEN)).toBeNull();
     owner().sharing_blocked = false;
-    owner().role = 'pending';
+    db.tables.profiles = db.tables.profiles.filter((p) => p.id !== OWNER);
     expect(await loadShare(TOKEN)).toBeNull();
+  });
+
+  it('a contributor’s pending account resolves too — its published items only, by default', async () => {
+    owner().role = 'pending';
+    const share = (await loadShare(TOKEN))!;
+    expect(share.entries.map((e) => e.kind)).toEqual(['published']);
+    for (const secret of SECRETS) expect(JSON.stringify(share.entries)).not.toContain(secret);
   });
 
   it('before 0053 is applied it resolves to nothing rather than failing', async () => {

@@ -42,8 +42,8 @@ Updated: 23.12.2026 (PR #35)
     selection / tags with AND/OR, `revoked_at`) + `share_link_items`. Anon: no access;
     owners read their own; only the server writes; a self-unblock changes 0 rows.
     Verified on a scratch Postgres 16 (constraints, RLS, undo + re-apply).
-  - Pure engine `src/lib/sharing/engine.ts`: `canCreateShareLinks` (approved =
-    expert/admin, not blocked), `canShareUnapprovedItems` (permanent, or temporary
+  - Pure engine `src/lib/sharing/engine.ts`: `canCreateShareLinks` (any registered
+    account, contributors' `pending` ones included, not blocked), `canShareUnapprovedItems` (permanent, or temporary
     before its end), tag AND/OR, `resolveShare` (ownership re-check; published →
     public data; pending + permission → **files only**, "Item N"; else no trace).
   - APIs: `GET/POST /api/my-shares`, `DELETE /api/my-shares/[id]`,
@@ -51,7 +51,7 @@ Updated: 23.12.2026 (PR #35)
     URL, one 404 for every refusal, `no-store` + `noindex`).
   - `/share/[token]`: museum viewer (images, PDF, audio, video, pages), files-only
     cards, empty state, calm 404; `noindex` metadata + proxy headers + robots.txt.
-  - `/manage/accounts`: per-account pills and a "Manage sharing" disclosure (block
+  - `/manage/accounts`: on every account (contributors included), pills and a "Manage sharing" disclosure (block
     with confirmation and optional revoke-all; Off / Temporary 7·30 days·date /
     Permanent) over `PATCH /api/manage/accounts/[id]/sharing` (admin only).
   - No share-creation screen and no My Space basket yet (PR 4).
@@ -106,10 +106,9 @@ Updated: 23.12.2026 (PR #35)
     priority, fades in; missing → gradient).
 ## Known gaps / open items
 
-- **Family sharing (PR #35):** only approved accounts (content experts and
-  administrators) can share; contributors whose accounts stay `pending` cannot —
-  **ask the Center before PR 4** whether they should share their own published items
-  (`docs/decisions-family-sharing.md`). No screen to create links yet (PR 4: My
+- **Family sharing (PR #35):** every registered account can share unless blocked,
+  contributors included; without the administrators' pending-item permission (off by
+  default) a link shows published items only (`docs/decisions-family-sharing.md`). No screen to create links yet (PR 4: My
   Space basket); links can only be made through `POST /api/my-shares`. Blocking hides
   links without deleting them (unblocking brings back those not revoked). No separate
   admin audit table: the last change is on the account (`sharing_updated_by/_at`).
@@ -170,8 +169,7 @@ Updated: 23.12.2026 (PR #35)
 1. Apply `0052` (if not yet) and `0053`, deploy PR #35, and try it: as an
    administrator, block/unblock an account and grant a 7-day pending-item permission
    on `/manage/accounts`; as an expert, create a link with `POST /api/my-shares`
-   (devtools) and open `/share/…` in a private window, then revoke it. Decide who may
-   share (see Known gaps), then PR 4: the My Space basket and share-creation screen.
+   (devtools) and open `/share/…` in a private window, then revoke it. Then PR 4: the My Space basket and share-creation screen.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

@@ -153,6 +153,9 @@ export function AccountManager({ accounts, currentId, shareCounts = {} }: { acco
                 )}
                 {/* The archive-upload window (0043): this account only, this screen only. */}
                 <ArchiveWindowEditor profile={profile} />
+
+                {/* Family sharing (0053): contributors share too, so administrators govern them here as well. */}
+                <SharingControls profile={profile} activeLinks={shareCounts[profile.id] ?? 0} />
               </li>
             ))}
           </ul>

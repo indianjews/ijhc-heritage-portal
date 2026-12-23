@@ -1437,7 +1437,6 @@ export const en = {
   'share.toArchive': "Explore the archive",
   'share.err.signIn': "Sign in to manage your share links.",
   'share.err.blocked': "Sharing has been turned off for your account. Ask an administrator if you think this is a mistake.",
-  'share.err.notApproved': "Share links are available once your account has been approved.",
   'share.err.notFound': "One of these items was not found.",
   'share.err.notYours': "You can only share items that belong to you.",
   'share.err.unapproved': "These items have not been reviewed yet. Sharing unreviewed items needs an administrator's permission.",

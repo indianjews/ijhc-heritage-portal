@@ -553,10 +553,11 @@ select id, title, coalesce(attributed_user_id, uploaded_by) as owner from public
   pending-item permission, and then as **files only** ("Item 3", its pages; no
   title, words, tags or link). Anything else (rejected, binned, given to
   someone else) disappears by itself. Each visit and each file is checked again.
-- **Who can share.** Approved accounts (content experts and administrators)
-  whose sharing is not blocked. Pending accounts cannot. Links are created
-  through `POST /api/my-shares`; there is no screen for it until PR 4.
-- **Administrators** (`/manage/accounts` → "Manage sharing" on each account):
+- **Who can share.** Every registered account whose sharing is not blocked,
+  contributors' `pending` accounts included. Without the pending-item
+  permission (off by default) a link shows published items only. Links are
+  created through `POST /api/my-shares`; there is no screen for it until PR 4.
+- **Administrators** (`/manage/accounts` → "Manage sharing" on every account, waiting contributors included):
   block or unblock sharing (blocking switches every link off at once; with
   active links it asks, and can also revoke them for good), and set the
   pending-item permission: Off, Temporary (7 or 30 days, or a date; at most a

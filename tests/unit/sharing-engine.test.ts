@@ -29,15 +29,17 @@ const PENDING = (id: string, over: Partial<ShareSourceItem> = {}) => item(id, {
 });
 
 describe('who may share', () => {
-  it('approved, unblocked accounts only; pending accounts never', () => {
+  it('every registered account that is not blocked — contributors’ pending accounts included', () => {
     expect(canCreateShareLinks(expert())).toBe(true);
     expect(canCreateShareLinks(expert({ role: 'admin' }))).toBe(true);
-    expect(canCreateShareLinks(expert({ role: 'pending' }))).toBe(false);
+    expect(canCreateShareLinks(expert({ role: 'pending' }))).toBe(true);
     expect(canCreateShareLinks(expert({ sharing_blocked: true }))).toBe(false);
+    expect(canCreateShareLinks(expert({ role: 'pending', sharing_blocked: true }))).toBe(false);
+    expect(canCreateShareLinks(expert({ role: 'anon' }))).toBe(false);
     expect(canCreateShareLinks(null)).toBe(false);
   });
 
-  it('pending items: permanent, or temporary until it ends — and never while blocked or pending', () => {
+  it('pending items: permanent, or temporary until it ends — off by default, for every role, and never while blocked', () => {
     expect(canShareUnapprovedItems(expert(), NOW)).toBe(false);
     expect(canShareUnapprovedItems(expert({ unapproved_sharing_mode: 'permanent' }), NOW)).toBe(true);
     const temp = (until: string) => expert({ unapproved_sharing_mode: 'temporary', unapproved_sharing_expires_at: until });
@@ -45,7 +47,9 @@ describe('who may share', () => {
     expect(canShareUnapprovedItems(temp('2026-12-24T12:00:00Z'), NOW)).toBe(false);
     expect(canShareUnapprovedItems(temp('not a date'), NOW)).toBe(false);
     expect(canShareUnapprovedItems(expert({ unapproved_sharing_mode: 'permanent', sharing_blocked: true }), NOW)).toBe(false);
-    expect(canShareUnapprovedItems(expert({ unapproved_sharing_mode: 'permanent', role: 'pending' }), NOW)).toBe(false);
+    expect(canShareUnapprovedItems(expert({ role: 'pending' }), NOW)).toBe(false);
+    expect(canShareUnapprovedItems(expert({ unapproved_sharing_mode: 'permanent', role: 'pending' }), NOW)).toBe(true);
+    expect(canShareUnapprovedItems(expert({ unapproved_sharing_mode: 'permanent', role: 'pending', sharing_blocked: true }), NOW)).toBe(false);
     expect([expert(), temp('2027-01-01T00:00:00Z'), temp('2026-01-01T00:00:00Z'), expert({ unapproved_sharing_mode: 'permanent' })].map((p) => unapprovedSharingState(p, NOW)))
       .toEqual(['off', 'temporary', 'expired', 'permanent']);
   });
@@ -65,9 +69,17 @@ describe('resolveShare', () => {
   it('a revoked link, or an owner who may no longer share, resolves to nothing at all', () => {
     expect(resolveShare(link({ revoked_at: '2026-12-01' }), expert(), [item('a')], NOW)).toBeNull();
     expect(resolveShare(link(), expert({ sharing_blocked: true }), [item('a')], NOW)).toBeNull();
-    expect(resolveShare(link(), expert({ role: 'pending' }), [item('a')], NOW)).toBeNull();
     expect(resolveShare(link(), null, [item('a')], NOW)).toBeNull();
     expect(resolveShare(link(), expert({ id: OTHER }), [item('a')], NOW)).toBeNull();
+  });
+
+  it('a contributor’s pending account shares its published items only, until an administrator grants more', () => {
+    const contributor = expert({ role: 'pending' });
+    const share = resolveShare(link(), contributor, [item('a'), PENDING('p')], NOW)!;
+    expect(share.entries.map((e) => e.kind)).toEqual(['published']);
+    expect(JSON.stringify(share.entries)).not.toContain('SECRET');
+    const granted = resolveShare(link(), { ...contributor, unapproved_sharing_mode: 'permanent' }, [item('a'), PENDING('p')], NOW)!;
+    expect(granted.entries.map((e) => e.kind)).toEqual(['published', 'files-only']);
   });
 
   it('published items carry their public data and a link to the record; nothing private', () => {

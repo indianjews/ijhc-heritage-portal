@@ -11,8 +11,9 @@ import { getCurrentProfile } from '@/lib/supabase/server';
 /**
  * GET /api/my-shares — the signed-in person's sharing permissions and their
  * links (active and revoked). POST — a new link: one item, a selection
- * (1–200, every one theirs) or tags (1–20, AND or OR). Pending accounts and
- * blocked accounts cannot share (403); a link of nothing but pending items
+ * (1–200, every one theirs) or tags (1–20, AND or OR). Any registered
+ * account may share, contributors' pending accounts included, unless an
+ * administrator blocked its sharing (403); a link of nothing but pending items
  * needs the administrators' permission (403), so no empty link is made by
  * mistake. The token is 32 random bytes.
  */
@@ -41,8 +42,7 @@ export async function POST(request: NextRequest) {
   try {
     const profile = await getCurrentProfile();
     if (!profile) return fail(401, 'unauthenticated', t('share.err.signIn'));
-    if (profile.sharing_blocked) return fail(403, 'sharing_blocked', t('share.err.blocked'));
-    if (!canCreateShareLinks(profile)) return fail(403, 'not_approved', t('share.err.notApproved'));
+    if (!canCreateShareLinks(profile)) return fail(403, 'sharing_blocked', t('share.err.blocked'));
     const limit = rateLimit(`my-shares:${profile.id}:${clientKey(request)}`, { limit: 30, windowMs: 10 * 60_000 });
     if (!limit.allowed) return fail(429, 'rate_limited', t('err.tooManySubmissions', { seconds: limit.retryAfterSeconds }));
     const parsed = CreateShareBody.safeParse(await readJson(request));

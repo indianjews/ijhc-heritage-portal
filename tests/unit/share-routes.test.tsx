@@ -40,6 +40,7 @@ const shares = await import('@/app/api/my-shares/route');
 const one = await import('@/app/api/my-shares/[id]/route');
 const adminRoute = await import('@/app/api/manage/accounts/[id]/sharing/route');
 const { SharingControls } = await import('@/components/sharing-controls');
+const { AccountManager } = await import('@/components/account-manager');
 
 let ip = 0;
 const post = (body: unknown) => shares.POST(new NextRequest('https://a.example/api/my-shares', {
@@ -81,18 +82,26 @@ describe('GET /api/my-shares', () => {
 });
 
 describe('POST /api/my-shares', () => {
-  it('401 signed out; 403 for a pending account or a blocked one, with plain words', async () => {
+  it('401 signed out; 403 for a blocked account (contributor or expert), with plain words', async () => {
     m.profile = null;
     expect((await post({ mode: 'single', itemId: A })).status).toBe(401);
-    m.profile = { id: ME, role: 'pending', sharing_blocked: false };
-    const pending = await post({ mode: 'single', itemId: A });
-    expect(pending.status).toBe(403);
-    expect((await pending.json()).error.message).toBe(en['share.err.notApproved']);
-    m.profile = { id: ME, role: 'volunteer', sharing_blocked: true };
-    const blocked = await post({ mode: 'single', itemId: A });
-    expect(blocked.status).toBe(403);
-    expect(await code(blocked)).toBe('sharing_blocked');
+    for (const role of ['pending', 'volunteer']) {
+      m.profile = { id: ME, role, sharing_blocked: true };
+      const blocked = await post({ mode: 'single', itemId: A });
+      expect(blocked.status).toBe(403);
+      expect(await code(blocked)).toBe('sharing_blocked');
+      expect((await post({ mode: 'single', itemId: A }).then((r) => r.json())).error.message).toBe(en['share.err.blocked']);
+    }
     expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it('a contributor’s pending account shares its published items; its pending ones need the permission', async () => {
+    m.profile = { id: ME, role: 'pending', sharing_blocked: false, unapproved_sharing_mode: 'disabled', unapproved_sharing_expires_at: null };
+    expect((await post({ mode: 'single', itemId: A })).status).toBe(201);
+    expect(m.create).toHaveBeenLastCalledWith({ ownerId: ME, title: null, mode: 'single', itemIds: [A] });
+    expect(await code(await post({ mode: 'single', itemId: B }))).toBe('unapproved_needs_permission');
+    m.profile = { ...m.profile, unapproved_sharing_mode: 'temporary', unapproved_sharing_expires_at: new Date(Date.now() + 86_400_000).toISOString() };
+    expect((await post({ mode: 'single', itemId: B })).status).toBe(201);
   });
 
   it('only the three shapes; an owner id or anything extra is refused', async () => {
@@ -265,5 +274,17 @@ describe('SharingControls (Account Management)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Manage sharing: Ruth Levi' }));
     fireEvent.click(screen.getByRole('button', { name: 'Unblock sharing' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Only administrators can change sharing permissions.');
+  });
+});
+
+describe('AccountManager: sharing controls on every account', () => {
+  it('contributors (pending), experts and administrators each get pills, a link count and "Manage sharing"', () => {
+    const account = (id: string, role: string, email: string): Profile => ({ id, email, full_name: email.split('@')[0], role, created_at: '2026-01-01' } as Profile);
+    const { container } = render(<AccountManager
+      accounts={[account(OTHER, 'pending', 'donor@example.org'), account(B, 'volunteer', 'expert@example.org'), account(ME, 'admin', 'me@example.org')]}
+      currentId={ME} shareCounts={{ [OTHER]: 4 }} />);
+    expect(container.querySelectorAll('[data-sharing-controls]')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Manage sharing: donor' })).toBeTruthy();
+    expect(screen.getByText('4 active links')).toBeTruthy();
   });
 });
