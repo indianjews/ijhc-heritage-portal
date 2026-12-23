@@ -2,9 +2,9 @@
 
 Decided with the project owner for PR 3 of 4 of the museum series
 (23.12.2026). It changes who can do what, so it is recorded here
-(`AGENTS.md`, rule 5). The screen for making links is PR 4; this PR is the
-database, the rules, the APIs, the public viewer and the administrators'
-controls.
+(`AGENTS.md`, rule 5). PR #35 built the database, the rules, the APIs, the
+public viewer and the administrators' controls; PR #36 the screens in My Space
+where people make and manage their links. Neither changed who may share.
 
 ## Who may share
 
@@ -43,7 +43,9 @@ misuses it, or grant a donor temporary or permanent pending-item sharing.
 
 ## Unchanged on purpose
 
-- No share-creation screen yet, and no multi-select basket (PR 4).
+- My Space offers only what the server would show: an item that a link would
+  leave out (pending without the permission, not public, declined) cannot be
+  chosen, and the tags dialog counts with the server's own rules.
 - Blocking does not delete links; unblocking brings back those not revoked.
   Revoking is permanent.
 - There is no separate admin audit table: who changed an account's sharing last,

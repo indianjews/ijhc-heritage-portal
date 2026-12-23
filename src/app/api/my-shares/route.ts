@@ -5,7 +5,7 @@ import { getMessages } from '@/lib/i18n';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { canCreateShareLinks, canShareUnapprovedItems, isPublished, itemOwnerOf } from '@/lib/sharing/engine';
 import { CreateShareBody } from '@/lib/sharing/schema';
-import { createShareLink, listMyShares, readItemsForSharing } from '@/lib/sharing/server';
+import { createShareLink, loadMySharing, readItemsForSharing } from '@/lib/sharing/server';
 import { getCurrentProfile } from '@/lib/supabase/server';
 
 /**
@@ -22,15 +22,10 @@ export async function GET() {
   try {
     const profile = await getCurrentProfile();
     if (!profile) return fail(401, 'unauthenticated', t('share.err.signIn'));
-    const now = new Date();
-    return ok({
-      canShare: canCreateShareLinks(profile),
-      sharingBlocked: Boolean(profile.sharing_blocked),
-      canShareUnapproved: canShareUnapprovedItems(profile, now),
-      unapprovedSharingMode: profile.unapproved_sharing_mode ?? 'disabled',
-      unapprovedSharingExpiresAt: profile.unapproved_sharing_expires_at ?? null,
-      links: await listMyShares(profile.id),
-    }, { headers: { 'Cache-Control': 'private, no-store' } });
+    const sharing = await loadMySharing(profile);
+    if (!sharing.available) return fail(503, 'migration_required', t('share.err.migration'));
+    const { canShare, sharingBlocked, canShareUnapproved, unapprovedSharingMode, unapprovedSharingExpiresAt, links } = sharing;
+    return ok({ canShare, sharingBlocked, canShareUnapproved, unapprovedSharingMode, unapprovedSharingExpiresAt, links }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('share.err.migration'));
     return unexpected(error, '/api/my-shares');

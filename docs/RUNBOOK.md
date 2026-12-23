@@ -556,7 +556,10 @@ select id, title, coalesce(attributed_user_id, uploaded_by) as owner from public
 - **Who can share.** Every registered account whose sharing is not blocked,
   contributors' `pending` accounts included. Without the pending-item
   permission (off by default) a link shows published items only. Links are
-  created through `POST /api/my-shares`; there is no screen for it until PR 4.
+  made in My Space (`/my-space`, PR #36): "Share" on an item, the selection
+  basket ("Share selected (N)", kept across filters, up to 200), or "Share by
+  tags" (AND by default, OR from two tags, with a live count). "My shared
+  links" lists them with Copy link, Open preview and Revoke.
 - **Administrators** (`/manage/accounts` → "Manage sharing" on every account, waiting contributors included):
   block or unblock sharing (blocking switches every link off at once; with
   active links it asks, and can also revoke them for good), and set the

@@ -70,6 +70,8 @@ src/app/                      pages and API routes (App Router)
                               everything coalesce(attributed_user_id, uploaded_by) = them (listMyItems on their
                               session), MySpaceList (search, status, tag; "Uploaded for you"; pending → MyItemEditor:
                               words only, or a deletion request; approved → /portal/[id]). A museum route.
+                              Also reads the sharing capability + links (loadMySharing; failure → "not available")
+                              and renders MySpace (list + "My shared links").
   share/[token]/page.tsx      family share viewer (0053), public with the token: loadShare on the server (service role,
                               exact token) → ShareViewer; robots noindex + the proxy's X-Robots-Tag, no-store,
                               no-referrer; not-found.tsx beside it = the calm "no longer available" for every refusal.
@@ -214,7 +216,15 @@ src/components/               presentational components; data arrives as props
                               a drop goes through the same handler, allow-list and messages as the button
   record-feedback.tsx         public comments + correction form
   record-edit-link.tsx        server component: shows "Edit" only to who may edit
-  my-space/                   my-space-list.tsx (filters + cards; built to take PR 4's multi-select basket),
+  my-space/                   my-space.tsx (client container: holds the links so new ones appear on top, revoked
+                              ones change in place); my-space-list.tsx (filters + cards; sharing on top: Select to
+                              share / Share per card, pending disabled with a hint unless permitted, blocked notice,
+                              files-only reminder, "Select all in view", "Share by tags"; the selection is a list of
+                              ids kept across filters, ≤ 200); share-basket.tsx (side panel ≥ lg, bottom bar with a
+                              disclosure below; remove ×, Clear, "Share selected (N)"); share-dialog.tsx (single /
+                              selection / tags: title, what the family will see, tag chips + AND/OR from 2 tags +
+                              live count, POST /api/my-shares, then URL + Copy + Open); my-shared-links.tsx (list,
+                              Copy / Open preview / Revoke with an alertdialog → DELETE /api/my-shares/[id]);
                               my-item-editor.tsx (dialog: (A) words, (B) crimson deletion request; PATCH
                               /api/my-items/[id], 409 explained)
   sharing/                    share-viewer.tsx (header, files-only notice, published cards → /portal/[id], files-only
@@ -240,8 +250,13 @@ src/lib/
                               (AND/OR, case-free), resolveShare (ownership re-check; published → public data;
                               pending + permission → files only; else nothing), tokens (32 bytes base64url)
   sharing/schema.ts           CreateShareBody (strict single | selection ≤ 200 | tags ≤ 20), AdminSharingBody, expiryProblem
-  sharing/server.ts           loadShare (service role; null for unknown/revoked/blocked/missing 0053), createShareLink,
-                              listMyShares, revokeShareLink, revokeAllShareLinks, countActiveShareLinks
+  sharing/server.ts           loadShare (service role; null for unknown/revoked/blocked/missing 0053), loadMySharing
+                              (capability + links; available:false before 0053), createShareLink, listMyShares,
+                              revokeShareLink, revokeAllShareLinks, countActiveShareLinks
+  sharing/preview.ts          pure, for the browser: shareEligibility (published / files-only / none),
+                              notShareableReason, matchableTags, shareableTagList, previewTagMatch — the engine's
+                              rules, tested equal to resolveShare
+  sharing/client.ts           MyShareLink, MySharing, createShare / revokeShare (fetch), shareUrl
   users/queries.ts            searchUsers / getUserSummaries / userExists (service role; id, name, e-mail only)
   items/my-items.ts           MyItemPatch (strict: edit | deleteRequest | cancelDeleteRequest), itemOwner, myItemState
   items/my-space.ts           filterMyItems, rowTags, myCounts (pure)

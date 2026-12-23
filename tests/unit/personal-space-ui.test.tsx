@@ -42,6 +42,7 @@ vi.mock('@/lib/items/queries', () => ({
   getItemDetail: async () => m.detail,
   readReviewCandidates: async () => [],
 }));
+vi.mock('@/lib/sharing/server', () => ({ loadMySharing: async () => ({ available: false, canShare: false, sharingBlocked: false, canShareUnapproved: false, unapprovedSharingMode: 'disabled', unapprovedSharingExpiresAt: null, links: [] }) }));
 vi.mock('@/lib/items/review-handler', () => ({ reviewRecord: m.review }));
 vi.mock('@/lib/vocabulary/load', () => ({ readVocabulary: async () => [] }));
 vi.mock('@/lib/vocabulary/queries', () => ({ listItemFamilyIds: async () => [] }));
