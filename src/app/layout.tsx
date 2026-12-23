@@ -17,10 +17,8 @@ import { cookies } from 'next/headers';
 import { getMessages } from '@/lib/i18n';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import { ProblemListener } from '@/components/problem-listener';
-import { PreviewBar } from '@/components/redesign/preview-bar';
 import { RedesignFooter } from '@/components/redesign/redesign-footer';
 import { RedesignFrame } from '@/components/redesign/redesign-frame';
-import { resolveUiPreview } from '@/lib/ui-preview-server';
 import './globals.css';
 
 /**
@@ -194,9 +192,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const { t, language, dir, catalogue } = await getMessages();
   const statsChoice = readChoice((await cookies()).get(STATS_COOKIE)?.value);
   const bucket = await currentBucket();
-  // Admin-only redesign preview: resolved on the server from the role AND the
-  // cookie; false for everyone else, whatever their browser sends.
-  const preview = await resolveUiPreview();
   // The one main landmark on every page; pages must not add another.
   // tabIndex -1 lets the skip link move keyboard focus here, not just scroll.
   const page = (
@@ -223,18 +218,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <MessagesProvider catalogue={catalogue}>
           <ProblemListener />
-          {preview.isAdmin && <PreviewBar active={preview.active} />}
-          {preview.active ? (
-            <RedesignFrame header={<Masthead />} footer={<RedesignFooter t={t} />} classicFooter={<ClassicFooter t={t} />}>
-              {page}
-            </RedesignFrame>
-          ) : (
-            <>
-              <Masthead />
-              {page}
-              <ClassicFooter t={t} />
-            </>
-          )}
+          {/* One frame for everyone: the museum look on the public pages, the working look elsewhere. */}
+          <RedesignFrame header={<Masthead />} footer={<RedesignFooter t={t} />} workFooter={<WorkFooter t={t} />}>
+            {page}
+          </RedesignFrame>
         <Stats
           measurementId={process.env.NEXT_PUBLIC_GA_ID?.trim() || null}
           heatmapId={process.env.NEXT_PUBLIC_CLARITY_ID?.trim() || null}
@@ -248,10 +235,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 }
 
 /**
- * The classic footer and the blue band it closes with, unchanged; a component
- * only so the admin-only redesign preview can swap it per page.
+ * The footer of the work areas and the other non-museum pages (sign-in,
+ * contribute, guides, legal), with the blue band it closes with.
  */
-function ClassicFooter({ t }: { t: Awaited<ReturnType<typeof getMessages>>['t'] }) {
+function WorkFooter({ t }: { t: Awaited<ReturnType<typeof getMessages>>['t'] }) {
   return (
     <>
         {/*

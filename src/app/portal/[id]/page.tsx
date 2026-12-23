@@ -19,7 +19,7 @@ import { Reveal } from '@/components/reveal';
 import { GROUP_ORDER, fieldDef } from '@/lib/fields/registry';
 import { fieldLabel, groupLabelKey } from '@/lib/fields/labels';
 import { RelatedValue } from '@/components/related-value';
-import { discreteField, fieldValue, personHref, type Facet } from '@/lib/items/portal-facets';
+import { discreteField, fieldValue, personHref, portalHref, type Facet } from '@/lib/items/portal-facets';
 import { getPublishedItem, getRelatedValueCounts, getKeywordLabels } from '@/lib/items/queries';
 import { present } from '@/lib/translate/render';
 import { listItemFamilies } from '@/lib/vocabulary/queries';
@@ -44,7 +44,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /**
- * The permanent record page the product outline calls for. It has its own URL,
+ * The permanent record page the product outline calls for, in the museum design
+ * (a public museum route, src/components/redesign/routes.ts). It has its own URL,
  * so it can be cited, shared with a family, or linked from a paper. In the demo
  * this was a modal with no address.
  */
@@ -88,12 +89,18 @@ export default async function RecordPage({
 
   return (
     <article className="mx-auto max-w-6xl px-6 pt-6 pb-14 sm:pt-10 sm:pb-16">
-      <Link
-        href="/portal"
-        className="mb-8 inline-flex h-11 items-center gap-2 rounded-full border border-rule px-4 text-muted transition-colors duration-200 hover:border-accent-strong hover:text-ink"
-      >
-        <ArrowLeft size={16} /> {t('record.backToPortal')}
-      </Link>
+      {/* Where this record sits, and the two ways back: to the search, and home. */}
+      <nav aria-label={t('record.breadcrumb')} className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Link href="/portal"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] transition-colors duration-200 hover:bg-[var(--rd-tint)]">
+          <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden /> {t('record.backToPortal')}
+        </Link>
+        <ol className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-[var(--rd-muted)]">
+          <li><Link href="/" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t('nav.home')}</Link></li>
+          <li className="flex items-center gap-2"><span aria-hidden>/</span><Link href="/portal" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t('rd.portal.title')}</Link></li>
+          <li className="flex min-w-0 items-center gap-2"><span aria-hidden>/</span><span aria-current="page" dir="auto" className="max-w-[18rem] truncate text-[var(--rd-text)]">{shown.title}</span></li>
+        </ol>
+      </nav>
 
       <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
@@ -108,7 +115,7 @@ export default async function RecordPage({
                   <p className="eyebrow mb-2">{t('record.invitationImages')}</p>
                   <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {item.files.map((img, index) => (
-                      <li key={img.id} className="overflow-hidden rounded-xl bg-paper-2">
+                      <li key={img.id} className="overflow-hidden rounded-xl border border-[var(--rd-gold)]/50 bg-[var(--rd-tint)]">
                         <FilePreview file={img} alt={`${item.title}, ${index + 1}`} fit="cover" still />
                       </li>
                     ))}
@@ -118,11 +125,11 @@ export default async function RecordPage({
             </>
           ) : (
             <>
-              <div className="card animate-rise overflow-hidden rounded-2xl bg-paper-2 p-2">
+              <div className="animate-rise overflow-hidden rounded-2xl border border-[var(--rd-gold)]/60 bg-[var(--rd-card)] p-3 shadow-[0_2px_10px_rgb(27_42_74/0.08)]">
                 {/* Never larger than the file itself. Stretched to fill the column,
                     a 567px scan stood 1269px wide on a 2560px screen and went soft
                     (Eden, 16.10). Below its own size it still fills the column. */}
-                <div className="flex min-h-80 items-center justify-center overflow-hidden rounded-2xl">
+                <div className="flex min-h-80 items-center justify-center overflow-hidden rounded-xl bg-[var(--rd-tint)]">
                   <FilePreview
                     file={file}
                     alt={item.title}
@@ -138,7 +145,7 @@ export default async function RecordPage({
               {item.files.length > 1 && (
                 <ul className="mt-3 grid grid-cols-4 gap-2">
                   {item.files.map((page, index) => (
-                    <li key={page.id} className="card card-interactive overflow-hidden bg-paper-2">
+                    <li key={page.id} className="overflow-hidden rounded-xl border border-[var(--rd-gold)]/50 bg-[var(--rd-tint)]">
                       <div className="flex h-20 items-center justify-center overflow-hidden">
                         <FilePreview file={page} alt={`${item.title}, ${index + 1}`} fit="cover" still />
                       </div>
@@ -177,7 +184,14 @@ export default async function RecordPage({
         </div>
 
         <div>
-          <p className="eyebrow animate-rise">{linked('category', item.category, t(categoryKey(item.category)), t(categoryKey(item.category)))}</p>
+          {/* The category as an indigo badge that opens every record in it. */}
+          {item.category ? (
+            <Link href={portalHref('category', item.category)}
+              aria-label={t('record.related', { field: t('filters.category'), value: t(categoryKey(item.category)) })}
+              className="animate-rise inline-flex min-h-11 items-center rounded-full bg-[var(--rd-indigo)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--rd-indigo-2)]">
+              {t(categoryKey(item.category))}
+            </Link>
+          ) : <p className="eyebrow animate-rise">{t(categoryKey(item.category))}</p>}
           <h1
             className="animate-rise mt-3 font-display text-3xl leading-tight sm:text-4xl"
             dir="auto"
@@ -257,20 +271,22 @@ export default async function RecordPage({
           )}
 
           {item.keywords.length > 0 && (
-            <ul className="mt-6 flex flex-wrap gap-2">
+            <ul aria-label={t('rd.portal.tags')} className="mt-6 flex flex-wrap gap-2">
               {item.keywords.map((keyword) => (
-                <li
-                  key={keyword}
-                  className="rounded-full border border-rule bg-paper-2 px-3.5 py-1.5 font-mono text-sm"
-                >
-                  {linked('keyword', keyword, keywordLabels[keyword] ?? keyword, keywordLabels[keyword] ?? keyword)}
+                <li key={keyword}>
+                  {/* Every tag opens the search filtered by it (this record is always among the results). */}
+                  <Link href={portalHref('keyword', keyword)}
+                    aria-label={t('record.related', { field: t('filters.keyword'), value: keywordLabels[keyword] ?? keyword })}
+                    className="inline-flex min-h-11 items-center rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 text-sm text-[var(--rd-text)] transition-colors hover:bg-[var(--rd-tint)]">
+                    <bdi dir="auto">{keywordLabels[keyword] ?? keyword}</bdi>
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
 
           <Reveal className="mt-9">
-          <dl className="card grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-6 bg-paper-2/50 p-6">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-6 rounded-2xl border border-[var(--color-rule)] bg-[var(--rd-card)] p-6 shadow-sm sm:grid-cols-2">
             <Field label={t('record.provenance')}>
               {shown.provenance ?? <span className="text-muted italic">{t('record.notRecorded')}</span>}
             </Field>
@@ -342,7 +358,7 @@ export default async function RecordPage({
               alone means nothing. */}
           {item.fields.length > 0 && (
             <Reveal className="mt-6">
-              <div className="card bg-paper-2/50 p-6">
+              <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--rd-card)] p-6 shadow-sm">
                 {GROUP_ORDER.map((group) => {
                   const rows = item.fields.filter((f) => fieldDef(f.field_key)?.group === group);
                   if (!rows.length) return null;
@@ -352,7 +368,7 @@ export default async function RecordPage({
 
                   return (
                     <section key={group} className="mb-6 last:mb-0">
-                      <p className="eyebrow mb-2.5 border-b border-rule pb-1.5">
+                      <p className="eyebrow mb-2.5 border-b border-[var(--rd-gold)]/60 pb-1.5">
                         {t(groupLabelKey(group))}
                       </p>
 

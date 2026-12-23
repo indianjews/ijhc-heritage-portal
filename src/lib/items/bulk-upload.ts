@@ -176,5 +176,5 @@ export function deriveTitle(input: {
     const clipped = clip(candidate ?? '');
     if (clipped) return clipped;
   }
-  return `Bulk upload ${(input.now ?? new Date()).toISOString().slice(0, 10)}`;
+  return `Quick Upload ${(input.now ?? new Date()).toISOString().slice(0, 10)}`;
 }

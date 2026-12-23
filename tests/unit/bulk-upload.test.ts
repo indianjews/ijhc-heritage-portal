@@ -158,6 +158,6 @@ describe('temporary title', () => {
     const long = deriveTitle({ description: 'א'.repeat(500), fileNames: [] });
     expect(Array.from(long)).toHaveLength(200);
     expect(long.endsWith('…')).toBe(true);
-    expect(deriveTitle({ fileNames: [], now: NOW })).toBe('Bulk upload 2026-11-25');
+    expect(deriveTitle({ fileNames: [], now: NOW })).toBe('Quick Upload 2026-11-25');
   });
 });

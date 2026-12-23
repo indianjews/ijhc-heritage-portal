@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 22.12.2026 (PR #32)
+Updated: 23.12.2026 (PR #33)
 
 ## Current status
 
-- **`master`:** PRs #18–#31 are merged. PR #32 (`features/redesign-preview-portal`,
-  the hero photograph) is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#32 add none.
+- **`master`:** PRs #18–#32 are merged. PR #33 (`features/museum-design-public`,
+  PR 1 of 4: the museum design for everyone + the upload names) is open.
+- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#33 add none.
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -23,14 +23,29 @@ Updated: 22.12.2026 (PR #32)
   list and the workbench say so calmly (503) and the rest of `/archive-upload` works. No new bucket, Storage policy or pg_cron job: staging
   lives under `staging/` in the private `heritage` bucket, and the existing
   `gdrive-import` job also copies staging drafts' Drive files.
-- **Hero photograph: added (PR #32).** `public/images/hero-synagogue.jpg`
-  (1920×1080, 380 KB). Still to do: look at it on `/` as an administrator in the
-  preview, at phone and desktop widths (`docs/RUNBOOK.md` → "The admin-only
-  redesign preview").
+- **Museum design: public for everyone (PR #33).** `/`, `/portal` and `/portal/[id]`;
+  hero photograph `public/images/hero-synagogue.jpg` (1920×1080, 380 KB). Still to
+  do: look at all three in English and Hebrew, phone and desktop, once deployed
+  (`docs/RUNBOOK.md` → "The museum design (public pages)").
 
 ## Last 5 PRs
 
-- **PR #32 — Hero photograph: renamed to `hero-synagogue.jpg` and sized for the web** *(open)*
+- **PR #33 — Museum design for everyone (PR 1 of 4) + upload names** *(open)*
+  - The admin preview is gone: `POST /api/ui-preview`, `src/lib/ui-preview*.ts`,
+    the switch strip, `preview.*` strings, and the classic home and `/portal`
+    (`time-passage`, `front-door`, `item-card`, `portal-filters` and their tests).
+    `RedesignFrame` wraps every page; `routes.ts` (`isMuseumRoute`) themes `/`,
+    `/portal` and `/portal/[id]`; the work areas keep the working look and footer.
+  - `PrimaryNav` always starts with **Home / דף הבית** (`aria-current` on `/`).
+  - `/portal/[id]`: breadcrumb (Home / search / this record) with "Back to search",
+    white framed viewer, white metadata cards with gold hairlines, indigo category
+    badge → `/portal?category=`, tag chips that always link to `/portal?keyword=`;
+    every existing feature kept (tests).
+  - Names: **Quick Upload / העלאה מקוצרת** (was Bulk upload / העלאה מרוכזת) and
+    **Collection Upload / העלאת אוסף** (was Archive upload / העלאת ארכיון) in all
+    15 strings and the generated batch/item names; routes and code names unchanged.
+    36 dead strings removed from en/he/hi/mr/ml.
+- **PR #32 — Hero photograph: renamed to `hero-synagogue.jpg` and sized for the web**
   - The upload committed straight to `master` (`hero-synagogue.jpeg`, 2688×1512,
     quality 100, 3.3 MB) becomes `public/images/hero-synagogue.jpg`, the path
     `HeroImage` already uses: 1920×1080, quality 72, progressive, sRGB, metadata
@@ -83,29 +98,16 @@ Updated: 22.12.2026 (PR #32)
     of one node coalesced); the server re-applies them at save. Small contract
     addition: signed uploads also return `fileName` and `folderPath`, and
     `folderPathOf` is exported so the browser matches files the server's way.
-- **PR #28 — Advanced Archive Upload, PR 1 of 2: staging drafts backend (no UI yet)**
-  - `0051`: shared drafts (`staging_drafts`, version for optimistic locking),
-    a virtual tree (`staging_folders`, `staging_items`) and staged files
-    (`staging_files`, copy status); experts/admins only; one save =
-    `staging_save_draft()` (one transaction, version check, deferred keys).
-  - Both sources are snapshotted into `staging/{draft}/` at once: local files by
-    signed upload + `…/files/confirm`; Drive files by the existing
-    `process-gdrive-import` worker (after archive imports, same budget).
-  - Pure engine (`src/lib/staging/tree.ts`): inherited text/tags/category,
-    cascading exclusion, moves without cycles, reorder, merge, split, folders.
-  - `/api/staging/drafts/*`: list, create, confirm, get, PATCH (409 with who saved
-    last), delete (+ Storage), preview (signed Storage URL), CSV, publish
-    (resumable, item claims, `createItem` with the expert's category and terms).
 
 ## Known gaps / open items
 
-- **Redesign preview:** `/` and `/portal` are redesigned; record pages and the
-  rest stay classic. The home category cards read each category's count and
-  newest 12 public records (8 queries, admins in the preview only). The header
-  is the classic navigation in the new palette plus a Home link. `/portal` has no
-  sort order to choose (neither had the classic page). Tags in the sidebar and
-  suggestions are the tags the current results carry; several tags are ANDed.
-  Not yet seen by eye in a browser.
+- **Museum design:** public on `/`, `/portal`, `/portal/[id]`. Other public pages
+  (`/upload`, `/guides`, `/handling`, legal pages, sign-in, receipts) still use
+  the working look (PRs 2–4 of this series). The home category cards read each
+  category's count and newest 12 public records (8 queries per home page view).
+  `/portal` has no sort order (neither had the old page); several tags are ANDed.
+  The rebranded English strings are stale in hi/mr/ml (their translations still
+  name the old screens until they are retranslated). Not yet seen by eye.
 
 - **The nightly `/api/cron/reread` still retries RECITATION failures** (≤ 5 a
   night, 3 tries each): it retries any failed reading. Translations
@@ -144,9 +146,8 @@ Updated: 22.12.2026 (PR #32)
 
 ## Next planned tasks
 
-1. Review the redesign preview by eye (`/`, `/portal`, English and Hebrew, phone
-   and desktop, now with the hero photograph) and decide on promoting it;
-   record pages would be next.
+1. Museum design PRs 2–4 (as planned with the Center). First, check `/`,
+   `/portal` and a record page by eye in English and Hebrew, phone and desktop.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

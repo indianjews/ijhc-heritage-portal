@@ -57,17 +57,17 @@ Also: the site is **light only** (no dark mode, anywhere); every user-facing str
 
 ```
 src/app/                      pages and API routes (App Router)
-  page.tsx                    home: hero, counts, "Recently added" (catalogued + published only); for an administrator
-                              in the redesign preview it returns RedesignHome instead (see below)
-  layout.tsx                  lang/dir, skip link, the one <main>; reads resolveUiPreview(): an admin gets the
-                              PreviewBar (switch) above the header; with the preview active the header, <main>
-                              and footers go through RedesignFrame, which themes only the redesigned routes
+  page.tsx                    home, in the museum design for everyone: RedesignHome (see components/redesign/)
+  layout.tsx                  lang/dir, skip link, the one <main>; header, <main> and footer go through
+                              RedesignFrame for every visitor: the museum look and indigo footer on the public
+                              pages (/, /portal, /portal/[id]), the working look and footer elsewhere
   portal/page.tsx             public archive: search (every term ANDed; "quoted words" = one phrase;
                               a quote inside a word, as in ד"ר, is kept) + advanced filters (all in the URL);
                               `?person=` = every published record naming that contributor (`source`)
-                              or collector (`collector_name`), whole name, case-insensitive; for an
-                              administrator in the redesign preview it returns RedesignPortal instead
-  portal/[id]/page.tsx        public record: media, fields (linked when shared), credit line (names
+                              or collector (`collector_name`), whole name, case-insensitive; drawn by
+                              RedesignPortal (museum design) for everyone
+  portal/[id]/page.tsx        public record (museum design: breadcrumb with "Back to search" and Home, framed
+                              viewer, indigo category badge, tag chips → /portal?keyword=): media, fields (linked when shared), credit line (names
                               linked to ?person=; the Center is "the archive", never "©" owner, plus
                               the Terms' rights sentence), approver name, comments, "suggest a
                               correction", edit link for owners
@@ -81,7 +81,7 @@ src/app/                      pages and API routes (App Router)
                               contributor's words) and one deduplicated "Source:" line (source, collector,
                               contributor name, batch name, folder path; src/lib/items/queue-display.ts)
   review/[id]/page.tsx        the workbench (component: review-workbench.tsx)
-  review/bulk-upload/         experts' bulk upload (component: bulk-upload-flow.tsx): many items, each with
+  review/bulk-upload/         Quick Upload / העלאה מקוצרת (code name "bulk upload") (component: bulk-upload-flow.tsx): many items, each with
                               media (allow-listed images, PDFs, videos and/or a YouTube link), notes, required dating or
                               "Date unknown", required copyright yes/no; sent one item per request; the
                               AI reading is queued (0041), never run while the expert waits; linked
@@ -110,7 +110,7 @@ src/app/                      pages and API routes (App Router)
                               <details> below the main list (partitionBatches in batches/progress.ts);
                               their items stay in /review
   review/import-drive/        old address of the Drive import: a guarded redirect to /archive-upload#drive-import
-  archive-upload/             archive upload by name (component: archive-upload-flow.tsx; rules:
+  archive-upload/             Collection Upload / העלאת אוסף (code name "archive upload"), by name (component: archive-upload-flow.tsx; rules:
                               src/lib/upload/archive-pairing.ts): `x__1.jpg`, `x__2.jpg` = one item,
                               pages in numeric order; `x.txt` = its description, and context for the
                               reading; images/PDFs are always `queued` (0041), videos never read;
@@ -176,20 +176,17 @@ src/components/               presentational components; data arrives as props
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
   review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
-  redesign/                   the ADMIN-ONLY redesign preview (PRs #30 and #31), self-contained so it can be
-                              promoted or deleted as one folder: preview-bar.tsx (the "Try new design" /
-                              "Back to classic design" switch → POST /api/ui-preview, router.refresh()),
-                              redesign-frame.tsx (client; usePathname → data-ui-theme="redesign" + the indigo
-                              footer on REDESIGN_ROUTES, classic elsewhere; same Masthead in both),
+  redesign/                   the museum design (PRs #30–#31 as an admin preview; everyone's since #33):
+                              routes.ts (isMuseumRoute: /, /portal, /portal/[id]), redesign-frame.tsx (client;
+                              usePathname → data-ui-theme="redesign" + the indigo footer on museum routes, the
+                              working footer elsewhere; one Masthead everywhere),
                               redesign.css (palette, every selector scoped under [data-ui-theme="redesign"],
                               re-points the shared Tailwind tokens), redesign-footer.tsx, redesign-home.tsx
                               (hero + GET search to /portal?q=, category arch cards, newest records, three
                               featured categories), category-slider.tsx (RTL-aware Previous/Next), home-model.ts
                               (pure: pickCover, featuredCategories, mediaKind), hero-image.tsx (the optional
-                              public/images/hero-synagogue.jpg, object-cover, fades in, gone if missing),
-                              redesign-context.tsx (useRedesign(): true only inside RedesignFrame on a
-                              redesigned route; site-nav's PrimaryNav then adds an explicit Home link)
-    portal/                   the redesigned /portal: portal-model.ts (pure: the URL is the state; classic
+                              public/images/hero-synagogue.jpg, object-cover, fades in, gone if missing)
+    portal/                   /portal: portal-model.ts (pure: the URL is the state; the original
                               param names, repeated `keyword` = several tags ANDed; hrefWith/toggleHref/
                               toggleKeywordHref/pageHref/activePills), redesign-portal.tsx (server: same
                               queries as the classic page; facet counts from getPortalFacetOptions; "Back to
@@ -209,14 +206,13 @@ src/components/               presentational components; data arrives as props
                               a drop goes through the same handler, allow-list and messages as the button
   record-feedback.tsx         public comments + correction form
   record-edit-link.tsx        server component: shows "Edit" only to who may edit
-  portal-filters.tsx, related-value.tsx     filters/chips and linked field values
+  related-value.tsx           a record's field value, linked to /portal when another record shares it
+  site-nav.tsx                PrimaryNav (Home, explicit on every page, current on /; Explore, Contribute,
+                              Guides), ArchiveNav (experts: Quick Upload, Collection Upload, …), AccountNav
 
 src/lib/
-  ui-preview.ts               the redesign gate, pure: cookie `ijhc_ui_preview`, isRedesignActive(role, cookie)
-                              = role === 'admin' && cookie === 'redesign', REDESIGN_ROUTES (['/'] for now)
-  ui-preview-server.ts        resolveUiPreview() (server-only, React cache per request): profile role + cookie
   items/queries.ts            ALL item reads (search/facets in portal-facets.ts — FacetFilters.keywords: several
-                              tags ANDed, sent only by the redesigned search; queue order in
+                              tags ANDed, sent only by the museum /portal; queue order in
                               review-order.ts, duplicates/retry reads re-exported; listCategoryShowcase for the
                               redesign home: per fixed category, its public count and newest records); listReviewQueue also reads
                               `confidence` and, as the expert's session, each row's contributor name, batch name
@@ -335,14 +331,13 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | Path | What it does | Guard |
 |---|---|---|
 | `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
-| `POST /api/ui-preview` `{mode?: classic \| redesign}` | sets the administrator's own design-preview cookie (`ijhc_ui_preview`, HttpOnly, SameSite=Lax, 180 days); without `mode` it toggles. The cookie is a preference only: every page re-checks the role on the server (`resolveUiPreview`) | admin only: 401 signed out, 403 everyone else (experts and pending included) |
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for signed-in experts | public, Zod |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler, `reviewRecord`); publishing needs a category. Bulk takes `adoptAiCategory` / `adoptAiOtherFields` (default false): the route re-reads each record and fills only **empty** fields (null or whitespace; tags only when none chosen) from its primary reading when it `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`): category; then description, community, language, period, origin, tags already in the vocabulary (never new terms), and the AI's catalogue rows. What was filled is recorded as `item_events.changes.ai_filled`. The screen asks for an explicit confirmation checkbox, then offers two equal buttons (fill / don't fill other fields); `GET` gives each row's usable `suggestedCategory` | expert; accepted records need the 0036 rule |
 | `PUT/DELETE /api/items/[id]/draft` | review drafts | expert, own |
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
 | `/api/items/[id]/reread`, `/api/cron/reread` | retry a failed reading (cron daily 01:15 UTC, ≤ `AI_RETRY_DAILY`, 3 tries max) | expert / cron secret |
-| `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Archive upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
+| `POST /api/archive-batches` | starts the archive batch for one `/archive-upload` submission (name = chosen folder, or "Collection Upload YYYY-MM-DD HH:mm") | whoever may archive-upload (`getArchiveUploader`); service role writes |
 | `POST /api/items/archive-upload/enrichment` | an archive item whose files the pre-check found already in the archive: its .txt only, no upload — the three stages; answers the stage, never the record; 409 `not_duplicate` → the browser uploads as usual | whoever may archive-upload, into their own batch |
 | `POST /api/duplicates/[id]/scan-merge`, `/web-enrich`, `/approve`, `/reject` | the expert's actions on a duplicate text: one metered compare call; one metered Search-grounded call; the edited text onto `items.description` (canEditRecord + RLS, audited `edited`); set aside | expert (`getCurrentVolunteer`): 401 signed out, 403 pending; AI routes 429 `cap_reached` at the daily cap |
 | `PATCH /api/manage/keywords` `{action: place \| merge \| split}` / `DELETE` | place a term in a branch, merge it into another (`merge_keyword()`, answers `{merged: {from, into, records}}`), split a variant off; 404 when nothing changed (never a silent OK), 409 with the 0021 trigger's reason, 403 if the database refuses, 503 before 0047 | PATCH: expert (`getCurrentVolunteer`) + RLS `keywords_expert_update` (0047); DELETE: admin + `keywords_admin_delete` |

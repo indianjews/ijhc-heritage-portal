@@ -1,4 +1,3 @@
-import { renderToStaticMarkup } from 'react-dom/server';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagesProvider } from '@/lib/i18n/provider';
@@ -8,10 +7,9 @@ import type { FacetOptions } from '@/lib/items/portal-facets';
 import type { Item, ItemFile } from '@/lib/types';
 
 /**
- * The admin-only redesign preview, PR 2 of 2: /portal as a faceted search.
- * Non-admins keep the classic page byte for byte; an administrator in the
- * preview gets the sidebar with counts, the search with tag suggestions,
- * removable filter pills, media-aware cards with tag chips, and a way home.
+ * /portal in the museum design, for every visitor: the sidebar with counts,
+ * the search with tag suggestions, removable filter pills, media-aware cards
+ * with tag chips, and a way home.
  */
 
 const HE = { ...en, ...(he as Record<string, string>) } as Record<string, string>;
@@ -43,10 +41,6 @@ vi.mock('@/lib/i18n', () => ({
   },
 }));
 vi.mock('@/components/file-preview', () => ({ FilePreview: ({ file, alt }: { file: ItemFile | null; alt: string }) => <span data-file={file?.id ?? ''} data-alt={alt} /> }));
-vi.mock('@/components/item-card', () => ({
-  ItemCard: ({ item }: { item: { id: string; title: string } }) => <a href={`/portal/${item.id}`}>{item.title}</a>,
-  ItemRow: ({ item }: { item: { id: string; title: string } }) => <a href={`/portal/${item.id}`}>{item.title}</a>,
-}));
 vi.mock('@/components/reveal', () => ({ Reveal: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/lib/translate/render', () => ({ presentMany: async (items: unknown[]) => ({ items }) }));
 vi.mock('@/lib/items/queries', () => ({
@@ -62,7 +56,6 @@ const { RedesignPortal } = await import('@/components/redesign/portal/redesign-p
 const model = await import('@/components/redesign/portal/portal-model');
 const { matchesFacets, hasPortalFilters } = await import('@/lib/items/portal-facets');
 const { PrimaryNav } = await import('@/components/site-nav');
-const { RedesignProvider } = await import('@/components/redesign/redesign-context');
 const { HeroImage } = await import('@/components/redesign/hero-image');
 const { waveBars } = await import('@/components/redesign/portal/result-media');
 
@@ -102,27 +95,20 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const page = (params: Record<string, string | string[]> = {}) => PortalPage({ searchParams: Promise.resolve(params) });
 async function renderRedesign(params: Record<string, string | string[]> = {}, catalogue: Record<string, string> = en) {
-  m.profile = ADMIN;
-  m.cookie = 'redesign';
   const out = await page(params);
   expect(out.type).toBe(RedesignPortal);
   return render(<MessagesProvider catalogue={catalogue}>{await RedesignPortal({ params })}</MessagesProvider>);
 }
 
-describe('who gets which /portal', () => {
-  it('signed-out visitors, pending accounts and content experts get the classic page byte for byte, cookie or not', async () => {
-    const markup = async () => renderToStaticMarkup(<MessagesProvider catalogue={en}>{await page({ q: 'wedding' })}</MessagesProvider>);
-    const baseline = await markup();
-    for (const who of [null, PENDING, EXPERT]) {
+describe('who gets the museum /portal', () => {
+  it('every visitor, signed in or not, whatever cookie they send', async () => {
+    for (const who of [null, PENDING, EXPERT, ADMIN]) {
       m.profile = who;
-      m.cookie = 'redesign';
-      expect(await markup()).toBe(baseline);
+      for (const cookie of [undefined, 'classic', 'redesign']) {
+        m.cookie = cookie;
+        expect((await page({ q: 'wedding' })).type).toBe(RedesignPortal);
+      }
     }
-    // An administrator who has not asked for the preview gets it too.
-    m.profile = ADMIN;
-    m.cookie = 'classic';
-    expect(await markup()).toBe(baseline);
-    expect(baseline).not.toContain(t('rd.portal.backHome'));
   });
 });
 
@@ -297,22 +283,24 @@ describe('the redesigned /portal', () => {
   });
 });
 
-describe('the header in the redesign', () => {
-  it('adds an explicit Home link (current on /) only inside the redesign', () => {
+describe('the header', () => {
+  it('has an explicit Home link on every page, current only on /', () => {
     m.pathname = '/';
-    render(<MessagesProvider catalogue={en}><RedesignProvider value><PrimaryNav layout="bar" /></RedesignProvider></MessagesProvider>);
-    const home = screen.getByRole('link', { name: t('rd.nav.home') });
+    render(<MessagesProvider catalogue={en}><PrimaryNav layout="bar" /></MessagesProvider>);
+    const home = screen.getByRole('link', { name: t('nav.home') });
     expect(home).toHaveAttribute('href', '/');
     expect(home).toHaveAttribute('aria-current', 'page');
     // The archive link is not lit on the home page.
     expect(screen.getByRole('link', { name: t('nav.portal') })).not.toHaveAttribute('aria-current');
+    for (const path of ['/portal', '/review', '/archive-upload']) {
+      cleanup();
+      m.pathname = path;
+      render(<MessagesProvider catalogue={en}><PrimaryNav layout="panel" /></MessagesProvider>);
+      expect(screen.getByRole('link', { name: t('nav.home') })).not.toHaveAttribute('aria-current');
+    }
     cleanup();
-    m.pathname = '/portal';
-    render(<MessagesProvider catalogue={en}><RedesignProvider value><PrimaryNav layout="bar" /></RedesignProvider></MessagesProvider>);
-    expect(screen.getByRole('link', { name: t('rd.nav.home') })).not.toHaveAttribute('aria-current');
-    cleanup();
-    render(<MessagesProvider catalogue={en}><PrimaryNav layout="bar" /></MessagesProvider>);
-    expect(screen.queryByRole('link', { name: t('rd.nav.home') })).toBeNull();
+    render(<MessagesProvider catalogue={HE}><PrimaryNav layout="bar" /></MessagesProvider>);
+    expect(screen.getByRole('link', { name: 'דף הבית' })).toHaveAttribute('href', '/');
   });
 });
 

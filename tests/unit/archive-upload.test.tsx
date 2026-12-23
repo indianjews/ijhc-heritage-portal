@@ -398,7 +398,7 @@ describe('/archive-upload screen', () => {
     fireEvent.click(screen.getByRole('button', { name: format(HE['archive.upload'], { count: 2 }) }));
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(batches).toHaveLength(1);
-    expect(batches[0].name).toMatch(/^Archive upload \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(batches[0].name).toMatch(/^Collection Upload \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(posted[0]).toMatchObject({ name: 'a', hasText: true, batchId: 'batch-1', description: 'Notes about a', periodUnknown: true, creditRequired: false, consentVersion: '2026-09-07' });
     expect(posted[1]).toMatchObject({ name: 'b', hasText: false, batchId: 'batch-1' });
     expect(posted[1].description).toBeUndefined();

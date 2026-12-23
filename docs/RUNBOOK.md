@@ -487,40 +487,35 @@ one run fails in between if they disagree.
 
 ---
 
-## The admin-only redesign preview
+## The museum design (public pages)
 
-Administrators see a slim strip above the header with **Try new design** /
-**Back to classic design**. It sets their own `ijhc_ui_preview` cookie through
-`POST /api/ui-preview`; the server checks the role on every request, so no one
-else can turn it on (a pasted cookie does nothing). The home page `/` and the
-archive search `/portal` are redesigned; record pages (`/portal/[id]`), the
-work areas and every other page keep the classic look.
+Since PR #33 the home page `/`, the archive search `/portal` and every record
+`/portal/[id]` use the museum design for everyone (it began as an
+administrators' preview in PRs #30–#31; the preview switch, its cookie
+`ijhc_ui_preview` and `POST /api/ui-preview` are gone, and a leftover cookie
+in a browser does nothing). The work areas and the other pages keep the
+working look in the same header, which always has a Home link.
 
-**Hero photograph.** Drop a landscape JPEG (about 2400×1200, under 400 KB) at
-`public/images/hero-synagogue.jpg` and deploy. It is drawn as an `<img>`
-(`object-cover`, centred, requested first, decorative) inside a frame whose size
-never depends on it, so it cannot move the page; it fades in once loaded. Until
-the file is there, or if it fails to load, the hero shows the deep-indigo arch
-gradient and no broken-image icon. The photograph always sits under a dark
-scrim, so the white headline stays readable on any picture. To check it: sign
-in as an administrator, switch to the new design, open `/` at phone and desktop
-widths, and confirm the headline and search are readable over the picture. If the
-photograph needs a credit line, add it under the hero search in
-`src/components/redesign/redesign-home.tsx`, as a string in both languages.
+**Hero photograph.** `public/images/hero-synagogue.jpg` (1920×1080, about
+380 KB). It is an `<img>` (`object-cover`, centred, requested first,
+decorative) in a frame whose size never depends on it; it fades in once
+loaded, and if it is missing or fails the indigo arch gradient shows with no
+broken-image icon. A dark scrim keeps the white headline readable on any
+picture. To replace it, keep the name and stay under ~400 KB (for example
+`convert in.jpg -strip -resize 1920x -interlace JPEG -quality 72 out.jpg`).
 
-**Turn it off for everyone at once:** revert the PR, or set `REDESIGN_ROUTES` in
-`src/lib/ui-preview.ts` to `[]` (admins keep the strip, but every page stays
-classic). Leftover cookies are harmless. **Remove it completely:** delete
-`src/components/redesign/`, `src/lib/ui-preview*.ts`, `src/app/api/ui-preview/`,
-the `preview.*`/`rd.*` strings, the preview lines in `src/app/layout.tsx`,
-`src/app/page.tsx` and `src/app/portal/page.tsx`, the `useRedesign()` Home link in
-`src/components/site-nav.tsx`, and (optionally) the `keywords` list in
-`src/lib/items/portal-facets.ts`, which only the redesigned search sends.
+**The search URL** keeps its parameter names (`q`, `category`, `kind`, `period`,
+`community`, `keyword`, `page`, …); repeated `keyword` params mean several tags,
+all required.
 
-**The redesigned search** reads the same URL as the classic one (`q`, `category`,
-`kind`, `period`, `community`, `keyword`, `page`, …) plus repeated `keyword`
-params for several tags at once (all required). A non-admin opening such a link
-gets the classic page filtered by the first tag.
+**Roll back the design:** revert the PR (`npx vercel rollback` for an immediate
+fix). No data is involved.
+
+**Upload names.** The screens are called **Quick Upload / העלאה מקוצרת**
+(`/review/bulk-upload`) and **Collection Upload / העלאת אוסף**
+(`/archive-upload`); the URLs, API paths and code names did not change. New
+batches without a folder name are called "Collection Upload <date>"; older
+batches keep their saved names.
 
 ## Rollback triggers
 
