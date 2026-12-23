@@ -12,10 +12,10 @@ const sql = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/0052_p
 const code = sql.replace(/--.*$/gm, '');
 
 describe('0052_personal_space_and_attribution.sql', () => {
-  it('is the next migration after 0051', () => {
+  it('follows 0051', () => {
     const names = fs.readdirSync(path.join(process.cwd(), 'supabase/migrations')).filter((f) => f.endsWith('.sql')).sort();
-    expect(names.at(-1)).toBe('0052_personal_space_and_attribution.sql');
-    expect(names.at(-2)).toBe('0051_staging_workbench.sql');
+    const at = names.indexOf('0052_personal_space_and_attribution.sql');
+    expect(names[at - 1]).toBe('0051_staging_workbench.sql');
   });
 
   it('attribution on items, batches and drafts, released when the account goes', () => {

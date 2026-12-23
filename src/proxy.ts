@@ -182,6 +182,14 @@ export async function proxy(request: NextRequest) {
 
   response.headers.set('Content-Security-Policy', csp);
 
+  // Family share pages (0053): never indexed, never cached, never leaking the
+  // token in a Referer. A revoked link must not survive in any cache.
+  if (request.nextUrl.pathname.startsWith('/share/')) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+  }
+
   /*
    * One bucket per visitor, assigned once and never re-rolled.
    *

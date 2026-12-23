@@ -4,16 +4,18 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 23.12.2026 (PR #34)
+Updated: 23.12.2026 (PR #35)
 
 ## Current status
 
-- **`master`:** PRs #18–#33 are merged. PR #34 (`features/personal-space-attribution`,
-  PR 2 of 4: attribution, My Personal Space, contributor edits) is open.
-- **Latest migration:** `0052_personal_space_and_attribution.sql` (PR #34), **not
-  applied yet — apply it before deploying PR #34** (undo SQL in `docs/RUNBOOK.md`).
-  Without it files, Drive imports and the record page keep working, but My Space,
-  attribution, deletion requests and signed-in comments fail.
+- **`master`:** PRs #18–#34 are merged. PR #35 (`features/family-sharing`, PR 3 of 4:
+  family share links backend, `/share/[token]`, administrators' sharing controls) is open.
+- **Latest migration:** `0053_family_sharing_and_permissions.sql` (PR #35), **not
+  applied yet — apply it before deploying PR #35** (undo SQL in `docs/RUNBOOK.md`).
+  Without it everything else works; `/share/*` answers the calm 404 and the sharing
+  APIs and admin controls answer 503 `migration_required`.
+- **`0052` (PR #34)** must be applied first if it is not yet (My Space, attribution,
+  deletion requests and signed-in comments need it; undo SQL in the RUNBOOK).
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -33,7 +35,27 @@ Updated: 23.12.2026 (PR #34)
 
 ## Last 5 PRs
 
-- **PR #34 — Personal space, attribution, contributor edits (PR 2 of 4)** *(open)*
+- **PR #35 — Family share links and sharing permissions (PR 3 of 4)** *(open)*
+  - `0053`: `profiles.sharing_blocked`, `unapproved_sharing_mode`
+    (disabled/temporary/permanent) + `_expires_at` (temporary ⇔ a date),
+    `sharing_updated_by/_at`; `share_links` (43-character random token, single /
+    selection / tags with AND/OR, `revoked_at`) + `share_link_items`. Anon: no access;
+    owners read their own; only the server writes; a self-unblock changes 0 rows.
+    Verified on a scratch Postgres 16 (constraints, RLS, undo + re-apply).
+  - Pure engine `src/lib/sharing/engine.ts`: `canCreateShareLinks` (any registered
+    account, contributors' `pending` ones included, not blocked), `canShareUnapprovedItems` (permanent, or temporary
+    before its end), tag AND/OR, `resolveShare` (ownership re-check; published →
+    public data; pending + permission → **files only**, "Item N"; else no trace).
+  - APIs: `GET/POST /api/my-shares`, `DELETE /api/my-shares/[id]`,
+    `GET /api/shares/[token]/files/[fileId]` (re-resolves every time, 2-minute signed
+    URL, one 404 for every refusal, `no-store` + `noindex`).
+  - `/share/[token]`: museum viewer (images, PDF, audio, video, pages), files-only
+    cards, empty state, calm 404; `noindex` metadata + proxy headers + robots.txt.
+  - `/manage/accounts`: on every account (contributors included), pills and a "Manage sharing" disclosure (block
+    with confirmation and optional revoke-all; Off / Temporary 7·30 days·date /
+    Permanent) over `PATCH /api/manage/accounts/[id]/sharing` (admin only).
+  - No share-creation screen and no My Space basket yet (PR 4).
+- **PR #34 — Personal space, attribution, contributor edits (PR 2 of 4)**
   - `0052`: `attributed_user_id` on items/batches/drafts (owner =
     `coalesce(attributed_user_id, uploaded_by)`); owner-read RLS on items and their
     files; `contributor_delete_*` on items, cleared by trigger on the expert's
@@ -82,24 +104,17 @@ Updated: 23.12.2026 (PR #34)
   - `FacetFilters.keywords` (several tags ANDed via repeated `keyword`), sent only
     by the redesign. Hero photograph is now an `<img>` (`object-cover`, high
     priority, fades in; missing → gradient).
-- **PR #30 — Admin-only public redesign preview, PR 1 of 2: shell + home page**
-  - Gate: `isRedesignActive = role === 'admin' && cookie ijhc_ui_preview === 'redesign'`,
-    resolved on the server per request (`resolveUiPreview`); `POST /api/ui-preview`
-    (admin only: 401/403) sets the HttpOnly cookie. Everyone else gets the classic
-    markup byte for byte, even with the cookie (tested).
-  - Admins get a slim strip above the header: "Try new design" / "Back to classic
-    design" (`role="status"` announcement, `router.refresh()`), on every page.
-  - With the preview on, `/` gets `data-ui-theme="redesign"` (parchment, indigo,
-    saffron, gold hairlines; tokens scoped in `redesign.css`, contrast asserted in
-    tests), the same header in the new palette, an indigo footer with all the
-    classic links, and the new home: hero with a GET search to `/portal?q=`, an
-    arch-card row of the 4 fixed categories (→ `/portal?category=`), the newest
-    published records, three featured categories. Other pages stay classic until
-    PR 2 (search and record pages).
-
 ## Known gaps / open items
 
-- **Personal space (PR #34):** no share links or share blocking yet (PRs 3–4).
+- **Family sharing (PR #35):** every registered account can share unless blocked,
+  contributors included; without the administrators' pending-item permission (off by
+  default) a link shows published items only (`docs/decisions-family-sharing.md`). No screen to create links yet (PR 4: My
+  Space basket); links can only be made through `POST /api/my-shares`. Blocking hides
+  links without deleting them (unblocking brings back those not revoked). No separate
+  admin audit table: the last change is on the account (`sharing_updated_by/_at`).
+  A tags link scans all the owner's items on each view (fine at today's sizes).
+  Not yet seen in a browser.
+- **Personal space (PR #34):** no share-creation screen or basket yet (PR 4).
   A contributor edits a pending item's words, not its category (the expert's) or
   files; an approved item goes through comments/corrections. An item uploaded
   anonymously through `/upload` (no account) has no owner and appears in nobody's
@@ -151,9 +166,10 @@ Updated: 23.12.2026 (PR #34)
 
 ## Next planned tasks
 
-1. Apply `0052`, deploy PR #34, and try it as a contributor (My Space, edit, deletion
-   request) and as an expert (attribute a Collection Upload, see the request in
-   `/review`). Then PRs 3–4: family share links and share blocking.
+1. Apply `0052` (if not yet) and `0053`, deploy PR #35, and try it: as an
+   administrator, block/unblock an account and grant a 7-day pending-item permission
+   on `/manage/accounts`; as an expert, create a link with `POST /api/my-shares`
+   (devtools) and open `/share/…` in a private window, then revoke it. Then PR 4: the My Space basket and share-creation screen.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

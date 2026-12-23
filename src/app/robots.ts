@@ -26,7 +26,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: ['/', '/portal', '/upload', '/handling'],
-        disallow: ['/api/', '/manage', '/review', '/receipt', '/login'],
+        disallow: ['/api/', '/manage', '/review', '/receipt', '/login', '/share/', '/my-space'],
       },
     ],
     sitemap: `${base}/sitemap.xml`,

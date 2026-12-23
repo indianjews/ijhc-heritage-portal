@@ -325,6 +325,28 @@ export async function setAccountRole(id: string, role: UserRole, actorId: string
 }
 
 /**
+ * An account's family-sharing permissions (0053), on the administrator's own
+ * session so `profiles_admin_update` is the second gate. Who changed them and
+ * when is stamped on the row. Returns false when no row changed.
+ */
+export async function setAccountSharing(
+  id: string,
+  change: { sharingBlocked?: boolean; unapprovedMode?: 'disabled' | 'temporary' | 'permanent'; unapprovedExpiresAt?: string | null },
+  actorId: string,
+): Promise<boolean> {
+  const supabase = await createServerSupabase();
+  const patch: Record<string, unknown> = { sharing_updated_at: new Date().toISOString(), sharing_updated_by: actorId };
+  if (change.sharingBlocked !== undefined) patch.sharing_blocked = change.sharingBlocked;
+  if (change.unapprovedMode !== undefined) {
+    patch.unapproved_sharing_mode = change.unapprovedMode;
+    patch.unapproved_sharing_expires_at = change.unapprovedMode === 'temporary' ? change.unapprovedExpiresAt : null;
+  }
+  const { data, error } = await supabase.from('profiles').update(patch).eq('id', id).select('id');
+  if (error) throw error;
+  return Boolean(data?.length);
+}
+
+/**
  * Which mail an account receives. Written on the administrator's own session,
  * so `profiles_admin_update` is what allows it.
  */
