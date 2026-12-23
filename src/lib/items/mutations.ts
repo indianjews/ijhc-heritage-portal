@@ -35,6 +35,8 @@ export async function saveCollector(itemId: string, input: unknown): Promise<boo
 export async function createPublicFeedback(input: {
   id: string; itemId: string; kind: FeedbackKind; anonymous: boolean;
   name: string; email: string; body: string; changes?: CorrectionChanges; objectionToken?: string; reason?: ReportReason;
+  /** The signed-in account that wrote it (0052), or null; never shown, compared with the item's owner. */
+  authorId?: string | null;
 }) {
   const admin = createAdminSupabase();
   const { data: visible, error: readError } = await admin.from('items').select('id')
@@ -42,6 +44,7 @@ export async function createPublicFeedback(input: {
   if (readError) throw readError;
   if (!visible) return false;
   const identity = { anonymous: input.anonymous };
+  const author = input.authorId ? { author_id: input.authorId } : {};
   if (input.kind === 'report') {
     // Private (0042): experts only, never on the record page.
     const { error } = await admin.from('record_reports').insert({ ...identity, id: input.id, item_id: input.itemId,
@@ -51,9 +54,9 @@ export async function createPublicFeedback(input: {
     return true;
   }
   const { error } = input.kind === 'comment'
-    ? await admin.from('record_comments').insert({ ...identity, id: input.id, item_id: input.itemId,
+    ? await admin.from('record_comments').insert({ ...identity, ...author, id: input.id, item_id: input.itemId,
       author_name: input.anonymous ? null : input.name, author_email: input.anonymous ? null : input.email, body: input.body })
-    : await admin.from('record_corrections').insert({ ...identity, id: input.id, item_id: input.itemId,
+    : await admin.from('record_corrections').insert({ ...identity, ...author, id: input.id, item_id: input.itemId,
       proposer_name: input.anonymous ? null : input.name, proposer_email: input.anonymous ? null : input.email,
       note: input.body || null, changes: input.changes, objection_token_hash: tokenHash(input.objectionToken!) });
   if (error) throw error;
@@ -128,6 +131,66 @@ export async function editContributorItem(itemId: string, token: unknown, input:
   return { ok: true } as const;
 }
 
+/**
+ * A contributor's own pending item (0052): their words, or a deletion request.
+ * The route checked ownership and status; the UPDATE checks both again, so an
+ * expert's review committed in between wins and this changes nothing.
+ * Returns false when the item is no longer theirs-and-pending.
+ */
+export async function updateMyPendingItem(itemId: string, ownerId: string, body: import('./my-items').MyItemPatchBody): Promise<boolean> {
+  const admin = createAdminSupabase();
+  const changes = body.mode === 'edit'
+    ? {
+      title: body.title, contributor_description: body.notes || null, period: body.period || null,
+      origin_place: body.place || null, community: body.community, contributor_keywords: [...new Set(body.tags)],
+    }
+    : body.mode === 'deleteRequest'
+      ? { contributor_delete_requested: true, contributor_delete_note: body.note, contributor_delete_requested_at: new Date().toISOString() }
+      : { contributor_delete_requested: false, contributor_delete_note: null, contributor_delete_requested_at: null };
+  const { data, error } = await admin.from('items').update(changes)
+    .eq('id', itemId).eq('status', 'pending').is('deleted_at', null)
+    .or(`attributed_user_id.eq.${ownerId},and(attributed_user_id.is.null,uploaded_by.eq.${ownerId})`)
+    .select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return false;
+  const { error: auditError } = await admin.from('item_events').insert({
+    item_id: itemId, actor_id: ownerId, action: 'edited',
+    changes: { ...changes, edited_by: 'contributor', mode: body.mode },
+  });
+  if (auditError) console.error('[items] my-item audit failed', auditError);
+  return true;
+}
+
+/**
+ * Who an item belongs to (0052), set by an expert or administrator: one item,
+ * or every item of a batch with the batch itself. Null clears it (the item
+ * belongs to its uploader again).
+ */
+export async function setItemAttribution(itemId: string, attributedUserId: string | null, actorId: string): Promise<boolean> {
+  const admin = createAdminSupabase();
+  const { data, error } = await admin.from('items').update({ attributed_user_id: attributedUserId })
+    .eq('id', itemId).is('deleted_at', null).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return false;
+  const { error: auditError } = await admin.from('item_events').insert({
+    item_id: itemId, actor_id: actorId, action: 'edited', changes: { attributed_user_id: attributedUserId },
+  });
+  if (auditError) console.error('[items] attribution audit failed', auditError);
+  return true;
+}
+
+export async function setBatchAttribution(batchId: string, attributedUserId: string | null): Promise<{ items: number } | null> {
+  const admin = createAdminSupabase();
+  const { data: batch, error } = await admin.from('archive_batches').update({ attributed_user_id: attributedUserId })
+    .eq('id', batchId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!batch) return null;
+  const { data: items, error: itemsError } = await admin.from('items').update({ attributed_user_id: attributedUserId })
+    .eq('archive_batch_id', batchId).is('deleted_at', null).select('id');
+  if (itemsError) throw itemsError;
+  return { items: items?.length ?? 0 };
+}
+
 export interface CreateFileInput {
   storagePath: string;
   fileName: string;
@@ -163,6 +226,8 @@ export interface CreateFileInput {
 
 export interface CreateItemInput {
   uploadedBy?: string | null;
+  /** Collection Upload for a donor (0052): the account the item belongs to; set only from a batch or draft an expert attributed. */
+  attributedUserId?: string | null;
   contributorLanguage?: string | null;
   collectorName?: string | null;
   collectorCreditRequired?: boolean;
@@ -280,6 +345,7 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
     .from('items')
     .insert({
       uploaded_by: input.uploadedBy ?? null,
+      ...(input.attributedUserId ? { attributed_user_id: input.attributedUserId } : {}),
       contributor_language: input.contributorLanguage ?? null,
       collector_name: input.collectorName ?? null,
       collector_credit_required: input.collectorCreditRequired ?? false,

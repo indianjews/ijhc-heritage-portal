@@ -10,6 +10,7 @@ import { PublicInput, correctionChanges, feedbackKind, hasTooManyLinks } from '@
 import { publicToken, verifyPublicToken } from '@/lib/items/public-tokens';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { notifyRecordFeedback } from '@/lib/mail/record-feedback';
+import { getCurrentProfile } from '@/lib/supabase/server';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { t } = await getMessages();
@@ -38,8 +39,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const feedbackId = randomUUID();
     const objectionToken = kind === 'correction' ? publicToken('objection', feedbackId) : undefined;
     // A private report is stored apart from comments and never read by the record page.
+    // Signed in? Remember the account (0052) so a note from the item's own contributor can be marked.
+    const author = await getCurrentProfile().catch(() => null);
     const saved = await createPublicFeedback({
-      id: feedbackId, itemId: id, kind, ...body, changes, objectionToken,
+      id: feedbackId, itemId: id, kind, ...body, changes, objectionToken, authorId: author?.id ?? null,
     });
     if (!saved) return fail(404, 'not_found', t('record.notFound'));
     after(async () => {

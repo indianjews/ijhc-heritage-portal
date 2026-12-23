@@ -14,6 +14,8 @@ export const DriveImportBody = z
     creditRequired: z.boolean({ message: 'bulk.err.credit' }),
     collectorName: z.string().trim().max(200).optional(),
     consentVersion: z.string().trim().min(1).max(40),
+    /** The donor this import is for (0052); experts only, checked by the route. */
+    attributedUserId: z.uuid().nullable().optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

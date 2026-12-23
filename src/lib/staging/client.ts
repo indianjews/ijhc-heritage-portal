@@ -19,7 +19,7 @@ export interface DraftSummary {
 export interface DraftRecord {
   id: string; title: string; source: DraftSource; status: DraftStatus; version: number;
   metadata: DraftMetadata; drive_folder_id: string | null; drive_skipped: SkippedFile[];
-  published_batch_id: string | null; created_by: string | null; updated_by: string | null;
+  published_batch_id: string | null; attributed_user_id?: string | null; created_by: string | null; updated_by: string | null;
   created_at: string; updated_at: string;
 }
 
@@ -29,6 +29,8 @@ export interface DraftPayload {
   items: StagingItem[];
   files: StagingFile[];
   effective: Record<string, Effective>;
+  /** The donor the draft is uploaded for (0052), with a name to show. */
+  attribution?: { id: string; name: string | null; email: string } | null;
   vocabulary: { categories: string[]; terms: { id: string; term: string; variants: string[] }[] };
 }
 
@@ -55,7 +57,7 @@ export async function call<T>(url: string, init?: RequestInit): Promise<ApiAnswe
 export const draftUrl = (id: string) => `/api/staging/drafts/${id}`;
 export const workbenchUrl = (id: string) => `/archive-upload/workbench/${id}`;
 
-export function saveDraftRequest(id: string, body: { expectedVersion: number; title?: string; metadata?: DraftMetadata; operations: TreeOperation[] }) {
+export function saveDraftRequest(id: string, body: { expectedVersion: number; title?: string; metadata?: DraftMetadata; attributedUserId?: string | null; operations: TreeOperation[] }) {
   return call<{ version: number }>(draftUrl(id), { method: 'PATCH', body: JSON.stringify(body) });
 }
 

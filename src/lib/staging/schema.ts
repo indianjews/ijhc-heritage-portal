@@ -44,8 +44,8 @@ const LocalFile = z.object({
 }).strict();
 
 export const CreateDraftBody = z.discriminatedUnion('source', [
-  z.object({ source: z.literal('browser'), title: name, metadata: DraftMetadata.optional(), files: z.array(LocalFile).min(1).max(MAX_LOCAL_FILES) }).strict(),
-  z.object({ source: z.literal('google_drive'), url: z.string().trim().min(1).max(2048), title: name.optional(), metadata: DraftMetadata.optional() }).strict(),
+  z.object({ source: z.literal('browser'), title: name, metadata: DraftMetadata.optional(), attributedUserId: z.uuid().nullable().optional(), files: z.array(LocalFile).min(1).max(MAX_LOCAL_FILES) }).strict(),
+  z.object({ source: z.literal('google_drive'), url: z.string().trim().min(1).max(2048), title: name.optional(), metadata: DraftMetadata.optional(), attributedUserId: z.uuid().nullable().optional() }).strict(),
 ]);
 
 export const TreeOperationSchema = z.discriminatedUnion('op', [
@@ -65,6 +65,8 @@ export const PatchDraftBody = z.object({
   expectedVersion: z.number().int().min(1),
   title: name.optional(),
   metadata: DraftMetadata.optional(),
+  /** The donor the draft is uploaded for (0052); null clears it, absent leaves it. */
+  attributedUserId: z.uuid().nullable().optional(),
   operations: z.array(TreeOperationSchema).max(1000).optional(),
 }).strict();
 

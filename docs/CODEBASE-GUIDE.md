@@ -66,6 +66,10 @@ src/app/                      pages and API routes (App Router)
                               `?person=` = every published record naming that contributor (`source`)
                               or collector (`collector_name`), whole name, case-insensitive; drawn by
                               RedesignPortal (museum design) for everyone
+  my-space/page.tsx           My Personal Space (0052), any signed-in account (else /login?next=): name, counts,
+                              everything coalesce(attributed_user_id, uploaded_by) = them (listMyItems on their
+                              session), MySpaceList (search, status, tag; "Uploaded for you"; pending → MyItemEditor:
+                              words only, or a deletion request; approved → /portal/[id]). A museum route.
   portal/[id]/page.tsx        public record (museum design: breadcrumb with "Back to search" and Home, framed
                               viewer, indigo category badge, tag chips → /portal?keyword=): media, fields (linked when shared), credit line (names
                               linked to ?person=; the Center is "the archive", never "©" owner, plus
@@ -206,15 +210,29 @@ src/components/               presentational components; data arrives as props
                               a drop goes through the same handler, allow-list and messages as the button
   record-feedback.tsx         public comments + correction form
   record-edit-link.tsx        server component: shows "Edit" only to who may edit
+  my-space/                   my-space-list.tsx (filters + cards; built to take PR 4's multi-select basket),
+                              my-item-editor.tsx (dialog: (A) words, (B) crimson deletion request; PATCH
+                              /api/my-items/[id], 409 explained)
+  attribution-picker.tsx      "Attribute to user": search /api/users/search, results as buttons, chip + remove
+                              (no ARIA combobox claimed); in the Collection Upload form and the workbench's
+                              Batch details. attribution-editor.tsx: the same, after the fact (upload-status
+                              batch card, top of /review/[id]) → PATCH …/attribution
+  deletion-request.tsx        DeletionRequestBanner (top of /review/[id], whole note, link to #review-decision)
+                              and DeletionRequestStrip (queue card); crimson with white text
+  contributor-badge.tsx       "From item contributor" on comments (record page) and corrections (/review/corrections)
   related-value.tsx           a record's field value, linked to /portal when another record shares it
   site-nav.tsx                PrimaryNav (Home, explicit on every page, current on /; Explore, Contribute,
                               Guides), ArchiveNav (experts: Quick Upload, Collection Upload, …), AccountNav
 
 src/lib/
+  users/queries.ts            searchUsers / getUserSummaries / userExists (service role; id, name, e-mail only)
+  items/my-items.ts           MyItemPatch (strict: edit | deleteRequest | cancelDeleteRequest), itemOwner, myItemState
+  items/my-space.ts           filterMyItems, rowTags, myCounts (pure)
   items/queries.ts            ALL item reads (search/facets in portal-facets.ts — FacetFilters.keywords: several
                               tags ANDed, sent only by the museum /portal; queue order in
                               review-order.ts, duplicates/retry reads re-exported; listCategoryShowcase for the
-                              redesign home: per fixed category, its public count and newest records); listReviewQueue also reads
+                              redesign home: per fixed category, its public count and newest records;
+                              readItemOwnership, listMyItems, readContributorFeedback (0052)); listReviewQueue also reads
                               `confidence` and, as the expert's session, each row's contributor name, batch name
                               and folder path in three chunked lookups (a refused lookup leaves them null)
   items/mutations.ts          ALL item writes (create, review decision, drafts, bulk, collector,
@@ -298,7 +316,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 
 | Table | What | Who reads / writes |
 |---|---|---|
-| `items` | the record. `archive_batch_id` (0044) = the archive batch it came in; `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required` | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
+| `items` | the record. `archive_batch_id` (0044) = the archive batch it came in; `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required`. `attributed_user_id` (0052) = the account it was uploaded for (owner = `coalesce(attributed_user_id, uploaded_by)`); `contributor_delete_requested`/`_note`/`_requested_at` = the owner's deletion request on a pending item, cleared by trigger when the item is decided | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
 | `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040) | via items |
 | `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease) | experts only |
 | `item_fields` | catalogue values, `source` contributor/ai/expert | experts write (0036) |
@@ -313,7 +331,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `archive_batches` | one per `/archive-upload` submission (מאגר): name, `source` browser/google_drive, `created_by`, `is_paused`, `active_from_hour`/`active_until_hour` (Israel time, inclusive, NULL = any hour, wraps midnight), `last_processed_at` (0044) | experts read; experts update name/pause/hours only (column grants); created by the upload route as the service role; **no** anon or pending access |
 | `duplicate_enrichments` | a known file's new text, against the existing record (0046): `source` standard/archive_upload, `status` queued_ai → pending_review / auto_dismissed → merged / rejected; AI `ai_whats_new`, `ai_merged_draft`, `ai_web_enriched_draft` + `ai_web_sources`; unique (record, normalized-text hash) | experts and administrators only (RLS); written by the upload routes and the cron as the service role |
 | `ai_queue_runs` | one row per call of `/api/cron/process-pending-ai` that passed the secret (0048): `caller` vercel-cron/external, the run's counts and reasons; kept 30 days. `/review/upload-status` warns when no external (10-minute) run arrived in 30 minutes | experts read; written by the route as the service role |
-| `staging_drafts` | an Advanced Archive Upload draft (0051): `title`, `source` browser/google_drive, `status` draft/publishing/published/failed, `version` (optimistic locking), `metadata` (the batch answers), `drive_folder_id`, `drive_skipped`, `published_batch_id`, `created_by`/`updated_by` | experts read and save (only `title`, `metadata`, `version`, `updated_*`, via `staging_save_draft()`); created, published and deleted by the routes as the service role |
+| `staging_drafts` | an Advanced Archive Upload draft (0051): `attributed_user_id` (0052) = the donor its items will belong to, `title`, `source` browser/google_drive, `status` draft/publishing/published/failed, `version` (optimistic locking), `metadata` (the batch answers), `drive_folder_id`, `drive_skipped`, `published_batch_id`, `created_by`/`updated_by` | experts read and save (only `title`, `metadata`, `version`, `updated_*`, via `staging_save_draft()`); created, published and deleted by the routes as the service role |
 | `staging_folders`, `staging_items` | the draft's virtual tree: `parent_id`/`folder_id` (deferred keys, never cascading), `name`/`label`, `sort_order`, `note_text`, `category`, `tags`, `excluded`; items also `published_item_id`, `publish_status` (claimed/published/duplicate/failed) | experts edit through `staging_save_draft()` while the draft is `draft` |
 | `staging_files` | a staged page (`role` media) or .txt (`role` text, Drive only, read into the note): `original_file_name`/`_folder_path`, `mime_type`, `size_bytes`, `storage_path` (`staging/{draft}/…`), `drive_file_id`, `copy_status` pending/processing/ready/failed, `copy_attempts`, `copy_error` | experts read, move between items; copies are the service role's |
 | `gdrive_import_items` | one row per Drive file of a Drive import (0050): `batch_id`, `item_key`/`item_name`/`role` (media or text) /`position` (the archive item it becomes), `drive_file_id`, `folder_path`, `file_name`, `mime_type`, `size_bytes`, `md5_checksum`, `status` pending/processing/imported/failed, `attempts` (≤ 3), `error_reason` (a `gdrive.reason.*` key), `item_id`, `result` created/duplicate, `claimed_at` (lease). The batch keeps `skipped_files` and `import_settings` | experts read; written by the start route and the worker as the service role |
@@ -322,7 +340,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `profiles` | `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
 | `problems` | error log with codes (E-XXXXXX) | admins |
 
-Roles: `pending` (no rights — no archive batches either — except `/archive-upload` while an administrator's dated window is open; it never opens `/review`, `/manage`, bulk upload or anyone's items, and what they upload enters as `pending`; see `docs/decisions-archive-upload.md`), `volunteer` (shown as **Content expert / מומחה תוכן**), `admin` (= "super admin"; there is no separate role — Inon's decision 20.10.2026).
+Roles (owners of items — 0052 — whatever their role, read their own items and edit a pending item's words: `docs/decisions-personal-space.md`): `pending` (no rights — no archive batches either — except `/archive-upload` while an administrator's dated window is open; it never opens `/review`, `/manage`, bulk upload or anyone's items, and what they upload enters as `pending`; see `docs/decisions-archive-upload.md`), `volunteer` (shown as **Content expert / מומחה תוכן**), `admin` (= "super admin"; there is no separate role — Inon's decision 20.10.2026).
 
 ---
 
@@ -331,6 +349,9 @@ Roles: `pending` (no rights — no archive batches either — except `/archive-u
 | Path | What it does | Guard |
 |---|---|---|
 | `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
+| `GET /api/users/search?q=` | registered accounts by name or e-mail (≥ 2 characters, ≤ 10, `id`/`name`/`email` only) for the attribution picker (0052) | experts and admins: 401 signed out, 403 others |
+| `PATCH /api/my-items/[id]` | the owner's pending item: `edit` (title, notes, period, place, community, tag suggestions), `deleteRequest {note}`, `cancelDeleteRequest`; anything else in the body is 400 | owner (`coalesce(attributed_user_id, uploaded_by)`): 401/403/404; 409 once reviewed (checked again in the UPDATE) |
+| `PATCH /api/archive-batches/[id]/attribution` / `PATCH /api/items/[id]/attribution` `{attributedUserId \| null}` | who a batch and all its items, or one item, belong to; null clears (0052) | experts and admins; an item under `canEditRecord`; unknown account 422 |
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for signed-in experts | public, Zod |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler, `reviewRecord`); publishing needs a category. Bulk takes `adoptAiCategory` / `adoptAiOtherFields` (default false): the route re-reads each record and fills only **empty** fields (null or whitespace; tags only when none chosen) from its primary reading when it `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`): category; then description, community, language, period, origin, tags already in the vocabulary (never new terms), and the AI's catalogue rows. What was filled is recorded as `item_events.changes.ai_filled`. The screen asks for an explicit confirmation checkbox, then offers two equal buttons (fill / don't fill other fields); `GET` gives each row's usable `suggestedCategory` | expert; accepted records need the 0036 rule |

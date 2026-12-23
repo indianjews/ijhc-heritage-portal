@@ -80,6 +80,7 @@ npx vercel --prod --yes --scope indianjews
 |---|---|---|
 | 0049 | `requeue_failed_readings(batch, item)` (SECURITY DEFINER, checks `is_volunteer()`): a batch's failed readings — one item's or all — back to `queued`, `retry_count` reset, videos and decided/binned records excluded, an item event each. **Not applied automatically** — until it is, the "Retry AI" buttons on /review/upload-status answer 503; nothing else changes | `drop function if exists public.requeue_failed_readings(uuid, uuid);` — tested against Postgres 16 |
 | 0050 | Google Drive folder import: `archive_batches.skipped_files` (jsonb, the files left out at inspection) and `import_settings` (the batch answers); table `gdrive_import_items` (one row per Drive file: `item_key`, `role` media/text, `drive_file_id`, `folder_path`, `status` pending/processing/imported/failed, `attempts`, `error_reason`, `item_id`, `result`). RLS: experts and administrators read; writes are the service role's only. **Not applied automatically** — until it is, the import routes answer 503 `migration_required` and /review/upload-status shows browser uploads as before | `drop table if exists public.gdrive_import_items; alter table public.archive_batches drop column if exists import_settings; alter table public.archive_batches drop column if exists skipped_files;` — tested against Postgres 16 |
+| 0052 | Personal space and attribution: `attributed_user_id` (→ profiles, on delete set null) on `items`, `archive_batches`, `staging_drafts`; owner = `coalesce(attributed_user_id, uploaded_by)`; RLS `items_owner_select` + `item_files_owner_select` (any signed-in account reads its own items and their files, pending included; no owner write policy); `contributor_delete_requested` / `_note` / `_requested_at` on `items` (a note is required) with a partial index, and trigger `items_clear_contributor_delete_request` (function `clear_contributor_delete_request()`) that clears them when the item leaves `pending`, so a note never reaches a published, anon-readable row; `author_id` on `record_comments` and `record_corrections` (no column grant: server-only). **Not applied automatically. Apply it before deploying PR #34**: without it the shared paths keep working (files, the Drive import, the public record page), but My Space, attribution, deletion requests, the contributor badge and signed-in comments fail on the missing columns | `drop policy if exists items_owner_select on public.items; drop trigger if exists items_clear_contributor_delete_request on public.items; drop function if exists public.clear_contributor_delete_request(); drop policy if exists item_files_owner_select on public.item_files; alter table public.record_comments drop column if exists author_id; alter table public.record_corrections drop column if exists author_id; alter table public.items drop constraint if exists items_contributor_delete_note_needed, drop constraint if exists items_contributor_delete_note_len, drop column if exists contributor_delete_requested, drop column if exists contributor_delete_note, drop column if exists contributor_delete_requested_at, drop column if exists attributed_user_id; drop index if exists public.items_uploaded_by_idx; alter table public.archive_batches drop column if exists attributed_user_id; alter table public.staging_drafts drop column if exists attributed_user_id;` — applied after 0001–0051, RLS exercised, undone and re-applied on Postgres 16 |
 | 0051 | Advanced Archive Upload drafts: `staging_drafts`, `staging_folders`, `staging_items`, `staging_files`, and `staging_save_draft()` (one save = one transaction with a version check; security invoker). RLS: experts and administrators only; column grants keep status, copies and publishing to the service role. **No new bucket or Storage policy**: files live under `staging/` in the private `heritage` bucket. **No new pg_cron job**: `gdrive-import` also copies staging Drive files. **Not applied automatically** — until it is, `/api/staging/*` answers 503 and the Drive worker runs archive imports exactly as before | Remove staged objects first (Storage → heritage → `staging/`, or for each draft `DELETE /api/staging/drafts/[id]`), then `drop function if exists public.staging_save_draft(uuid, integer, text, jsonb, jsonb, jsonb, jsonb); drop table if exists public.staging_files, public.staging_items, public.staging_folders, public.staging_drafts;` — tested against Postgres 16 |
 | 0048 | `ai_queue_runs`: a row per queue run that reached the server (caller vercel-cron/external, counts and reasons; 30 days kept); RLS experts read. **Not applied automatically** — until it is, runs are not recorded and /review/upload-status shows no last-run line; the queue itself is unaffected | `drop table if exists public.ai_queue_runs;` — only the trace is lost |
 | 0047 | `keywords_admin_update` replaced by `keywords_expert_update` (experts and administrators may update `keywords`, only `branch_key` and `preferred_id`); `merge_keyword(from, into)` (SECURITY DEFINER, checks `is_volunteer()`): links the variant and moves every record from the old spelling to the preferred one in one transaction, with an `edited` event per record. Delete unchanged (administrators). **Not applied automatically** — until it is, a content expert's place/split answer 404 (honestly, instead of the old silent "done") and every merge answers 503 `migration_required`; an administrator's place/split still work | `begin; drop function if exists public.merge_keyword(uuid, uuid); drop policy if exists keywords_expert_update on public.keywords; create policy keywords_admin_update on public.keywords for update to authenticated using (is_admin()) with check (is_admin()); grant update on public.keywords to authenticated; commit;` — tested against Postgres 16; merges already made stay made |
@@ -516,6 +517,32 @@ fix). No data is involved.
 (`/archive-upload`); the URLs, API paths and code names did not change. New
 batches without a folder name are called "Collection Upload <date>"; older
 batches keep their saved names.
+
+## Personal space, attribution and deletion requests (0052)
+
+- **My Space** (`/my-space`): any signed-in account sees what belongs to it,
+  `coalesce(attributed_user_id, uploaded_by)`: its own uploads, and Collection
+  Uploads an expert attributed to it. Pending items can be edited (words only:
+  title, notes, period, place, community, tag suggestions; never files, status,
+  category or attribution) or flagged for deletion with a note, through
+  `PATCH /api/my-items/[id]`.
+- **Attribution**: experts pick the account in the Collection Upload form (all
+  three paths: local, Drive, Advanced Upload), or change it later on
+  `/review/upload-status` (a whole batch and its items) or at the top of
+  `/review/[id]` (one item). Clearing it gives the items back to the uploader.
+- **Deletion requests** show as a crimson strip on the `/review` card, a
+  "Deletion requests (N)" filter, and a banner at the top of the review screen.
+  Bulk approval never approves them (the server answers 409 per item). The
+  request is cleared by the database when the item is decided; its note stays in
+  the item's history (`item_events`).
+
+```sql
+-- open deletion requests, oldest first
+select id, title, contributor_delete_requested_at, left(contributor_delete_note, 80)
+from public.items where contributor_delete_requested and deleted_at is null order by 3;
+-- whose space an item is in
+select id, title, coalesce(attributed_user_id, uploaded_by) as owner from public.items where id = '<item id>';
+```
 
 ## Rollback triggers
 

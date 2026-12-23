@@ -47,8 +47,8 @@ export function queueRows(batchId: string, plan: ImportPlan) {
  * queues every importable file as `pending`. Returns at once: the worker does
  * the copying, so the expert can close the page.
  */
-export async function startDriveImport(plan: ImportPlan, settings: ImportSettings, createdBy: string): Promise<{ batchId: string; queued: number }> {
-  const batch = await createArchiveBatch({ name: plan.rootName.slice(0, 200) || 'Google Drive', createdBy, source: 'google_drive' });
+export async function startDriveImport(plan: ImportPlan, settings: ImportSettings, createdBy: string, attributedUserId: string | null = null): Promise<{ batchId: string; queued: number }> {
+  const batch = await createArchiveBatch({ name: plan.rootName.slice(0, 200) || 'Google Drive', createdBy, source: 'google_drive', attributedUserId });
   const admin = createAdminSupabase();
   const { error: batchError } = await admin.from('archive_batches')
     .update({ skipped_files: plan.skipped, import_settings: settings })

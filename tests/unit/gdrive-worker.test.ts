@@ -274,7 +274,7 @@ describe('the import routes', () => {
     expect(answer.status).toBe(201);
     expect((await answer.json()).data).toEqual({ batchId: BATCH, queued: 1, items: 1 });
     expect(m.inspect).toHaveBeenCalledWith(link);
-    expect(m.start).toHaveBeenCalledWith(plan, expect.objectContaining({ period: null, collectorCreditRequired: false, consentVersion: 'v1', language: 'he' }), 'admin-1');
+    expect(m.start).toHaveBeenCalledWith(plan, expect.objectContaining({ period: null, collectorCreditRequired: false, consentVersion: 'v1', language: 'he' }), 'admin-1', null);
   });
 
   it('start refuses a body without the batch answers, extra fields, or nothing to import', async () => {
@@ -319,5 +319,19 @@ describe('GET /api/import/gdrive/[batchId]/report', () => {
     const text = new TextDecoder().decode(bytes);
     expect(text).toContain('"Levi/1950s","Notes","gdrive.reason.google_workspace_doc"');
     expect(text).toContain('"Levi","gone.jpg","gdrive.reason.drive_unavailable"');
+  });
+});
+
+describe('attribution (0052)', () => {
+  it('every item of an attributed Drive import belongs to the donor; an unattributed one to nobody but its uploader', async () => {
+    m.batches[0] = { ...m.batches[0], attributed_user_id: 'donor-1' } as never;
+    m.rows = [row('p1')];
+    await processDriveImports({ fetchImpl: fakeFetch({}).impl });
+    expect(m.created[0]).toMatchObject({ uploadedBy: 'expert-1', attributedUserId: 'donor-1' });
+    m.created = [];
+    m.batches[0] = { ...m.batches[0], attributed_user_id: null } as never;
+    m.rows = [row('p2')];
+    await processDriveImports({ fetchImpl: fakeFetch({}).impl });
+    expect(m.created[0]).toMatchObject({ uploadedBy: 'expert-1', attributedUserId: null });
   });
 });

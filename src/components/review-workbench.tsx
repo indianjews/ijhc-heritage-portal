@@ -641,7 +641,8 @@ export function ReviewWorkbench({
         </div>
 
         <ReviewDraftControls itemId={item.id} deciding={busy !== null || tagsBusy} value={{ baseReviewedAt: item.reviewed_at ?? null, title, description, category, community, provenance, language, period, originPlace, keywords, familyIds, access, fields: fields.map(({ key, value }) => ({ key, value })) }} restore={draft => { setTitle(draft.title); setDescription(draft.description); setCategory(draft.category); setCommunity(draft.community); setProvenance(draft.provenance); setLanguage(draft.language); setPeriod(draft.period); setOriginPlace(draft.originPlace); setKeywords(draft.keywords); setFamilyIds(draft.familyIds); setAccess(draft.access); setFields(draft.fields); }} />
-        <div className="mt-8 flex flex-wrap gap-3 border-t border-rule pt-6">
+        {/* The deletion-request banner's "go to the decision" lands here. */}
+        <div id="review-decision" tabIndex={-1} className="mt-8 flex scroll-mt-6 flex-wrap gap-3 border-t border-rule pt-6">
           {!category && <p className="w-full text-caution" role="status">{t('wb.categoryRequired')}</p>}
           {(transitions.includes('accepted') || item.status === 'accepted') && (
             <Decision

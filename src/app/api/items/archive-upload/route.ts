@@ -8,7 +8,7 @@ import { receiptFor } from '@/lib/items/receipt';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { getArchiveUploader } from '@/lib/upload/archive-access-server';
 import { ArchiveItemBody, archiveItemValues, type ArchiveItem } from '@/lib/upload/archive-item';
-import { ownsArchiveBatch } from '@/lib/batches/mutations';
+import { ownArchiveBatch } from '@/lib/batches/mutations';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { sanitizeFolderPath } from '@/lib/upload/batch-schedule';
 import { AllFilesDuplicate } from '@/lib/upload/duplicates';
@@ -58,9 +58,8 @@ export async function POST(request: NextRequest) {
       return fail(403, 'forbidden', t('err.oneUploadNotOurs'));
     }
 
-    if (!(await ownsArchiveBatch(body.batchId, uploader.profile.id))) {
-      return fail(403, 'forbidden', t('archive.err.batch'));
-    }
+    const batch = await ownArchiveBatch(body.batchId, uploader.profile.id);
+    if (!batch) return fail(403, 'forbidden', t('archive.err.batch'));
 
     const values = archiveItemValues(body);
     const allowDuplicates = body.allowDuplicates === true && uploader.profile.role === 'admin';
@@ -69,6 +68,8 @@ export async function POST(request: NextRequest) {
     try {
       item = await createItem({
         uploadedBy: uploader.profile.id,
+        // The donor an expert attributed the batch to (0052), read from the batch row.
+        attributedUserId: batch.attributedUserId,
         contributorLanguage: language.code,
         title: deriveTitle({ fileNames: [body.name] }),
         source: null,

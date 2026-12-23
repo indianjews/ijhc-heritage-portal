@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({ expert: vi.fn(), admin: vi.fn(), download: vi.fn(), upload: vi.fn(), sign: vi.fn(), compose: vi.fn(), thumb: vi.fn(), problem: vi.fn(), item: { status:'accepted', access:'public', deleted_at:null as string|null, collector_name:'Levi', source:'Sara' } }));
-vi.mock('@/lib/supabase/server',()=>({getCurrentVolunteer:mocks.expert,getCurrentAdmin:mocks.admin}));
+vi.mock('@/lib/supabase/server',()=>({getCurrentVolunteer:mocks.expert,getCurrentAdmin:mocks.admin,getCurrentProfile:async()=>null}));
 vi.mock('@/lib/supabase/admin',()=>({createAdminSupabase:()=>({from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{storage_path:'master',preview_path:'preview',mime_type:'image/png',checksum:'sum',items:mocks.item}})})})}),storage:{from:()=>({download:mocks.download,upload:mocks.upload,createSignedUrl:mocks.sign})}})}));
 vi.mock('@/lib/files/credit-band',async importOriginal=>({...await importOriginal<typeof import('@/lib/files/credit-band')>(),composeCredit:mocks.compose}));
 vi.mock('@/lib/files/rendition',()=>({makeThumb:mocks.thumb}));

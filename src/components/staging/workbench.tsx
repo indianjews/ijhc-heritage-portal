@@ -15,6 +15,7 @@ import { StagingError, applyOperation, type DraftTree, type TreeOperation } from
 import { isCopying, publishSummary, type Selection } from '@/lib/staging/view';
 import { cn } from '@/lib/utils';
 import { BatchDetailsDialog, ConfirmDialog } from './dialogs';
+import type { AttributedUser } from '@/components/attribution-picker';
 import { DetailsPane } from './details-pane';
 import { SourceBadge, StatusBadge, formatWhen } from './drafts-list';
 import { Modal } from './modal';
@@ -54,6 +55,9 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
   const [operations, setOperations] = useState<TreeOperation[]>([]);
   const [titleDirty, setTitleDirty] = useState(false);
   const [metaDirty, setMetaDirty] = useState(false);
+  // Who the published items will belong to (0052); saved with the next save.
+  const [attribution, setAttribution] = useState<AttributedUser | null>(null);
+  const [attrDirty, setAttrDirty] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -66,7 +70,7 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
   const [deleting, setDeleting] = useState(false);
   const urls = useRef(new Map<string, { url: string; expires: number }>());
 
-  const dirty = operations.length > 0 || titleDirty || metaDirty;
+  const dirty = operations.length > 0 || titleDirty || metaDirty || attrDirty;
   const status: DraftStatus = payload?.draft.status ?? 'draft';
   const editable = status === 'draft' && !conflict && publish?.phase !== 'running';
   const copying = tree.files.filter(isCopying).length;
@@ -85,6 +89,8 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
     setTree({ folders: data.folders, items: data.items, files: data.files });
     setTitle(data.draft.title);
     setMetadata(data.draft.metadata ?? {});
+    setAttribution(data.attribution ?? null);
+    setAttrDirty(false);
     setOperations([]);
     setTitleDirty(false);
     setMetaDirty(false);
@@ -185,6 +191,7 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
       const answer = await saveDraftRequest(draftId, {
         expectedVersion: payload.draft.version, operations,
         ...(titleDirty ? { title: title.trim() } : {}), ...(metaDirty ? { metadata } : {}),
+        ...(attrDirty ? { attributedUserId: attribution?.id ?? null } : {}),
       });
       if (!answer.ok) {
         if (answer.status === 409 && answer.current) setConflict(answer.current);
@@ -393,8 +400,12 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
       </div>
 
       {dialog === 'batch' && (
-        <BatchDetailsDialog initial={metadata} consentVersion={consentVersion} readOnly={!editable} onClose={() => setDialog(null)}
-          onApply={(next) => { setMetadata(next); setMetaDirty(true); setDialog(null); }} />
+        <BatchDetailsDialog initial={metadata} initialAttribution={attribution} consentVersion={consentVersion} readOnly={!editable} onClose={() => setDialog(null)}
+          onApply={(next, who) => {
+            setMetadata(next); setMetaDirty(true);
+            if ((who?.id ?? null) !== (attribution?.id ?? null)) { setAttribution(who); setAttrDirty(true); }
+            setDialog(null);
+          }} />
       )}
       {dialog === 'delete' && (
         <ConfirmDialog danger title={t('staging.delete.title', { title: payload.draft.title })} body={t('staging.delete.body')}

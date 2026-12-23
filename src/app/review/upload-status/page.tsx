@@ -6,6 +6,7 @@ import { AwaitingApproval } from '@/components/awaiting-approval';
 import { BatchControls } from '@/components/batch-controls';
 import { CancelBatchDialog } from '@/components/cancel-batch-dialog';
 import { RetryAiButton } from '@/components/retry-ai-button';
+import { AttributionEditor } from '@/components/attribution-editor';
 import { ReadingBadge, readingKindKey, readingReasonKey } from '@/components/reading-status';
 import { FocusedNotice } from '@/components/focused-notice';
 import { readSpendToday } from '@/lib/ai/spend';
@@ -245,6 +246,11 @@ function BatchCard({ progress, hour, when, t, admin = false }: {
         {/* Every failed reading of the batch back to the queue (0049). Counts only
             what it can requeue: a video-only failure has nothing to read. */}
         {progress.retryable > 1 && <RetryAiButton batchId={batch.id} count={progress.retryable} />}
+      </div>
+
+      {/* Whose account the batch's items belong to (0052); applied to every item. */}
+      <div className="mt-4">
+        <AttributionEditor endpoint={`/api/archive-batches/${batch.id}/attribution`} current={progress.attributed} scope="batch" />
       </div>
 
       <BatchControls batch={batch} />

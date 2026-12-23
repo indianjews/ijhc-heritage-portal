@@ -5,7 +5,8 @@ import { getMessages } from '@/lib/i18n';
 import { isMigrationMissing } from '@/lib/batches/errors';
 import { conflictAnswer, stagingExpert } from '@/lib/staging/guard';
 import { PatchDraftBody } from '@/lib/staging/schema';
-import { deleteDraft, loadDraft, saveDraft } from '@/lib/staging/server';
+import { deleteDraft, loadDraft, saveDraft, setDraftAttribution } from '@/lib/staging/server';
+import { getUserSummaries, userExists } from '@/lib/users/queries';
 import { StagingError, applyOperations, effectiveFor, validateTree } from '@/lib/staging/tree';
 import { checkVocabulary, hasProblems } from '@/lib/staging/vocabulary';
 import { readVocabulary } from '@/lib/vocabulary/load';
@@ -36,7 +37,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const loaded = await loadDraft(await createServerSupabase(), id);
     if (!loaded) return fail(404, 'not_found', t('staging.err.notFound'));
     const effective = Object.fromEntries(loaded.tree.items.map((item) => [item.id, effectiveFor(loaded.tree, item.id)]));
-    return ok({ draft: loaded.draft, ...loaded.tree, effective, vocabulary: { categories: CATEGORIES, terms: await readVocabulary() } });
+    const attributed = loaded.draft.attributed_user_id ? (await getUserSummaries([loaded.draft.attributed_user_id]))[loaded.draft.attributed_user_id] ?? null : null;
+    return ok({ draft: loaded.draft, ...loaded.tree, effective, attribution: attributed, vocabulary: { categories: CATEGORIES, terms: await readVocabulary() } });
   } catch (error) {
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('staging.err.migration'));
     return unexpected(error, '/api/staging/drafts/[id]');
@@ -53,6 +55,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const parsed = PatchDraftBody.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
     const body = parsed.data;
+    if (body.attributedUserId && !(await userExists(body.attributedUserId))) return fail(422, 'unknown_user', t('attr.err.unknownUser'));
 
     const loaded = await loadDraft(await createServerSupabase(), id);
     if (!loaded) return fail(404, 'not_found', t('staging.err.notFound'));
@@ -79,6 +82,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const current = await loadDraft(await createServerSupabase(), id);
       return current ? conflictAnswer(current.draft, t('staging.err.conflict')) : fail(404, 'not_found', t('staging.err.notFound'));
     }
+    // Only after the version check passed: an attribution never lands on a draft someone else just changed.
+    if (body.attributedUserId !== undefined) await setDraftAttribution(id, body.attributedUserId);
     return ok({ version });
   } catch (error) {
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('staging.err.migration'));

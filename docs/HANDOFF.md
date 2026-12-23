@@ -4,13 +4,16 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 23.12.2026 (PR #33)
+Updated: 23.12.2026 (PR #34)
 
 ## Current status
 
-- **`master`:** PRs #18–#32 are merged. PR #33 (`features/museum-design-public`,
-  PR 1 of 4: the museum design for everyone + the upload names) is open.
-- **Latest migration:** `0051_staging_workbench.sql` (PR #28); PRs #29–#33 add none.
+- **`master`:** PRs #18–#33 are merged. PR #34 (`features/personal-space-attribution`,
+  PR 2 of 4: attribution, My Personal Space, contributor edits) is open.
+- **Latest migration:** `0052_personal_space_and_attribution.sql` (PR #34), **not
+  applied yet — apply it before deploying PR #34** (undo SQL in `docs/RUNBOOK.md`).
+  Without it files, Drive imports and the record page keep working, but My Space,
+  attribution, deletion requests and signed-in comments fail.
   `0051` was not yet confirmed applied; `0050` and `0049` are applied.
 - **10-minute AI queue trigger:** a **Supabase `pg_cron` + `pg_net`** job calling
   `/api/cron/process-pending-ai` with the `CRON_SECRET` bearer (the GitHub Actions
@@ -30,7 +33,23 @@ Updated: 23.12.2026 (PR #33)
 
 ## Last 5 PRs
 
-- **PR #33 — Museum design for everyone (PR 1 of 4) + upload names** *(open)*
+- **PR #34 — Personal space, attribution, contributor edits (PR 2 of 4)** *(open)*
+  - `0052`: `attributed_user_id` on items/batches/drafts (owner =
+    `coalesce(attributed_user_id, uploaded_by)`); owner-read RLS on items and their
+    files; `contributor_delete_*` on items, cleared by trigger on the expert's
+    decision; `author_id` on comments/corrections (server-only). Verified on a
+    scratch Postgres 16 (RLS as two contributors, an expert and anon; undo + re-apply).
+  - Attribution: `GET /api/users/search` (experts; id/name/e-mail); the picker in
+    the Collection Upload form and the workbench's Batch details; carried by local
+    upload (from the batch row), the Drive worker and the staging publish; changed
+    later per batch (upload status) or per item (top of `/review/[id]`).
+  - `/my-space` (header link "My Space"): name, counts, own + attributed items,
+    search/status/tag filters, "Uploaded for you"; pending items: words-only edit or
+    a deletion request (`PATCH /api/my-items/[id]`, 403/409/400 rules).
+  - Experts: crimson deletion strip + "Deletion requests (N)" filter in `/review`,
+    banner at the top of `/review/[id]`, bulk approval skips them (client and
+    server). "From item contributor" badge on comments and corrections.
+- **PR #33 — Museum design for everyone (PR 1 of 4) + upload names**
   - The admin preview is gone: `POST /api/ui-preview`, `src/lib/ui-preview*.ts`,
     the switch strip, `preview.*` strings, and the classic home and `/portal`
     (`time-passage`, `front-door`, `item-card`, `portal-filters` and their tests).
@@ -77,29 +96,15 @@ Updated: 23.12.2026 (PR #33)
     arch-card row of the 4 fixed categories (→ `/portal?category=`), the newest
     published records, three featured categories. Other pages stay classic until
     PR 2 (search and record pages).
-- **PR #29 — Advanced Archive Upload, PR 2 of 2: the Staging Workbench UI**
-  - `/archive-upload` (experts/admins only; a windowed pending account sees the
-    old screen unchanged): a "Saved staging drafts" list (source, status, counts,
-    copy progress, last saved by/when, Continue, Delete with an alert dialog;
-    503 → a calm "0051 not applied" note) and an "Organize in Advanced Upload"
-    button for a checked Drive folder or local files (≤ 1,000, signed uploads 4
-    at a time with progress, confirm, then open the workbench).
-  - `/archive-upload/workbench/[id]` (server-guarded; pending → awaiting
-    approval): top bar (title, copy pill with polite 15 s polling, refresh,
-    skipped/failed CSV, save with `expectedVersion`, batch details, publish,
-    delete), a 409 banner naming who saved last with "Reload latest", and three
-    panes — tree (nested list + disclosure buttons, toolbar for every edit, merge
-    bar, split), preview (signed Storage URL cached until near expiry, pages,
-    copying/failed states, folder counts) and details (note, category with
-    "Inherit", vocabulary-only tags, exclusion, live effective preview from the
-    same pure engine). Publish loops until `remaining === 0`, lists failed items
-    and retries them.
-  - Edits are applied locally by `applyOperation` and queued (consecutive edits
-    of one node coalesced); the server re-applies them at save. Small contract
-    addition: signed uploads also return `fileName` and `folderPath`, and
-    `folderPathOf` is exported so the browser matches files the server's way.
 
 ## Known gaps / open items
+
+- **Personal space (PR #34):** no share links or share blocking yet (PRs 3–4).
+  A contributor edits a pending item's words, not its category (the expert's) or
+  files; an approved item goes through comments/corrections. An item uploaded
+  anonymously through `/upload` (no account) has no owner and appears in nobody's
+  space. `attributed_user_id` of a published item is readable by anon, like
+  `uploaded_by` (a profile id, no name).
 
 - **Museum design:** public on `/`, `/portal`, `/portal/[id]`. Other public pages
   (`/upload`, `/guides`, `/handling`, legal pages, sign-in, receipts) still use
@@ -146,8 +151,9 @@ Updated: 23.12.2026 (PR #33)
 
 ## Next planned tasks
 
-1. Museum design PRs 2–4 (as planned with the Center). First, check `/`,
-   `/portal` and a record page by eye in English and Hebrew, phone and desktop.
+1. Apply `0052`, deploy PR #34, and try it as a contributor (My Space, edit, deletion
+   request) and as an expert (attribute a Collection Upload, see the request in
+   `/review`). Then PRs 3–4: family share links and share blocking.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

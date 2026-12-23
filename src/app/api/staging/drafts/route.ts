@@ -6,6 +6,7 @@ import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { stagingExpert } from '@/lib/staging/guard';
 import { CreateDraftBody } from '@/lib/staging/schema';
 import { createDriveDraft, createLocalDraft, listDrafts } from '@/lib/staging/server';
+import { userExists } from '@/lib/users/queries';
 import { isMigrationMissing } from '@/lib/batches/errors';
 
 /**
@@ -41,13 +42,15 @@ export async function POST(request: NextRequest) {
     const parsed = CreateDraftBody.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
     const body = parsed.data;
+    const attributedUserId = body.attributedUserId ?? null;
+    if (attributedUserId && !(await userExists(attributedUserId))) return fail(422, 'unknown_user', t('attr.err.unknownUser'));
 
     if (body.source === 'browser') {
-      const created = await createLocalDraft({ title: body.title, metadata: body.metadata, files: body.files, createdBy: expert.id });
+      const created = await createLocalDraft({ title: body.title, metadata: body.metadata, files: body.files, createdBy: expert.id, attributedUserId });
       if (!created.draftId) return nothingAnswer(t('staging.err.nothing'), created.skipped);
       return ok({ draftId: created.draftId, uploads: created.uploads, skipped: created.skipped }, { status: 201 });
     }
-    const created = await createDriveDraft({ url: body.url, title: body.title, metadata: body.metadata, createdBy: expert.id });
+    const created = await createDriveDraft({ url: body.url, title: body.title, metadata: body.metadata, createdBy: expert.id, attributedUserId });
     if (!created.draftId) return nothingAnswer(t('staging.err.nothing'), created.skipped);
     return ok({ draftId: created.draftId, files: created.files, skipped: created.skipped }, { status: 201 });
   } catch (error) {

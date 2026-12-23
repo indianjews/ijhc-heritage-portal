@@ -12,14 +12,30 @@ import { createServerSupabase } from '@/lib/supabase/server';
  * and the column grants decide as well as the route.
  */
 
-export async function createArchiveBatch(input: { name: string; createdBy: string; source?: 'browser' | 'google_drive' }): Promise<{ id: string; name: string }> {
+export async function createArchiveBatch(input: { name: string; createdBy: string; source?: 'browser' | 'google_drive'; attributedUserId?: string | null }): Promise<{ id: string; name: string }> {
   const { data, error } = await createAdminSupabase()
     .from('archive_batches')
-    .insert({ name: input.name, created_by: input.createdBy, source: input.source ?? 'browser' })
+    .insert({ name: input.name, created_by: input.createdBy, source: input.source ?? 'browser', ...(input.attributedUserId ? { attributed_user_id: input.attributedUserId } : {}) })
     .select('id, name')
     .single();
   if (error) throw error;
   return data as { id: string; name: string };
+}
+
+/**
+ * The caller's own batch, with the account it is attributed to (0052), or null
+ * when the batch is not theirs: items may only join their own batch, and they
+ * take its attribution from here — never from the request body.
+ */
+export async function ownArchiveBatch(batchId: string, profileId: string): Promise<{ id: string; attributedUserId: string | null } | null> {
+  const { data, error } = await createAdminSupabase()
+    .from('archive_batches')
+    .select('id, attributed_user_id')
+    .eq('id', batchId)
+    .eq('created_by', profileId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? { id: data.id as string, attributedUserId: (data.attributed_user_id as string | null) ?? null } : null;
 }
 
 /** True when the batch exists and was created by this person: items may only join their own batch. */

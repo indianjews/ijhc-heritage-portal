@@ -5,6 +5,7 @@ import { buttonClass } from './primitives';
 import { useMessages } from '@/lib/i18n/provider';
 import { REPORT_REASONS, type CorrectionField, type ReportReason } from '@/lib/items/public-input';
 import type { PublicComment } from '@/lib/items/queries';
+import { ContributorBadge } from './contributor-badge';
 
 const inputClass = 'min-h-11 w-full min-w-0 rounded-lg border border-control bg-paper px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent-strong';
 
@@ -20,6 +21,7 @@ export function RecordFeedback({ itemId, token, fields, comments, expert, locale
         <p className="flex flex-wrap gap-x-3 gap-y-1">
           <strong dir="auto">{comment.anonymous ? t('public.anonymous') : comment.author_name}</strong>
           <time dateTime={comment.created_at} className="text-muted">{new Date(comment.created_at).toLocaleDateString(locale, { timeZone: 'UTC' })}</time>
+          {comment.from_contributor && <ContributorBadge label={t('contrib.badge')} />}
           {comment.hidden_at && <span>{t('public.hidden')}</span>}
         </p>
         <p dir="auto" className="mt-2 whitespace-pre-wrap break-words">{comment.body}</p>
