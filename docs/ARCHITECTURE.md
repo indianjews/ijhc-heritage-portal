@@ -37,9 +37,9 @@ that check the role themselves), the route handler, and the render (plus
 | Role | Can | Cannot |
 |---|---|---|
 | anonymous | read published + catalogued + not-binned records; contribute via `/upload` (enters `pending`); comment, suggest a correction, report a problem | query the archive for duplicates; see anything unpublished; `/review`, `/manage` |
-| `pending` (new account) | same as anonymous, plus their own space (`/my-space`: read their own items, pending included; edit a pending item's words or ask for its deletion, 0052); `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches |
-| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, Quick Upload (`/review/bulk-upload`), Collection Upload (`/archive-upload`), attribute uploads to a registered account and look accounts up (id, name, e-mail; 0052), duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
-| `admin` (= super admin) | everything an expert can, plus accounts and windows, bin, delete terms, cancel & delete a batch, `problems`, spend | — |
+| `pending` (new account) | same as anonymous, plus their own space (`/my-space`: read their own items, pending included; edit a pending item's words or ask for its deletion, 0052); `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches, family share links (0053) |
+| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, Quick Upload (`/review/bulk-upload`), Collection Upload (`/archive-upload`), attribute uploads to a registered account and look accounts up (id, name, e-mail; 0052), duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI, family share links to items they own (unless an administrator blocked their sharing; pending items only with the administrators' permission, as files only; 0053) | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
+| `admin` (= super admin) | everything an expert can, plus accounts and windows, each account's sharing (block, pending-item permission; 0053), bin, delete terms, cancel & delete a batch, `problems`, spend | — |
 
 SQL helpers: `is_volunteer()` (true for volunteer **and** admin), `is_admin()`,
 `can_archive_upload()`, `can_edit_published()` / `can_edit_record_content()`
@@ -56,6 +56,7 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 | `ai_analyses` | machine reading per file: `queued`/`pending`/`succeeded`/`failed`, `error`, `retry_count`, `last_retry_at` (= queue claim lease) |
 | `item_fields` | catalogue values with `source` contributor/ai/expert |
 | `item_events` | audit trail (edited, published, reading_requeued, …) |
+| `share_links`, `share_link_items` | family share links (0053): random token, owner, single/selection/tags (AND/OR), `revoked_at`; anon has no access, owners read their own, the server writes. Account flags on `profiles`: `sharing_blocked`, `unapproved_sharing_mode` + `_expires_at` (administrators only) |
 | `archive_batches` | one per `/archive-upload` submission: pause, Israel-hour window, `last_processed_at`; `attributed_user_id` = the donor every item belongs to (0052) |
 | `item_archive_paths` | sanitised folder path; a separate table because every `items` column of a published row is readable by `anon` |
 | `duplicate_enrichments` | a known file's new text awaiting expert merge |
@@ -88,7 +89,7 @@ redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` 
 experts/admins, then local files, one batch form; pairing
 `name__N.ext`, `name.txt` = description and AI context; experts/admins also
 see their shared staging drafts and "Organize in Advanced Upload").
-Any signed-in account: `/my-space` (My Personal Space, 0052). Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
+Any signed-in account: `/my-space` (My Personal Space, 0052). Anyone holding a link: `/share/[token]` (family share viewer, `noindex`, 0053). Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
 the proxy lets windowed pending accounts into `/archive-upload/*`, so the page
 itself refuses them). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
@@ -100,7 +101,7 @@ drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
 `corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
-`import/gdrive/*` (Drive import: inspect, start, report), `users/search` (experts: accounts by name or e-mail), `my-items/[id]` (an owner's pending item), `archive-batches/[id]/attribution` and `items/[id]/attribution`, `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+`import/gdrive/*` (Drive import: inspect, start, report), `users/search` (experts: accounts by name or e-mail), `my-items/[id]` (an owner's pending item), `my-shares` and `my-shares/[id]` (an approved account's share links), `shares/[token]/files/[fileId]` (a share link's files, public with the token), `manage/accounts/[id]/sharing` (admin), `archive-batches/[id]/attribution` and `items/[id]/attribution`, `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
 through `queries.ts` — no component talks to Supabase.
 
 ## 5. Background AI queue
@@ -206,3 +207,4 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 11. Staging drafts are shared and versioned: a save or publish from an older version is refused (409, naming who saved last), never merged or overwritten silently. Staged files are shown only through signed Storage URLs, never from Drive, and nothing staged is public or in `/review` until it is published.
 12. The public pages (`/`, `/portal`, `/portal/[id]`; `src/components/redesign/routes.ts`) use the museum design for every visitor, whatever their role or cookie; there is no per-user design switch. Its colours live only under `[data-ui-theme="redesign"]` (`redesign.css`, contrast asserted in tests) and its components in `src/components/redesign/`; the work areas keep the working look in the same header, which always carries an explicit Home link. Gold `#C59B27` is for lines only, never text; white text sits only on `#B8500E` or darker saffron and on indigo.
 13. An item belongs to `coalesce(attributed_user_id, uploaded_by)`. Its owner reads it (RLS `items_owner_select`) and, only while it is `pending`, changes its words or asks for its deletion through `PATCH /api/my-items/[id]` — never files, status, category or attribution, and there is no owner write policy. A deletion request is cleared by trigger when the item is decided, so no note reaches a published row (every column of which anon can read). Comment and correction authors (`author_id`) are server-only. Decision record: `docs/decisions-personal-space.md`.
+14. A family share link is resolved on the server, from the exact token, on every page view and every file request: the link not revoked, its owner approved and not blocked, each item still the owner's. Published items show only what the portal shows; a pending item appears only while the owner's pending-item permission lasts, and then as files only (an opaque label and file ids — never its title, words, tags, category, file names or record link). Anything else leaves no trace. Anon never reads `share_links`; share pages and files are `noindex` and `no-store`. Decision record: `docs/decisions-family-sharing.md`.

@@ -20,6 +20,13 @@ export interface Profile {
   /** A pending account's archive-upload window, inclusive, Israel dates (0043). Set by an administrator. */
   archive_upload_from?: string | null;
   archive_upload_until?: string | null;
+  /** Family sharing (0053), set by administrators only: no new links, and every existing link stops. */
+  sharing_blocked?: boolean;
+  /** Sharing pending items as files-only previews (0053): off, until a date, or permanent. */
+  unapproved_sharing_mode?: 'disabled' | 'temporary' | 'permanent';
+  unapproved_sharing_expires_at?: string | null;
+  sharing_updated_at?: string | null;
+  sharing_updated_by?: string | null;
 }
 
 export interface Item {

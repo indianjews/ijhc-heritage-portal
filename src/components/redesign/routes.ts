@@ -7,5 +7,5 @@
  * look, inside the same header and with the same Home link.
  */
 export function isMuseumRoute(pathname: string | null | undefined): boolean {
-  return pathname === '/' || pathname === '/portal' || Boolean(pathname?.startsWith('/portal/')) || pathname === '/my-space';
+  return pathname === '/' || pathname === '/portal' || Boolean(pathname?.startsWith('/portal/')) || pathname === '/my-space' || Boolean(pathname?.startsWith('/share/'));
 }

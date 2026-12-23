@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArchiveWindowEditor } from '@/components/archive-window-editor';
+import { SharingControls } from '@/components/sharing-controls';
 import { useMessages } from '@/lib/i18n/provider';
 import { Loader2, Mail, ShieldCheck, UserCheck, UserX } from 'lucide-react';
 import { ROLE_LABELS, type Profile, type UserRole } from '@/lib/types';
@@ -15,7 +16,7 @@ import { formatDate } from '@/lib/utils';
  * rights, because `profiles.role` starts at 'pending'. Approving is the moment
  * it becomes able to see the queue.
  */
-export function AccountManager({ accounts, currentId }: { accounts: Profile[]; currentId: string }) {
+export function AccountManager({ accounts, currentId, shareCounts = {} }: { accounts: Profile[]; currentId: string; shareCounts?: Record<string, number> }) {
   const t = useMessages();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -236,6 +237,9 @@ export function AccountManager({ accounts, currentId }: { accounts: Profile[]; c
                     </label>
                   )}
                 </fieldset>
+
+                {/* Family sharing (0053): block, and the pending-item permission. */}
+                <SharingControls profile={profile} activeLinks={shareCounts[profile.id] ?? 0} />
               </li>
             );
           })}
