@@ -150,7 +150,7 @@ describe('the folder path and the batch name', () => {
 
   it('names a batch after the chosen folder, else after the Israel date and time', () => {
     expect(defaultBatchName(['Family archive/1954/a.jpg', undefined])).toBe('Family archive');
-    expect(defaultBatchName([undefined], new Date('2026-12-09T08:05:00Z'))).toBe('Archive upload 2026-12-09 10:05');
+    expect(defaultBatchName([undefined], new Date('2026-12-09T08:05:00Z'))).toBe('Collection Upload 2026-12-09 10:05');
   });
 });
 

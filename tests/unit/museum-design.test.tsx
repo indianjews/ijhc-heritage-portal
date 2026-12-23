@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import { en, format, type MessageKey } from '@/lib/i18n/messages';
@@ -9,9 +9,9 @@ import he from '@/lib/i18n/locales/he.json';
 import type { Item, ItemFile } from '@/lib/types';
 
 /**
- * The admin-only redesign preview (PR 1 of 2): the switch, the server-side
- * gate, the layout's two shells and the redesigned home page. Everyone but an
- * administrator who asked for it gets the classic site, cookie or not.
+ * The museum design for everyone (PR #33): the frame and footers by route,
+ * the home page, the palette's contrast, the upload names, and that nothing
+ * of the old administrators' preview is left.
  */
 
 const HE = { ...en, ...(he as Record<string, string>) } as Record<string, string>;
@@ -49,20 +49,17 @@ vi.mock('@/components/stats', () => ({ Stats: () => null }));
 vi.mock('@/components/problem-listener', () => ({ ProblemListener: () => null }));
 vi.mock('@/lib/experiment-server', () => ({ currentBucket: async () => null }));
 vi.mock('@/components/file-preview', () => ({ FilePreview: ({ file, alt }: { file: ItemFile | null; alt: string }) => <span data-file={file?.id ?? ''} data-alt={alt} /> }));
-vi.mock('@/components/time-passage', () => ({ TimePassage: () => null }));
 vi.mock('@/lib/translate/render', () => ({ presentMany: async (items: unknown[]) => ({ items }) }));
 vi.mock('@/lib/items/queries', () => ({
   listPublishedItems: async () => [], getCommunityCounts: async () => null, countPublishedItems: async () => 0,
   listRecentlyPublished: async () => m.recent, listCategoryShowcase: async () => m.showcase,
 }));
 
-const { POST } = await import('@/app/api/ui-preview/route');
-const { isRedesignActive, isRedesignRoute, parseUiMode } = await import('@/lib/ui-preview');
-const { resolveUiPreview } = await import('@/lib/ui-preview-server');
+const { isMuseumRoute } = await import('@/components/redesign/routes');
+const { ArchiveNav } = await import('@/components/site-nav');
 const { default: RootLayout } = await import('@/app/layout');
 const { default: Home } = await import('@/app/page');
 const { RedesignHome } = await import('@/components/redesign/redesign-home');
-const { PreviewBar } = await import('@/components/redesign/preview-bar');
 const { featuredCategories, mediaKind, pickCover } = await import('@/components/redesign/home-model');
 
 const t = (key: MessageKey, vars?: Record<string, string | number>) => format(en[key], vars);
@@ -74,149 +71,85 @@ const file = (id: string, mime: string, preview: string | null = null) => ({ id,
 const item = (id: string, over: Partial<Item> = {}, f: ItemFile | null = file(`f-${id}`, 'image/jpeg')) =>
   ({ id, title: `Record ${id}`, category: 'documents', period: null, ...over, file: f } as unknown as Item & { file: ItemFile | null });
 
-const post = (body?: unknown) => POST(new Request('http://x/api/ui-preview', { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }));
-
 beforeEach(() => {
   m.profile = null; m.cookie = undefined; m.pathname = '/'; m.code = 'en'; m.refresh.mockReset();
   m.showcase = []; m.recent = [];
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-describe('POST /api/ui-preview', () => {
-  it('401 signed out; 403 for pending accounts and content experts; nothing is set', async () => {
-    const out = await post({ mode: 'redesign' });
-    expect(out.status).toBe(401);
-    expect(out.headers.get('set-cookie')).toBeNull();
-    for (const who of [PENDING, EXPERT]) {
-      m.profile = who;
-      const refused = await post({ mode: 'redesign' });
-      expect(refused.status).toBe(403);
-      expect(refused.headers.get('set-cookie')).toBeNull();
-    }
-  });
-
-  it('an administrator sets the mode, or toggles it, in an HttpOnly preference cookie', async () => {
-    m.profile = ADMIN;
-    const on = await post({ mode: 'redesign' });
-    expect(on.status).toBe(200);
-    expect((await on.json()).data).toEqual({ mode: 'redesign' });
-    const set = on.headers.get('set-cookie')!;
-    expect(set).toMatch(/ijhc_ui_preview=redesign/);
-    expect(set).toMatch(/HttpOnly/i);
-    expect(set).toMatch(/Path=\//);
-    expect(set).toMatch(/SameSite=lax/i);
-    // No mode: toggle from what the cookie says.
-    m.cookie = 'redesign';
-    expect((await (await post()).json()).data).toEqual({ mode: 'classic' });
-    m.cookie = 'classic';
-    expect((await (await post()).json()).data).toEqual({ mode: 'redesign' });
-  });
-
-  it('refuses anything but classic or redesign', async () => {
-    m.profile = ADMIN;
-    expect((await post({ mode: 'dark' })).status).toBe(400);
-    expect((await post({ mode: 'redesign', extra: 1 })).status).toBe(400);
-  });
-});
-
-describe('the server-side gate', () => {
-  it('only an administrator with the cookie is in the preview', () => {
-    expect(isRedesignActive('admin', 'redesign')).toBe(true);
-    for (const role of ['volunteer', 'pending', null, undefined, 'Admin']) expect(isRedesignActive(role, 'redesign')).toBe(false);
-    expect(isRedesignActive('admin', 'classic')).toBe(false);
-    expect(isRedesignActive('admin', undefined)).toBe(false);
-    expect(parseUiMode('REDESIGN')).toBe('classic');
-    expect(isRedesignRoute('/')).toBe(true);
-    expect(isRedesignRoute('/review')).toBe(false);
-  });
-
-  it('resolveUiPreview reads the role on the server: a cookie alone never turns it on', async () => {
-    m.cookie = 'redesign';
-    for (const who of [null, PENDING, EXPERT]) {
-      m.profile = who;
-      expect(await resolveUiPreview()).toMatchObject({ isAdmin: false, active: false });
-    }
-    m.profile = ADMIN;
-    expect(await resolveUiPreview()).toEqual({ isAdmin: true, mode: 'redesign', active: true });
-  });
-});
-
-describe('the layout', () => {
+describe('the frame, for every visitor', () => {
   const page = async () => new DOMParser().parseFromString(renderToStaticMarkup(await RootLayout({ children: <h1>Page</h1> })), 'text/html');
-  const classicMarkup = async () => { m.profile = null; m.cookie = undefined; return renderToStaticMarkup(await RootLayout({ children: <h1>Page</h1> })); };
 
-  it('non-admins get exactly the classic markup, even with the redesign cookie set', async () => {
-    const baseline = await classicMarkup();
-    for (const who of [null, PENDING, EXPERT]) {
+  it('the public pages are museum pages; the work areas and the rest keep the working look', () => {
+    for (const path of ['/', '/portal', '/portal/123e4567-e89b-12d3-a456-426614174000']) expect(isMuseumRoute(path)).toBe(true);
+    for (const path of ['/review', '/review/upload-status', '/archive-upload', '/archive-upload/workbench/x', '/manage/accounts', '/upload', '/login', '/portalx', null]) expect(isMuseumRoute(path)).toBe(false);
+  });
+
+  it.each(['/', '/portal', '/portal/abc'])('on %s every visitor gets the museum frame and the indigo footer, whatever their role or cookie', async (pathname) => {
+    m.pathname = pathname;
+    let baseline: string | null = null;
+    for (const who of [null, PENDING, EXPERT, ADMIN]) {
       m.profile = who;
-      m.cookie = 'redesign';
-      expect(renderToStaticMarkup(await RootLayout({ children: <h1>Page</h1> }))).toBe(baseline);
+      for (const cookie of [undefined, 'classic', 'redesign']) {
+        m.cookie = cookie;
+        const doc = await page();
+        expect(doc.querySelector('[data-ui-theme="redesign"]')).not.toBeNull();
+        const footer = doc.querySelector('footer')!;
+        expect(footer.className).toContain('bg-[var(--rd-indigo)]');
+        expect([...footer.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/portal', '/upload', '/guides', '/handling', '/privacy', '/terms', '/accessibility']);
+        expect(doc.querySelectorAll('main#main-content')).toHaveLength(1);
+        expect(doc.querySelectorAll('footer')).toHaveLength(1);
+        // Nobody gets a design switch any more.
+        expect(doc.body.textContent).not.toMatch(/Try new design|Back to classic design/);
+        // The page is the same for everyone.
+        const html = doc.documentElement.outerHTML;
+        baseline ??= html;
+        expect(html).toBe(baseline);
+      }
     }
-    const doc = await page();
-    expect(doc.querySelector('[data-ui-theme]')).toBeNull();
-    expect(doc.body.textContent).not.toContain(t('preview.tryNew'));
   });
 
-  it('an administrator in classic mode sees the classic site plus "Try new design"', async () => {
-    m.profile = ADMIN;
-    const doc = await page();
-    expect(doc.querySelector('[data-ui-theme]')).toBeNull();
-    const button = [...doc.querySelectorAll('button')].find((b) => b.textContent === t('preview.tryNew'))!;
-    expect(button.className).toContain('min-h-11');
-    expect(doc.body.textContent).toContain(t('preview.adminsOnly'));
-    expect(doc.querySelector('footer')!.className).not.toContain('rd-on-dark');
-  });
-
-  it('an administrator in the preview gets the redesigned shell on /, and the classic one elsewhere', async () => {
-    m.profile = ADMIN;
-    m.cookie = 'redesign';
-    let doc = await page();
-    const themed = doc.querySelector('[data-ui-theme="redesign"]')!;
-    expect(themed).not.toBeNull();
-    expect(themed.querySelectorAll('main#main-content')).toHaveLength(1);
-    const footer = doc.querySelector('footer')!;
-    expect(footer.className).toContain('bg-[var(--rd-indigo)]');
-    expect([...footer.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/portal', '/upload', '/guides', '/handling', '/privacy', '/terms', '/accessibility']);
-    expect(doc.querySelectorAll('footer')).toHaveLength(1);
-    expect(doc.body.textContent).toContain(t('preview.backToClassic'));
-
+  it('the work areas keep the working footer inside the same frame', async () => {
+    m.profile = EXPERT;
     m.pathname = '/review';
-    doc = await page();
-    expect(doc.querySelector('[data-ui-theme="redesign"]')).toBeNull();
-    expect(doc.querySelector('footer')!.className).not.toContain('rd-on-dark');
-    // The way back is still there.
-    expect(doc.body.textContent).toContain(t('preview.backToClassic'));
+    const doc = await page();
+    expect(doc.querySelector('[data-ui-theme]')).toBeNull();
+    expect(doc.querySelector('footer')!.className).not.toContain('rd-indigo');
+    expect(doc.querySelector('footer a[href="/accessibility"]')).not.toBeNull();
+  });
+
+  it('no trace of the old preview: no route, no cookie, no switch strings', () => {
+    expect(fs.existsSync(path.join(process.cwd(), 'src/app/api/ui-preview'))).toBe(false);
+    expect(fs.existsSync(path.join(process.cwd(), 'src/lib/ui-preview.ts'))).toBe(false);
+    const sources = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((d) => (d.isDirectory() ? sources(path.join(dir, d.name)) : /\.(ts|tsx)$/.test(d.name) ? [path.join(dir, d.name)] : []));
+    const offenders = sources(path.join(process.cwd(), 'src')).filter((f) => /ijhc_ui_preview|resolveUiPreview|PreviewBar/.test(fs.readFileSync(f, 'utf8')));
+    expect(offenders).toEqual([]);
+    expect(Object.keys(en).filter((k) => k.startsWith('preview.'))).toEqual([]);
   });
 });
 
-describe('the switch', () => {
-  const renderBar = (active: boolean, catalogue: Record<string, string> = en) =>
-    render(<MessagesProvider catalogue={catalogue}><PreviewBar active={active} /></MessagesProvider>);
-
-  it('asks the server, announces the change, and refreshes the page', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: { mode: 'redesign' } })));
-    vi.stubGlobal('fetch', fetcher);
-    renderBar(false);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('preview.tryNew') })); });
-    expect(fetcher).toHaveBeenCalledWith('/api/ui-preview', expect.objectContaining({ method: 'POST', body: JSON.stringify({ mode: 'redesign' }) }));
-    expect(m.refresh).toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent(t('preview.nowNew'));
-  });
-
-  it('a refusal is an alert and nothing refreshes', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 403 })));
-    renderBar(true);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('preview.backToClassic') })); });
-    expect(screen.getByRole('alert')).toHaveTextContent(t('preview.error'));
-    expect(m.refresh).not.toHaveBeenCalled();
-  });
-
-  it('reads in Hebrew', () => {
-    renderBar(false, HE);
-    expect(screen.getByRole('button', { name: 'תצוגת עיצוב חדש' })).toBeInTheDocument();
+describe('the upload names', () => {
+  it('Quick Upload / העלאה מקוצרת and Collection Upload / העלאת אוסף, in the archive menu, in both languages', () => {
+    m.pathname = '/review';
+    const profile = { ...EXPERT, full_name: 'V', created_at: '' } as never;
+    render(<MessagesProvider catalogue={en}><ArchiveNav profile={profile} queueCount={0} layout="bar" /></MessagesProvider>);
+    expect(screen.getByRole('link', { name: 'Quick Upload' })).toHaveAttribute('href', '/review/bulk-upload');
+    expect(screen.getByRole('link', { name: 'Collection Upload' })).toHaveAttribute('href', '/archive-upload');
     cleanup();
-    renderBar(true, HE);
-    expect(screen.getByRole('button', { name: 'חזור לעיצוב המקורי' })).toBeInTheDocument();
+    render(<MessagesProvider catalogue={HE}><ArchiveNav profile={profile} queueCount={0} layout="bar" /></MessagesProvider>);
+    expect(screen.getByRole('link', { name: 'העלאה מקוצרת' })).toHaveAttribute('href', '/review/bulk-upload');
+    expect(screen.getByRole('link', { name: 'העלאת אוסף' })).toHaveAttribute('href', '/archive-upload');
+  });
+
+  it('no visible English or Hebrew string still uses the old names', () => {
+    const he = HE as Record<string, string>;
+    const oldEnglish = /archive[- ]uploads?\b|bulk[- ]upload|uploaded in bulk/i;
+    const oldHebrew = /העלא\S* ה?ארכיון|העלאה לארכיון|מרוכזת|בלוק/;
+    expect(Object.entries(en).filter(([, v]) => oldEnglish.test(v)).map(([k]) => k)).toEqual([]);
+    expect(Object.entries(he).filter(([k]) => k in en).filter(([, v]) => oldHebrew.test(v)).map(([k]) => k)).toEqual([]);
+    expect([en['nav.bulkUpload'], en['bulk.title'], he['nav.bulkUpload'], he['bulk.title']]).toEqual(['Quick Upload', 'Quick Upload', 'העלאה מקוצרת', 'העלאה מקוצרת']);
+    expect([en['nav.archiveUpload'], en['archive.title'], he['nav.archiveUpload'], he['archive.title']]).toEqual(['Collection Upload', 'Collection Upload', 'העלאת אוסף', 'העלאת אוסף']);
   });
 });
 
@@ -228,25 +161,19 @@ describe('the home page', () => {
     { category: 'archive_recording', count: 1, items: [item('r1', { category: 'archive_recording' }, file('fv', 'video/mp4'))] },
   ];
   async function renderHome(catalogue: Record<string, string> = en) {
-    const out = await Home();
-    const element = out.type === RedesignHome ? await RedesignHome() : out;
-    return render(<MessagesProvider catalogue={catalogue}>{element}</MessagesProvider>);
+    expect((await Home()).type).toBe(RedesignHome);
+    return render(<MessagesProvider catalogue={catalogue}>{await RedesignHome()}</MessagesProvider>);
   }
 
-  it('non-admins with the redesign cookie get the classic front door', async () => {
-    m.cookie = 'redesign';
-    for (const who of [null, PENDING, EXPERT]) {
+  it('every visitor gets the museum home page', async () => {
+    for (const who of [null, PENDING, EXPERT, ADMIN]) {
       m.profile = who;
-      expect((await Home()).type).not.toBe(RedesignHome);
+      m.cookie = 'classic';
+      expect((await Home()).type).toBe(RedesignHome);
     }
-    m.profile = ADMIN;
-    m.cookie = 'classic';
-    expect((await Home()).type).not.toBe(RedesignHome);
   });
 
-  it('an administrator in the preview gets the hero, the categories, the newest records and three featured cards', async () => {
-    m.profile = ADMIN;
-    m.cookie = 'redesign';
+  it('the hero, the categories, the newest records and three featured cards', async () => {
     m.showcase = showcase();
     m.recent = [item('n1', { period: '1950s' }), item('n2', { category: 'oral_histories' }, file('fa2', 'audio/mpeg'))];
     await renderHome();
@@ -299,8 +226,6 @@ describe('the home page', () => {
   });
 
   it('with nothing published yet it still renders, with placeholders and no empty recent section', async () => {
-    m.profile = ADMIN;
-    m.cookie = 'redesign';
     m.showcase = showcase().map((s) => ({ ...s, count: 0, items: [] }));
     await renderHome();
     expect(screen.queryByRole('region', { name: t('rd.recent.heading') })).toBeNull();
@@ -309,8 +234,6 @@ describe('the home page', () => {
 
   it('reads in Hebrew, with the arrows mirrored', async () => {
     m.code = 'he';
-    m.profile = ADMIN;
-    m.cookie = 'redesign';
     m.showcase = showcase();
     await renderHome(HE);
     expect(screen.getByRole('heading', { level: 2, name: 'עיון לפי קטגוריות' })).toBeInTheDocument();
@@ -336,7 +259,7 @@ describe('the pure choices', () => {
   });
 });
 
-describe('the redesign palette (WCAG 2.0 AA)', () => {
+describe('the museum palette (WCAG 2.0 AA)', () => {
   const css = fs.readFileSync(path.join(process.cwd(), 'src/components/redesign/redesign.css'), 'utf8');
   const token = (name: string) => css.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, 'i'))![1];
   const lum = (hex: string) => {
@@ -346,7 +269,7 @@ describe('the redesign palette (WCAG 2.0 AA)', () => {
   const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const grounds = ['--color-paper', '--color-paper-2', '--color-paper-3', '--rd-card', '--color-accent-wash', '--color-primary-wash'];
 
-  it('every scope selector is the redesign attribute: nothing applies to the classic site', () => {
+  it('every selector is scoped to the museum pages: nothing leaks into the work areas', () => {
     const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].map((x) => x[1].trim()).filter((s) => !s.startsWith('@media'));
     expect(selectors.length).toBeGreaterThan(0);
     for (const selector of selectors) expect(selector).toMatch(/^\[data-ui-theme="redesign"\]/);

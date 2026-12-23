@@ -38,8 +38,8 @@ that check the role themselves), the route handler, and the render (plus
 |---|---|---|
 | anonymous | read published + catalogued + not-binned records; contribute via `/upload` (enters `pending`); comment, suggest a correction, report a problem | query the archive for duplicates; see anything unpublished; `/review`, `/manage` |
 | `pending` (new account) | same as anonymous; `/archive-upload` **only** inside an admin-set dated window (`can_archive_upload()`, Israel calendar, inclusive) | `/review*`, `/manage*`, bulk upload, other people's items, archive batches |
-| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, bulk upload, archive upload, duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
-| `admin` (= super admin) | everything an expert can, plus accounts and windows, bin, delete terms, cancel & delete a batch, `problems`, spend, and the public-redesign preview (a switch only they ever see) | — |
+| `volunteer` (shown as **content expert / מומחה תוכן**) | review queue and workbench, publish, Quick Upload (`/review/bulk-upload`), Collection Upload (`/archive-upload`), duplicates, corrections, upload status, batch pause/hours, vocabulary place/merge/split, Retry AI | delete vocabulary terms, cancel batches, manage accounts, read `problems` / `ai_daily_spend` |
+| `admin` (= super admin) | everything an expert can, plus accounts and windows, bin, delete terms, cancel & delete a batch, `problems`, spend | — |
 
 SQL helpers: `is_volunteer()` (true for volunteer **and** admin), `is_admin()`,
 `can_archive_upload()`, `can_edit_published()` / `can_edit_record_content()`
@@ -81,10 +81,10 @@ transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
 
 **Pages.** Public: `/`, `/portal`, `/portal/[id]`, `/upload`, `/receipt/[id]`,
 `/login*`, `/guides`, `/handling`, `/terms`, `/privacy`, `/accessibility`. Expert: `/review`, `/review/[id]`
-(workbench), `/review/bulk-upload`, `/review/corrections`,
+(workbench), `/review/bulk-upload` (**Quick Upload / העלאה מקוצרת**), `/review/corrections`,
 `/review/duplicates`, `/review/upload-status` (batch progress, queue
 heartbeat, Retry AI, Drive import progress). `/review/import-drive` only
-redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` (a Google Drive folder at the top for
+redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` — **Collection Upload / העלאת אוסף** (a Google Drive folder at the top for
 experts/admins, then local files, one batch form; pairing
 `name__N.ext`, `name.txt` = description and AI context; experts/admins also
 see their shared staging drafts and "Organize in Advanced Upload").
@@ -100,7 +100,7 @@ drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,
 `corrections/*`, `reports/*`, `files/[fileId]`, `auth/*`, `translate`, and
-`import/gdrive/*` (Drive import: inspect, start, report), `ui-preview` (admin's design-preview switch), `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
+`import/gdrive/*` (Drive import: inspect, start, report), `staging/drafts/*` (staging drafts: list, create, confirm, get, save with a version, delete, preview, CSV, publish), `cron/*` (below). All writes go through `src/lib/**/mutations.ts`; all reads
 through `queries.ts` — no component talks to Supabase.
 
 ## 5. Background AI queue
@@ -204,4 +204,4 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 9. WCAG 2.0 AA / SI 5568: the accessibility guard tests stay green; no overlay widgets.
 10. Strings live in `messages.ts` + `he.json` with `.sources.json` hashes.
 11. Staging drafts are shared and versioned: a save or publish from an older version is refused (409, naming who saved last), never merged or overwritten silently. Staged files are shown only through signed Storage URLs, never from Drive, and nothing staged is public or in `/review` until it is published.
-12. The public redesign is an administrator's preview only: `isRedesignActive = role === 'admin' && cookie === 'redesign'`, resolved on the server on every request (`src/lib/ui-preview-server.ts`). Anyone else — signed out, contributors, pending accounts in or out of a window, content experts — gets the classic site byte for byte, whatever cookie they send. Redesign code lives only in `src/components/redesign/` and its CSS only under `[data-ui-theme="redesign"]`; the redesigned routes are `REDESIGN_ROUTES` (`/` and `/portal`), everything else stays classic even inside the preview.
+12. The public pages (`/`, `/portal`, `/portal/[id]`; `src/components/redesign/routes.ts`) use the museum design for every visitor, whatever their role or cookie; there is no per-user design switch. Its colours live only under `[data-ui-theme="redesign"]` (`redesign.css`, contrast asserted in tests) and its components in `src/components/redesign/`; the work areas keep the working look in the same header, which always carries an explicit Home link. Gold `#C59B27` is for lines only, never text; white text sits only on `#B8500E` or darker saffron and on indigo.
