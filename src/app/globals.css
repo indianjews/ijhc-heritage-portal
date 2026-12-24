@@ -443,19 +443,19 @@
   }
 
   /*
-   * Hebrew, museum-grade (24.12.2026). Body and interface in Heebo; headings
-   * and display type in Frank Ruhl Libre, a Hebrew book face, at 500–600 with
-   * room between the lines. English is untouched: these apply only where the
-   * reader's language is Hebrew (lang="he" on <html>).
+   * Hebrew (24.12.2026). Page and section headings in Rubik at 500; body,
+   * labels, numerals and card titles (h3) in Assistant, so short titles such
+   * as dates and file names read crisp. English is untouched: these apply
+   * only where the reader's language is Hebrew (lang="he" on <html>).
    *
    * No tracking of any kind in Hebrew — not `tracking-tight`, and not the
    * wide tracking used on Latin uppercase eyebrows (Hebrew has no capitals):
    * it crowds or scatters the letters.
    */
   html:lang(he) {
-    --font-sans: var(--font-heebo), var(--font-inter), system-ui, sans-serif;
-    --font-display: var(--font-frank-ruhl), var(--font-heebo), Georgia, serif;
-    --font-scripts-sans: var(--font-heebo);
+    --font-sans: var(--font-assistant), var(--font-heebo), system-ui, sans-serif;
+    --font-display: var(--font-rubik), var(--font-assistant), system-ui, sans-serif;
+    --font-scripts-sans: var(--font-assistant);
   }
 
   :lang(he) [class*="tracking-"],
@@ -470,8 +470,13 @@
     line-height: 1.25;
   }
 
+  /* Card titles and numerals: Assistant, not the display face. */
+  :lang(he) h3,
+  :lang(he) [data-banner-counts] {
+    font-family: var(--font-sans);
+  }
+
   :lang(he) h3 {
-    font-family: var(--font-display);
     font-weight: 600;
     line-height: 1.35;
   }

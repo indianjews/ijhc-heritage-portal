@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import {
-  Frank_Ruhl_Libre,
+  Assistant,
   Heebo,
   IBM_Plex_Mono,
   Inter,
   Noto_Naskh_Arabic,
   Noto_Sans_Devanagari,
   Noto_Sans_Malayalam,
+  Rubik,
 } from 'next/font/google';
 import { Masthead } from '@/components/masthead';
 import { Stats } from '@/components/stats';
@@ -53,24 +54,32 @@ const inter = Inter({
   display: 'swap',
 });
 
-/*
- * Hebrew, museum-grade (24.12.2026): Heebo for body and interface text,
- * Frank Ruhl Libre — a Hebrew book face — for headings. Both carry Latin too,
- * so a Latin word inside Hebrew matches. They are applied only under
- * :lang(he) (globals.css); English keeps Inter. 300 stays for the Latin-era
- * light weights still used in a few places.
- */
+/** Hebrew words inside the other languages' pages (the fallback in their font stacks). */
 const heebo = Heebo({
-  subsets: ['hebrew', 'latin'],
-  weight: ['300', '400', '500', '600', '700'],
+  subsets: ['hebrew'],
+  weight: ['300', '400', '500', '600'],
   variable: '--font-heebo',
   display: 'swap',
 });
 
-const frankRuhl = Frank_Ruhl_Libre({
+/*
+ * Hebrew pages (24.12.2026): Rubik for page and section headings, Assistant
+ * for everything else — body, labels, numerals and card titles — so short
+ * titles like dates and file names read crisp rather than heavy. Both carry
+ * Latin too, so a Latin word inside Hebrew matches. Applied only under
+ * :lang(he) (globals.css); English keeps Inter.
+ */
+const rubik = Rubik({
   subsets: ['hebrew', 'latin'],
   weight: ['400', '500', '600', '700'],
-  variable: '--font-frank-ruhl',
+  variable: '--font-rubik',
+  display: 'swap',
+});
+
+const assistant = Assistant({
+  subsets: ['hebrew', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-assistant',
   display: 'swap',
 });
 
@@ -219,7 +228,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={language.code} dir={dir} className={[
         inter.variable,
         heebo.variable,
-        frankRuhl.variable,
+        rubik.variable,
+        assistant.variable,
         plexMono.variable,
         sansDevanagari.variable,
         sansMalayalam.variable,

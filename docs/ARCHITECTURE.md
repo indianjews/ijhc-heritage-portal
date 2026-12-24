@@ -94,7 +94,7 @@ the proxy lets windowed pending accounts into `/archive-upload/*`, so the page
 itself refuses them). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
 (experts place/merge/split; admins also delete), `/manage/problems` (admin).
-The Archive row under the masthead is for content experts and administrators only, and opens only when asked (hover or click its tab; never on arrival or scroll). Hebrew pages set Frank Ruhl Libre for headings and Heebo for text (`html:lang(he)` in `globals.css`), with no letter-spacing.
+The Archive row under the masthead is for content experts and administrators only, and opens only when asked (hover or click its tab; never on arrival or scroll). Hebrew pages set Rubik for page and section headings and Assistant for everything else — text, labels, numerals, card titles (`html:lang(he)` in `globals.css`), with no letter-spacing.
 
 **API groups** (`src/app/api/`): `uploads/sign` (signed URLs, rate-limited per
 role), `analyze` (live reading, gated), `items/*` (create, review, bulk-review,

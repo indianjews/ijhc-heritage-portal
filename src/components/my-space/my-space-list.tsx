@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, ArrowDownToLine, ArrowUpRight, Ban, CheckSquare, Hourglass, PencilLine, Search, Share2, Square, Tags, UserRound, X } from 'lucide-react';
+import { AlertOctagon, ArrowDownToLine, ArrowUpRight, Ban, CheckSquare, FolderUp, Hourglass, PencilLine, Search, Share2, Square, Tags, Upload, UserRound, X } from 'lucide-react';
 import { FilePreview } from '@/components/file-preview';
 import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey } from '@/lib/i18n/labels';
@@ -30,7 +30,9 @@ import { ShareDialog, type ShareRequest } from './share-dialog';
  * `inert`); only a click on the magnifier tab fixed to the writing-start edge
  * opens it — hovering does nothing — scrolling up to it, and the tab is gone
  * while it is open; × at the far end or Escape tucks it back. Both ways are
- * animated (grid rows 0fr ↔ 1fr), and not at all under reduced motion. The selection is a
+ * animated (grid rows 0fr ↔ 1fr over 500 ms, decelerating), and not at all
+ * under reduced motion. Above it: "Upload item", and "Collection upload" for
+ * whoever may use /archive-upload. The selection is a
  * framed panel below the list with its own scroll, reached from anywhere by a
  * tab on the far edge showing the count.
  */
@@ -41,10 +43,15 @@ const STATE_STYLE = {
   declined: 'border border-[var(--color-control)] text-[var(--rd-text,#1f2937)]',
 } as const;
 
-export function MySpaceList({ items, sharing, onShared }: {
+/** One calm motion for the search bar and the rows around it (open and close alike). */
+const EASE = 'duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+
+export function MySpaceList({ items, sharing, onShared, collectionUpload = false }: {
   items: MyItem[];
   sharing: MySharing;
   onShared: (link: MyShareLink) => void;
+  /** May use Collection Upload (/archive-upload): the same check that page makes (getArchiveUploader). */
+  collectionUpload?: boolean;
 }) {
   const t = useMessages();
   const id = useId();
@@ -150,11 +157,29 @@ export function MySpaceList({ items, sharing, onShared }: {
 
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-5">
-      {/* The search bar, above "Your items": always in the page, collapsed (and inert) until the tab is clicked. */}
+      {/*
+        Under the banner: the upload buttons at the writing-end side. While the
+        search is closed, "Your items" rises (on sm+) to share their row at the
+        writing-start side; when it opens, the bar unfolds between them and
+        "Your items" glides down below it, in the same motion.
+      */}
+      <div role="group" aria-label={t('my.uploadGroup')} data-upload-row className="flex flex-wrap justify-end gap-2">
+        <Link href="/upload" className="rd-cta inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-medium">
+          <Upload size={16} aria-hidden />{t('my.uploadItem')}
+        </Link>
+        {collectionUpload && (
+          <Link href="/archive-upload" data-collection-upload
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-5 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
+            <FolderUp size={16} aria-hidden />{t('my.collectionUpload')}
+          </Link>
+        )}
+      </div>
+      {/* The search bar: always in the page, collapsed (and inert) until the tab is clicked. */}
       <div ref={searchAreaRef} className="scroll-mt-24">
         <div id={`${id}-search`} data-search-wrap={searchOpen ? 'open' : 'closed'} inert={!searchOpen} aria-hidden={!searchOpen}
-          className={`-ms-4 grid transition-[grid-template-rows,opacity,translate] duration-300 ease-out motion-reduce:transition-none sm:-ms-6 ${searchOpen ? 'grid-rows-[1fr] translate-x-0 opacity-100' : 'grid-rows-[0fr] -translate-x-3 opacity-0 rtl:translate-x-3'}`}>
+          className={`-ms-4 grid transition-[grid-template-rows,opacity,translate] ${EASE} sm:-ms-6 ${searchOpen ? 'grid-rows-[1fr] translate-y-0 opacity-100' : 'grid-rows-[0fr] -translate-y-2 opacity-0'}`}>
           <div className="min-h-0 overflow-hidden">
+          <div className="pt-3">
           <div role="search" aria-label={t('my.filters')} data-search-bar
             onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } }}
             className="mb-4 flex flex-wrap items-center gap-3 xl:flex-nowrap rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-2.5 ps-4 pe-2 shadow-sm sm:ps-6">
@@ -203,6 +228,7 @@ export function MySpaceList({ items, sharing, onShared }: {
             </button>
           </div>
           </div>
+          </div>
         </div>
       </div>
       {!searchOpen && items.length > 0 && (
@@ -227,7 +253,8 @@ export function MySpaceList({ items, sharing, onShared }: {
         </div>
       )}
       {/* "Your items" and its count on one row, side by side. */}
-      <div data-items-header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <div data-items-header data-search={searchOpen ? 'open' : 'closed'}
+        className={`flex min-h-11 flex-wrap content-center items-baseline gap-x-3 gap-y-1 transition-[margin] sm:w-fit ${EASE} ${searchOpen ? 'mt-0' : 'mt-3 sm:-mt-11'}`}>
         <h2 id={`${id}-heading`} className="font-display text-2xl text-[var(--rd-indigo)]">{t('my.listHeading')}</h2>
         <p role="status" aria-live="polite" className="text-[var(--rd-muted)]">{t('my.showing', { shown: shown.length, total: items.length })}</p>
       </div>

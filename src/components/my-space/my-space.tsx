@@ -11,11 +11,11 @@ import { MySpaceList } from './my-space-list';
  * links", holding the links between them so a link made in any of the three
  * ways appears at the top at once, and a revoked one changes in place.
  */
-export function MySpace({ items, sharing }: { items: MyItem[]; sharing: MySharing }) {
+export function MySpace({ items, sharing, collectionUpload = false }: { items: MyItem[]; sharing: MySharing; collectionUpload?: boolean }) {
   const [links, setLinks] = useState<MyShareLink[]>(sharing.links);
   return (
     <>
-      <MySpaceList items={items} sharing={sharing} onShared={(link) => setLinks((current) => [link, ...current.filter((l) => l.id !== link.id)])} />
+      <MySpaceList items={items} sharing={sharing} collectionUpload={collectionUpload} onShared={(link) => setLinks((current) => [link, ...current.filter((l) => l.id !== link.id)])} />
       <MySharedLinks links={links} available={sharing.available}
         onRevoked={(id, revokedAt) => setLinks((current) => current.map((link) => (link.id === id ? { ...link, revokedAt } : link)))} />
     </>

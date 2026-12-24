@@ -9,6 +9,7 @@ import { myCounts } from '@/lib/items/my-space';
 import { UNAVAILABLE_SHARING } from '@/lib/sharing/client';
 import { loadMySharing } from '@/lib/sharing/server';
 import { getCurrentProfile } from '@/lib/supabase/server';
+import { getArchiveUploader } from '@/lib/upload/archive-access-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,21 +31,23 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MySpacePage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect('/login?next=/my-space');
-  const [{ language }, items, sharing, banner] = await Promise.all([getMessages(), listMyItems(profile.id),
+  const [{ language }, items, sharing, banner, uploader] = await Promise.all([getMessages(), listMyItems(profile.id),
     // Sharing never takes My Space down: unreadable → the calm "not available" note.
     loadMySharing(profile).catch((error) => { console.error('[my-space] sharing', error); return UNAVAILABLE_SHARING; }),
     // Nor does the banner: unreadable → the gradient, with no picker.
     loadMyBanner(profile).catch((error): MyBanner => {
       console.error('[my-space] banner', error);
       return { choice: null, display: { kind: 'gradient' }, pool: [], editable: false };
-    })]);
+    }),
+    // The very check /archive-upload makes (experts and admins; a pending account inside its window).
+    getArchiveUploader().catch(() => null)]);
   const counts = myCounts(items);
   const name = profile.full_name?.trim() || profile.email;
   return (
     <div className="mx-auto max-w-7xl px-4 pt-6 pb-14 sm:px-6">
       <MySpaceBanner name={name} approved={counts.approved} pending={counts.pending} userId={profile.id} lang={language.code}
         initialChoice={banner.choice} initialDisplay={banner.display} pool={banner.pool} editable={banner.editable} />
-      <MySpace items={items} sharing={sharing} />
+      <MySpace items={items} sharing={sharing} collectionUpload={Boolean(uploader)} />
     </div>
   );
 }

@@ -1859,7 +1859,10 @@
     "banner.archiveCount": "37274c8d98655865",
     "banner.archiveNone": "72071d1ba5a1eb6b",
     "nav.openArchiveBar": "a240bfaeefec2d08",
-    "nav.closeArchiveBar": "dcafb5d746867132"
+    "nav.closeArchiveBar": "dcafb5d746867132",
+    "my.uploadGroup": "0875127b13b62a01",
+    "my.uploadItem": "4b923e021bbd4cb4",
+    "my.collectionUpload": "5cccf61cfafef46d"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

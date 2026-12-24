@@ -225,7 +225,9 @@ src/components/               presentational components; data arrives as props
                               files-only reminder, "Select all in view", "Share by tags"; the selection is a list of
                               ids kept across filters, ≤ 200; search bar above "Your items" (heading + count on one row),
                               collapsed and inert by default, opened only by clicking the fixed magnifier tab at the
-                              writing-start edge (never on hover), animated grid rows 0fr↔1fr, × / Escape to close; a far-edge jump tab with the count);
+                              writing-start edge (never on hover), animated grid rows 0fr↔1fr over 500 ms, × /
+                              Escape to close; above it "Upload item" + (getArchiveUploader) "Collection upload",
+                              beside "Your items" while closed; a far-edge jump tab with the count);
                               share-basket.tsx (framed panel below the list, own scroll region; remove ×, Clear,
                               "Share selected (N)"); share-dialog.tsx (single /
                               selection / tags: title, what the family will see, tag chips + AND/OR from 2 tags +
