@@ -194,13 +194,15 @@ src/components/               presentational components; data arrives as props
                               new features are mounted as small components:
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
-  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table; each card frames its content summary
-                              (SummaryFrame) and carries the decisions (24.12.2026)
+  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table; each card: the picture first (shrink-0;
+                              list 112/144 px, grid full width), a compact middle (SummaryFrame, SourceFrame) and a
+                              slim rail at the writing end — Select at its top corner, then Reject, bin, Approve
   search-input.tsx            SearchInput: every search/filter box (home, /portal, My Space, banner picker, /review,
                               tag and attribution pickers, staging tags, find & replace). No `dir` while empty, so the
                               placeholder and caret follow the page (right in Hebrew); `dir="auto"` once typed;
                               `text-start rtl:text-right`; never text-left/pl-/pr-. The label guard checks its call sites
-  review-decision-buttons.tsx  ApproveButton (text), BinIconButton and RejectIconButton (icon-only, named, 44px),
+  review-decision-buttons.tsx  ApproveButton (text; `compact` on cards), BinIconButton (RecycleBinIcon: a bin with
+                              recycling arrows, drawn here — lucide has none) and RejectIconButton (icon-only, 44px),
                               DecisionDialog (role=dialog naming the item; Cancel focused, Escape closes) — shared
                               by the queue cards and the workbench; Reject and the bin always ask first
   redesign/                   the museum design (PRs #30–#31 as an admin preview; everyone's since #33):
@@ -503,7 +505,7 @@ npm run test:e2e          # Playwright permission suite (needs test accounts)
 - Field **values**, keyword names without a translation and `source` are shown in the original language even when the interface is translated.
 - Uncatalogued items (category NULL) are invisible to the public even when `status = accepted`; they wait on `/review` under "Published without a category".
 - The review queue is oldest-first, with items whose AI reading failed or is still running placed after the readable ones.
-- Queue cards (24.12.2026, second pass): the summary frame (ochre edge) gets "Show all / Show less" only when the clamp really hides text (measured, re-measured on resize); the source is its own frame (deep-blue edge, "Source", a dash read as "Not recorded" when empty) in both views; the three decisions are a column (Approve, Bin, Reject) at the card's writing end.
+- Queue cards (24.12.2026, second pass): the summary frame (ochre edge) gets "Show all / Show less" only when the clamp really hides text (measured, re-measured on resize); the source is its own frame (deep-blue edge, "Source", a dash read as "Not recorded" when empty) in both views; the three decisions are a column at the card's writing end. Third pass (proportions): the rail reads top to bottom Select → Reject → recycle bin → Approve (tab order the same); "Select" is a 44×44 checkbox named "Select: <title>" in the rail's top corner (top-left in Hebrew, top-right in English); the summary clamps to two lines in both views; list cards are a CSS grid — on phones the picture sits above the words and the rail runs down the whole end side, from `sm` one row (picture | words | rail).
 - Search boxes and `dir`: an empty `dir="auto"` input resolves to left-to-right, which put Hebrew placeholders on the left. `SearchInput` leaves `dir` off until there is text. `/manage/problems`' lookup box stays `dir="ltr"` (it takes codes).
 - Deciding from a queue card (24.12.2026): Approve opens the one-item approval table (category confirmed, never a card whose contributor asked for deletion); the red X and the bin icon open a dialog first. Reject from a card goes to `POST /api/items/[id]/reject`, which rejects the record **as stored** (the card never sends a record, so nothing it did not show can be rewritten or dropped).
 - A comment appears immediately; a correction never changes the live record until an expert accepts it.

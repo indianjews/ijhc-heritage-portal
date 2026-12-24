@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, type ReactNode } from 'react';
-import { Check, Loader2, Trash2, X } from 'lucide-react';
+import { Check, Loader2, X } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
 import { useMessages } from '@/lib/i18n/provider';
 import { cn } from '@/lib/utils';
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  * /review/[id] workbench (24.12.2026):
  *
  * - Approve: a text button, solid green (`bg-positive`; paper-white text 4.85:1);
- * - Move to bin: icon only, quiet and neutral (ink icon 11.8:1 on paper; its
+ * - Move to bin: icon only (a recycle bin, RecycleBinIcon), quiet and neutral (ink icon 11.8:1 on paper; its
  *   `border-control` edge 4.23:1 on paper, 3.87:1 on the card surface),
  *   named by `aria-label` and `title`;
  * - Reject: a red X, icon only (`critical` 6.26:1 on paper, 5.74:1 on the
@@ -25,15 +25,44 @@ import { cn } from '@/lib/utils';
 
 const ICON = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border transition-colors disabled:pointer-events-none disabled:opacity-50';
 
-export function ApproveButton({ onClick, disabled, busy, children, describedBy }: {
+export function ApproveButton({ onClick, disabled, busy, children, describedBy, compact = false }: {
   onClick: () => void; disabled?: boolean; busy?: boolean; children: ReactNode; describedBy?: string;
+  /** A queue card's slim rail: tighter sides, the same 44 px height. */
+  compact?: boolean;
 }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-describedby={describedBy} data-decision="approve"
-      className="inline-flex min-h-11 items-center gap-2 rounded-full bg-positive px-5 font-medium text-paper transition-colors hover:bg-positive/90 disabled:pointer-events-none disabled:opacity-50">
+      className={cn('inline-flex min-h-11 items-center rounded-full bg-positive font-medium text-paper transition-colors hover:bg-positive/90 disabled:pointer-events-none disabled:opacity-50',
+        compact ? 'gap-1 px-3 text-sm' : 'gap-2 px-5')}>
       {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
       {children}
     </button>
+  );
+}
+
+/**
+ * The recycle bin (24.12.2026): a bin with two recycling arrows inside, so the
+ * button says "סל מחזור" — recoverable, an administrator can restore it — and
+ * not "throw away". lucide-react has a plain bin and a bare recycle sign but no
+ * bin-with-arrows, so it is drawn here in lucide's grid: 24×24, 2 px strokes
+ * on currentColor, round caps, crisp at 18–20 px. Decorative: the button names
+ * itself.
+ */
+export function RecycleBinIcon({ size = 20, className }: { size?: number; className?: string }) {
+  return (
+    <svg data-icon="recycle-bin" xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={className}>
+      {/* Lid and handle */}
+      <path d="M3 6h18" />
+      <path d="M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6" />
+      {/* Bin body */}
+      <path d="M5 6l1.1 13.2A2 2 0 0 0 8.1 21h7.8a2 2 0 0 0 2-1.8L19 6" />
+      {/* Two recycling arrows, chasing each other */}
+      <path strokeWidth={1.6} d="M9.3 13.1a2.9 2.9 0 0 1 4.9-1.5" />
+      <path strokeWidth={1.6} d="M14.4 10.1v1.7h-1.7" />
+      <path strokeWidth={1.6} d="M14.7 14.9a2.9 2.9 0 0 1-4.9 1.5" />
+      <path strokeWidth={1.6} d="M9.6 17.9v-1.7h1.7" />
+    </svg>
   );
 }
 
@@ -44,7 +73,7 @@ export function BinIconButton({ label, hint, onClick, disabled, busy }: {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={hint} data-decision="bin"
       className={cn(ICON, 'border-control bg-paper text-ink hover:bg-paper-2')}>
-      {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Trash2 size={18} aria-hidden />}
+      {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <RecycleBinIcon size={20} />}
     </button>
   );
 }
@@ -87,7 +116,7 @@ export function DecisionDialog({ kind, itemTitle, busy, error, onConfirm, onClos
         </button>
         <button type="button" onClick={onConfirm} disabled={busy} data-confirm={kind}
           className="inline-flex min-h-11 items-center gap-2 rounded-full bg-critical px-5 font-medium text-paper disabled:opacity-50">
-          {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : reject ? <X size={16} aria-hidden /> : <Trash2 size={16} aria-hidden />}
+          {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : reject ? <X size={16} aria-hidden /> : <RecycleBinIcon size={16} />}
           {t(reject ? 'review4.rejectConfirm' : 'review4.binConfirm')}
         </button>
       </div>

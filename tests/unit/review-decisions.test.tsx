@@ -158,7 +158,7 @@ describe('a /review queue card, in Hebrew', () => {
     expect(frame.querySelector('[dir="auto"]')).not.toBeNull();
     expect(frame.className).toEqual(expect.stringContaining('border-s-[3px]'));
     expect(frame.className).toMatch(/bg-paper\b/);
-    expect(frame.className).toMatch(/rounded-xl/);
+    expect(frame.className).toMatch(/rounded-lg/);
     expect(frame.contains(screen.getByRole('link', { name: TITLE }))).toBe(false);
     expect(frame.contains(card())).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: HE['review3.list'] }));
@@ -181,6 +181,8 @@ describe('the /review/[id] workbench', () => {
     renderBench();
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('data-decision', 'approve');
     expect(screen.getByRole('button', { name: 'Move to bin' })).toHaveAttribute('title', 'Move to bin');
+    // A recycle bin, not a trash can (24.12.2026): the record can be restored.
+    expect(screen.getByRole('button', { name: 'Move to bin' }).querySelector('svg[data-icon="recycle-bin"]')).not.toBeNull();
     const red = screen.getByRole('button', { name: 'Reject' });
     expect(red.textContent).toBe('');
     fireEvent.click(red);

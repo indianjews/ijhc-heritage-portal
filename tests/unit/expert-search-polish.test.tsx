@@ -234,7 +234,7 @@ describe('#9 search and filters in the review queue', () => {
     const queued = items.map((i) => ({ ...i, file: null, analysis: null, contributor_keywords: [], keywords: [], status: 'pending' }));
     inMessages(<ReviewQueue items={queued as never} />, { ...en, ...HE });
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
-    fireEvent.click(screen.getAllByRole('checkbox', { name: HE['review3.select'] })[0]);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: new RegExp(`^${HE['review3.select']}: `) })[0]);
     fireEvent.change(screen.getByLabelText(HE['filters.community']), { target: { value: 'cochin' } });
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('Ketubah'), expect.stringContaining('Wedding')]);
     expect(screen.getByText(format(HE['review3.filterShowing'], { shown: 2, total: 3 }))).toBeInTheDocument();

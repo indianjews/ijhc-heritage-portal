@@ -4,12 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #46)
+Updated: 24.12.2026 (PR #47)
 
 ## Current status
 
-- **`master`:** PRs #18–#45 are merged. The next PR (`features/media-previews`: browser-made posters for
-  videos and PDFs, "Generate preview", museum cover cards; migration **0056**) is open as PR #46.
+- **`master`:** PRs #18–#46 are merged. The next PR (`features/review-card-proportions`: /review card
+  layout — Select at the top-end corner, Reject → recycle bin → Approve, a larger preview; no migration)
+  is not opened yet.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
 - **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
@@ -39,7 +40,17 @@ Updated: 24.12.2026 (PR #46)
 
 ## Last 5 PRs
 
-- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards** *(open)*
+- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview** *(not opened yet)*
+  - Each card: the picture first and never squeezed (`shrink-0`, 4:3; list 112 px on phones, 144 px from `sm`;
+    grid full width on top), a compact middle (`space-y-1.5`, frames `px-2.5 py-1.5`, summary two lines in
+    both views, "Show all" unchanged) and a slim rail at the writing end: Select (44×44, named "Select:
+    <title>") at its top corner, then Reject, the recycle bin and Approve (`compact`), top to bottom and in
+    tab order. The deletion-request note moved into the middle (still `del-<id>`, still Approve's
+    description). List cards are a CSS grid: on phones the picture sits above the words and the rail runs
+    down the end side (words ~228 px wide at 390 px); from `sm`, one row.
+  - The bin button (cards, `/review/[id]`, `/review/duplicates`) shows `RecycleBinIcon`: a bin with two
+    recycling arrows, drawn in lucide's grid (lucide has no such glyph). No migration.
+- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards**
   - `0056`: `item_files.thumbnail_path` (nullable, CHECK: `thumbnails/…(.jpg|.webp)`, no `..`); `cancel_archive_batch`
     also returns posters. Tested on scratch Postgres 16 (apply, 9 bad paths refused, cancel, undo, re-apply).
   - Browser-only maker `src/lib/files/make-thumbnail.ts` (lazy `import()`): video frame at min(1 s, 15%), 5 s
@@ -91,21 +102,6 @@ Updated: 24.12.2026 (PR #46)
     `w-60/sm:w-64` → `w-36/sm:w-44`, label `text-xl` → `text-base`; featured cards `p-5`, 4:3, `text-2xl`
     → `p-3.5`, 16:9, `text-lg`. Strings: `review4.*`; removed `wb.publish`, `wb.reject`,
     `wb.moveToBin*`. No migration.
-- **PR #42 — "You already uploaded this file": own duplicates before upload**
-  - Rule (`src/lib/files/own-duplicates.ts`): the caller's **own live** records only — owner
-    `coalesce(attributed_user_id, uploaded_by)`, status pending/accepted, not binned; never
-    anyone else's item ids. The `/api/uploads/sign` hint uses the same rule now.
-  - `POST /api/uploads/own-duplicates {checksums ≤ 200}` (signed in, 401 otherwise, 60/10 min,
-    `no-store`). Standard and Quick Upload hash the picked files, mark matches with their state
-    and a safe link (published → `/portal/[id]`; else experts `/review/[id]`, others
-    `/my-space`), and skip them unless "Upload it anyway" is ticked: skipped files are never
-    signed or uploaded. Quick Upload also notes the same file twice in one upload.
-  - Backstop: `createItem` throws `OwnDuplicateRefused` when every stored file is an own live
-    duplicate and `allowOwnDuplicates` is unset; both routes answer `409 own_duplicate` (own
-    matches only) and the uploaded copies are removed, best effort.
-  - `/upload` now records `uploaded_by` for **any signed-in account** (was experts only), no
-    backfill; expert-only: vocabulary writes, archive-wide skip. Decision:
-    `docs/decisions-own-duplicates.md`. No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

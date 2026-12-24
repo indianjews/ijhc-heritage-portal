@@ -60,7 +60,7 @@ describe('the outer /review card, in Hebrew', () => {
     // Ochre for the content, deep blue for where it came from; both frames, neither containing the other.
     expect(summary.className).toMatch(/border-s-accent/);
     expect(source.className).toMatch(/border-s-primary-strong/);
-    for (const frame of [summary, source]) { expect(frame.className).toMatch(/\brounded-xl\b/); expect(frame.className).toMatch(/border-s-\[3px\]/); expect(frame.className).toMatch(/\bbg-paper\b/); }
+    for (const frame of [summary, source]) { expect(frame.className).toMatch(/\brounded-lg\b/); expect(frame.className).toMatch(/border-s-\[3px\]/); expect(frame.className).toMatch(/\bbg-paper\b/); }
     expect(summary.contains(source) || source.contains(summary)).toBe(false);
   });
 
@@ -71,19 +71,48 @@ describe('the outer /review card, in Hebrew', () => {
     expect(within(source).getByText(HE['record.notRecorded'])).toHaveClass('sr-only');
   });
 
-  it.each(['grid', 'list'])('%s: Approve, Bin and Reject stacked in a column at the writing end, all 44px', (view) => {
+  it.each(['grid', 'list'])('%s: a slim rail at the writing end — Select at its top, then Reject, the recycle bin, Approve; all 44px', (view) => {
     const { container } = renderQueue();
     if (view === 'list') fireEvent.click(screen.getByRole('button', { name: HE['review3.list'] }));
-    const column = container.querySelector('[data-decision-column]') as HTMLElement;
+    const rail = container.querySelector('[data-card-rail]') as HTMLElement;
+    expect(rail.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'shrink-0']));
+    // The last item of its row (logical order): the far side, which is the left in Hebrew and the right in English.
+    expect(rail.parentElement!.lastElementChild).toBe(rail);
+    expect(rail.parentElement!.className).not.toMatch(/flex-row-reverse|\bjustify-end\b/);
+    // Select at the top corner: the rail's first child, a 44×44 target named with the item.
+    const corner = rail.firstElementChild as HTMLElement;
+    expect(corner).toHaveAttribute('data-select-corner');
+    expect(corner.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']));
+    expect(within(corner).getByRole('checkbox')).toHaveAccessibleName(`${HE['review3.select']}: כתובה`);
+    const column = rail.querySelector('[data-decision-column]') as HTMLElement;
     expect(column).toHaveAttribute('role', 'group');
-    expect(column.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'shrink-0']));
-    // The last item of a row: the far side, which flex places on the left in Hebrew and the right in English.
-    expect(column.parentElement!.lastElementChild).toBe(column);
-    expect(column.parentElement!.className).toMatch(/\bflex\b/);
-    expect(column.parentElement!.className).not.toMatch(/flex-row-reverse|\bjustify-end\b/);
+    expect(column.className).toMatch(/\bflex-col\b/);
     const buttons = within(column).getAllByRole('button');
-    expect(buttons.map((b) => b.getAttribute('data-decision'))).toEqual(['approve', 'bin', 'reject']);
+    expect(buttons.map((b) => b.getAttribute('data-decision'))).toEqual(['reject', 'bin', 'approve']);
     for (const button of buttons) expect(button.className).toMatch(/min-h-11/);
+    // In tab order too: Select, Reject, bin, Approve.
+    const order = [...rail.querySelectorAll('input, button')].map((el) => el.getAttribute('data-decision') ?? 'select');
+    expect(order).toEqual(['select', 'reject', 'bin', 'approve']);
+  });
+
+  it('the bin is a recycle bin (the same button as on /review/[id])', () => {
+    const { container } = renderQueue();
+    const bin = container.querySelector('[data-decision="bin"]') as HTMLElement;
+    const icon = bin.querySelector('svg[data-icon="recycle-bin"]')!;
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon.getAttribute('width')).toBe('20');
+    expect(bin.querySelector('.lucide-trash-2, .lucide-trash')).toBeNull();
+  });
+
+  it.each(['grid', 'list'])('%s: the picture is never squeezed — shrink-0, 4:3, 112–144 px in the list, full width in the grid', (view) => {
+    const { container } = renderQueue();
+    if (view === 'list') fireEvent.click(screen.getByRole('button', { name: HE['review3.list'] }));
+    const preview = container.querySelector('[data-queue-preview]') as HTMLElement;
+    const classes = preview.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['shrink-0', 'aspect-[4/3]']));
+    expect(classes).toEqual(expect.arrayContaining(view === 'list' ? ['w-28', 'sm:w-36'] : ['w-full']));
+    // The picture comes first, so it sits at the writing start.
+    expect(preview.parentElement!.firstElementChild).toBe(preview);
   });
 
   it('Approve stays disabled for a card whose contributor asked for deletion; the dialogs still open', () => {
@@ -98,7 +127,8 @@ describe('the outer /review card, in Hebrew', () => {
     const { container } = renderQueue();
     const frame = container.querySelector('[data-summary-frame]') as HTMLElement;
     const text = frame.querySelector('p[dir="auto"]') as HTMLElement;
-    expect(text.className).toMatch(/line-clamp-3/);
+    // Two lines on every card now; "Show all" opens the rest.
+    expect(text.className).toMatch(/line-clamp-2/);
     const toggle = within(frame).getByRole('button', { name: HE['review5.showAll'] });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', text.id);
@@ -109,7 +139,7 @@ describe('the outer /review card, in Hebrew', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).toHaveTextContent(HE['review5.showLess']);
     fireEvent.click(toggle);
-    expect(text.className).toMatch(/line-clamp-3/);
+    expect(text.className).toMatch(/line-clamp-2/);
     expect(toggle).toHaveTextContent(HE['review5.showAll']);
   });
 
