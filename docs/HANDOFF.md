@@ -4,12 +4,12 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #44)
+Updated: 24.12.2026 (PR #45)
 
 ## Current status
 
-- **`master`:** PRs #18–#43 are merged. The next PR (`features/review-cards-rtl-search`: source frame,
-  decision column and "Show all" on /review cards; Hebrew search boxes from the right; no migration) is open as PR #44.
+- **`master`:** PRs #18–#44 are merged. PR #45 (`features/duplicate-files-surface`: identical files on
+  /review/duplicates and a "Duplicate file" badge on /review; no migration) is open, rebased onto #44.
 - **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
@@ -37,7 +37,19 @@ Updated: 24.12.2026 (PR #44)
 
 ## Last 5 PRs
 
-- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes** *(open)*
+- **PR #45 — Identical files on /review/duplicates; "Duplicate file" badge on /review** *(open)*
+  - Cause: every upload path already pairs identical files (`createItem` → `flag_item_duplicates`,
+    0034, `same_content`), but `/review/duplicates` read only the 0046 text enrichments, so the same
+    file sent twice with no words (e.g. "Upload it anyway") showed only inside one workbench.
+  - `/review/duplicates` now has "Identical files" first: every open pair whose two records are live
+    (pending/accepted, not binned; rejected and shadow-gallery records raise nothing), original = the
+    older, "identical file only" or "new text to compare" (the copy's words shown). Actions: bin the
+    copy (reason "Duplicate of <id>") or reject it (#43's reject-as-stored), each after a dialog; or
+    keep both (resolves `not_duplicate`). Then the text section as before (headings one level down).
+  - `/review`: a "כפילות קובץ / Duplicate file" badge on each card in a live pair, linking to it, and a
+    banner with the count. The lookup is a hint: if it fails, the queue shows without it.
+  - Pure rules `src/lib/duplicates/file-pairs.ts`; read `listFilePairs`. No migration.
+- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes**
   - Outer `/review` cards (grid and list): the source/provenance in its own frame ("מקור", deep-blue
     start edge; a dash read as "Not recorded" when empty) beside the summary's (ochre edge); the
     decisions stacked in a `flex-col` column at the writing end (Approve, Bin, Reject; 44px; the
@@ -88,19 +100,6 @@ Updated: 24.12.2026 (PR #44)
     deactivated card has Renew (`PATCH {action:'renew'}`, same address, 403 when blocked) and
     Delete permanently. No migration: `share_link_items` cascades (0053), nothing blocks
     clearing `revoked_at`.
-- **PR #40 — Homepage: tighter spacing, arrows below the categories, six compact recent items**
-  - `/` only. Hero → categories `mt-16`→`mt-5`; heading → cards `mb-2`+`mb-6`+arrow row →
-    `mb-1`+`mb-3`; categories → Recently Added `mt-14`→`mt-9`; its inner top `py-14`→`pt-3.5`
-    (bottom `pb-6`), heading row `mb-8`→`mb-3`; → Selected categories `mt-16`→`mt-5`.
-  - The category arrows moved below the strip (writing-end side, a gold rule before them),
-    still 44 px, disabled at each edge, scrolling the right way in RTL and LTR (tested).
-  - Recently Added asks for 6 (was 8): compact cards (thumbnail padding `p-1.5`, title `text-sm`
-    clamped to 2 lines, `p-2.5`), `grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3`.
-  - Banner photographs: `sea.jpeg` and `vilage.jpeg` (uploaded straight to `master`, 2688×1512,
-    3.1 MB / 4.4 MB) re-encoded to 1920×1080 progressive JPEG (q72 → 277 KB; q68 → 425 KB),
-    `vilage.jpeg` renamed `village.jpeg`; named "Coast" / "חוף הים" and "Village" / "כפר" in
-    `KNOWN` (`src/lib/my-space/banner.ts`). Anyone who had picked "vilage.jpeg" falls back to the
-    gradient (only possible if they chose it in the hours it was live).
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

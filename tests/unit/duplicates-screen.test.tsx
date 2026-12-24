@@ -30,6 +30,7 @@ vi.mock('@/lib/duplicates/queries', () => ({
   listEnrichmentsForReview: async () => m.list,
   countQueuedEnrichmentsForReview: async () => m.queued,
   countPendingEnrichments: async () => m.pending,
+  listFilePairs: async () => [],
 }));
 vi.mock('@/lib/items/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/items/queries')>()),
@@ -83,7 +84,11 @@ describe('the comparison card, as experts see it', () => {
 
   it('media on top, the record’s text at inline-start, the new text and the editable draft at inline-end', async () => {
     await show();
-    expect(screen.getByRole('heading', { level: 1, name: t('dup.title') })).toBeInTheDocument();
+    // One page for both kinds since 24.12.2026: "Duplicates", then a section per kind; the cards' titles one level below.
+    expect(screen.getByRole('heading', { level: 1, name: t('nav.duplicates') })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: t('dup.files.heading') })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: t('dup.title') })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Wedding, Bombay' })).toBeInTheDocument();
     expect(screen.getByText(t('dup.queued', { count: 3 }))).toBeInTheDocument();
     const card = screen.getByRole('article', { name: 'Wedding, Bombay' });
     expect(within(card).getByText(t('dup.published'))).toBeInTheDocument();

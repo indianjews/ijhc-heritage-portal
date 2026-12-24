@@ -1,7 +1,7 @@
 'use client';
 import { SearchInput } from '@/components/search-input';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Copy } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
 import { FilePreview } from './file-preview';
@@ -17,7 +17,12 @@ import type { Community, ItemCategory, ReviewQueueItem } from '@/lib/types';
 
 type QueueItem = ReviewQueueItem;
 const button = 'min-h-11 rounded-full border border-rule-strong bg-paper px-5 focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50';
-export function ReviewQueue({ items }: { items: QueueItem[] }) {
+/**
+ * `duplicateFiles` (24.12.2026): record id → the identical-file pair it is in
+ * (src/lib/duplicates/file-pairs.ts). Those cards carry a "Duplicate file"
+ * badge linking to the pair on /review/duplicates.
+ */
+export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]; duplicateFiles?: Record<string, string> }) {
   const t = useMessages();
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [selected, setSelected] = useState<string[]>([]);
@@ -143,6 +148,10 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
       <div className={`flex min-w-0 gap-3 ${view === 'grid' ? 'flex-1 p-4' : ''}`}>
       <div className="min-w-0 flex-1 space-y-2">
         <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-xl underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
+        {duplicateFiles[item.id] && <Link href={`/review/duplicates#pair-${duplicateFiles[item.id]}`} data-duplicate-file-badge
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-primary-strong bg-primary-wash px-3 text-sm font-medium text-primary-strong underline-offset-2 hover:underline">
+          <Copy size={14} aria-hidden />{t('dup.files.badge')}<span className="sr-only">: {item.title}</span>
+        </Link>}
         <p className="text-sm text-muted">{item.community ? t(communityKey(item.community)) : t('review3.unassigned')} · {t(categoryKey(item.category))}</p>
         <p className="text-sm">
           {/* No reading: say why in plain words (reading-status.ts), never the raw error. */}
