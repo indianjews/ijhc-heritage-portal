@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #43)
 ## Current status
 
 - **`master`:** PRs #18–#42 are merged. The next PR (`features/review-home-polish`: review decision
-  controls with a reject dialog, framed queue summaries, a smaller homepage; no migration) is not opened yet.
+  controls with a reject dialog, framed queue summaries, a smaller homepage; no migration) is open as PR #43.
 - **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
@@ -37,7 +37,7 @@ Updated: 24.12.2026 (PR #43)
 
 ## Last 5 PRs
 
-- **PR #43 — Review decisions with a reject dialog; framed summaries; a smaller homepage** *(not opened yet)*
+- **PR #43 — Review decisions with a reject dialog; framed summaries; a smaller homepage** *(open)*
   - `/review` cards and the `/review/[id]` workbench share `review-decision-buttons.tsx`: Approve is a
     green text button; Move to bin an icon-only button; Reject a red X (6.3:1). Both icons are named
     (`aria-label` + `title`), 44px, and open a `role="dialog"` naming the item (Cancel focused, Escape
