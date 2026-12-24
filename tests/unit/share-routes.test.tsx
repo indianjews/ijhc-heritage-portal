@@ -31,6 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({ getCurrentProfile: async () => m.profi
 vi.mock('@/lib/sharing/server', () => ({
   readItemsForSharing: async (ids: string[]) => m.items.filter((item) => ids.includes(item.id as string)),
   createShareLink: m.create, revokeShareLink: m.revoke, revokeAllShareLinks: m.revokeAll, listMyShares: m.list,
+  withPreviews: async (links: unknown[]) => links,
   // The real loader's shape, over the real rules.
   loadMySharing: async (profile: Record<string, unknown>) => {
     const engine = await import('@/lib/sharing/engine');

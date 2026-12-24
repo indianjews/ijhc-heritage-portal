@@ -4,14 +4,15 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 23.12.2026 (PR #36)
+Updated: 24.12.2026 (PR #37)
 
 ## Current status
 
-- **`master`:** PRs #18–#35 are merged. PR #36 (`features/my-space-sharing`, PR 4 of 4:
-  the family-sharing screens in My Space) is open. **No migration in PR #36.**
-- **Latest migration:** `0053_family_sharing_and_permissions.sql` (PR #35), **not
-  applied yet — apply it before deploying PR #35/#36** (undo SQL in `docs/RUNBOOK.md`).
+- **`master`:** PRs #18–#36 are merged. PR #37 (`features/my-space-redesign`: My Space
+  banner, side search tab, selection frame, link cards) is open.
+- **Latest migration:** `0054_my_space_banner.sql` (PR #37), not applied yet; safe either
+  side of the deploy (without it: automatic photograph, no picker, banner route 503).
+- **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
   Without it everything else works; `/share/*` answers the calm 404 and the sharing
   APIs and admin controls answer 503 `migration_required`.
 - **`0052` (PR #34)** must be applied first if it is not yet (My Space, attribution,
@@ -35,7 +36,29 @@ Updated: 23.12.2026 (PR #36)
 
 ## Last 5 PRs
 
-- **PR #36 — Family sharing in My Space (PR 4 of 4)** *(open)*
+- **PR #37 — My Space redesign: banner, side search, selection frame, link cards** *(open)*
+  - `0054`: `profiles.my_space_banner_image` (null automatic / `'none'` / a file name;
+    path-like values refused by a constraint); `PATCH /api/my-space/banner` (own row only,
+    checked against `public/images/`, 400 path-like/unknown, 401, 503 before 0054).
+    Verified on a scratch Postgres 16 (constraint, RLS, undo + re-apply).
+  - Banner: the photographs in `public/images/` (read at request time; traced into the
+    route by `next.config.ts`), a stable per-account automatic pick, friendly names
+    (`KNOWN`, else the file name), and a scrim computed per photograph with sharp
+    (indigo over warm, umber over cool, opacity solved so white and gold text are ≥ 4.6:1
+    over every sampled pixel; tested). Name at the start side; unframed
+    Items:/Approved/Pending counts top-far corner; pencil-only button bottom-far corner →
+    picker (search by English/Hebrew/file name, Automatic, No image).
+  - Search bar closed on arrival; a magnifier-only tab fixed to the writing-start edge
+    (gold dot when filters are on) opens it, scrolling up (reduced motion respected) and
+    disappearing; × at the far end or Escape closes it. Select all and Share by tags live
+    in the bar.
+  - Selection: a framed panel below the list with its own scroll (a focusable region),
+    and a far-edge jump tab with the count.
+  - My shared links: wide cards with one header row; active links show up to 4 of the
+    items they show now (resolved with `resolveShare`, thumbnails via `/api/files`),
+    overlapping and darkening, with an open-envelope SVG fifth. Revoked: no pictures,
+    and the server sends none (and never reads their items).
+- **PR #36 — Family sharing in My Space (PR 4 of 4)**
   - `/my-space` reads the sharing capability and links once on the server
     (`loadMySharing`, shared with `GET /api/my-shares`; unreadable → "not available"),
     then keeps them in the browser (`MySpace` container).
@@ -102,11 +125,6 @@ Updated: 23.12.2026 (PR #36)
     **Collection Upload / העלאת אוסף** (was Archive upload / העלאת ארכיון) in all
     15 strings and the generated batch/item names; routes and code names unchanged.
     36 dead strings removed from en/he/hi/mr/ml.
-- **PR #32 — Hero photograph: renamed to `hero-synagogue.jpg` and sized for the web**
-  - The upload committed straight to `master` (`hero-synagogue.jpeg`, 2688×1512,
-    quality 100, 3.3 MB) becomes `public/images/hero-synagogue.jpg`, the path
-    `HeroImage` already uses: 1920×1080, quality 72, progressive, sRGB, metadata
-    stripped, 380 KB. No code change.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
@@ -116,6 +134,12 @@ Updated: 23.12.2026 (PR #36)
   admin audit table: the last change is on the account (`sharing_updated_by/_at`).
   A tags link scans all the owner's items on each view (fine at today's sizes).
   Not yet seen in a browser.
+- **My Space redesign (PR #37):** on screens wider than 1280 px the search bar is flush
+  with the page's content edge, not the window edge (the window edge would need a
+  full-bleed trick that can cause sideways scrolling). Adding a photograph to
+  `public/images/` can move some "Automatic" accounts to another one. Banner
+  photographs are measured once per server instance (32 px sample). Not yet seen in
+  a browser, on a phone or with a screen reader.
 - **My Space sharing (PR #36):** the selection lives in the page only (a reload
   empties it); a link cannot be edited after creation (revoke and make a new one);
   "Copy link" needs a secure context (the fallback selects the address). Not yet
@@ -171,19 +195,24 @@ Updated: 23.12.2026 (PR #36)
 
 ## Next planned tasks
 
-1. Apply `0052` (if not yet) and `0053`, deploy PR #35, and try it: as an
+1. Apply `0053` and `0054`, deploy PR #37, and look at `/my-space` in English and
+   Hebrew, on a phone and with a keyboard only: the banner (pick each photograph, No
+   image, Automatic), the side search tab, the selection frame and jump tab, and the
+   link cards. Then add a few Indian landscapes to `public/images/` (RUNBOOK → "My Space
+   banner photographs").
+2. Earlier: apply `0052` (if not yet) and `0053`, deploy PR #35, and try it: as an
    administrator, block/unblock an account and grant a 7-day pending-item permission
    on `/manage/accounts`; as a contributor, check pending items stay unshareable
    until granted. Then deploy PR #36 and try every flow in My Space: one item, a basket
    across two filters, tags with AND and OR, copy/open/revoke — in English and Hebrew,
    on a phone and with a keyboard only; open each link in a private window.
-2. Apply `0051`, then try Advanced Upload end to end on production with a small
+3. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).
-3. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
+4. Confirm the pg_cron runs arrive every 10 minutes (`ai_queue_runs`,
    caller `external`) and pick up requeued readings. Use
    `/manage/problems?code=` to read new empty-answer diagnostics.
-4. Watch the `problems` log for RECITATION after PR #22: a scan that every
+5. Watch the `problems` log for RECITATION after PR #22: a scan that every
    model recites is now one clear failure, to be catalogued by hand.
-5. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
+6. Re-check the `GEMINI_PRICE_*` values and the `AI_QUEUE_PER_RUN` setting
    against the observed throughput.

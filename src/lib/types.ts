@@ -27,6 +27,8 @@ export interface Profile {
   unapproved_sharing_expires_at?: string | null;
   sharing_updated_at?: string | null;
   sharing_updated_by?: string | null;
+  /** My Space banner (0054): null = automatic, 'none' = no photograph, else a file in public/images/. */
+  my_space_banner_image?: string | null;
 }
 
 export interface Item {

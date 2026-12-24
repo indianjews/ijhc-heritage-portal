@@ -86,8 +86,10 @@ describe('My Personal Space', () => {
   it('the name, the counts, and every item that belongs to the person — their own and those uploaded for them', async () => {
     await showSpace();
     expect(screen.getByRole('heading', { level: 1, name: 'Ruth Levi' })).toBeInTheDocument();
-    const counts = screen.getByText(t('my.count.total')).closest('dl')!;
-    expect(within(counts).getAllByRole('definition').map((d) => d.textContent)).toEqual(['4', '2', '2']);
+    // The banner's unframed counts: Items: / Approved / Pending, the numbers beneath.
+    const counts = document.querySelector('[data-banner-counts]') as HTMLTableElement;
+    expect([...counts.querySelectorAll('thead td, thead th')].map((c) => c.textContent)).toEqual([t('banner.items'), t('banner.approved'), t('banner.pending')]);
+    expect([...counts.querySelectorAll('tbody td')].map((c) => c.textContent)).toEqual(['', '2', '2']);
     const cards = screen.getAllByRole('article');
     expect(cards.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['Wedding album', 'Ketubah', 'Synagogue photo', 'Wrong photo']);
     // Uploaded for them by an expert: marked; their own: not.
@@ -105,6 +107,7 @@ describe('My Personal Space', () => {
 
   it('search, status and tag filters, with the count announced', async () => {
     await showSpace();
+    fireEvent.click(screen.getByRole('button', { name: t('mysearch.open') }));
     const status = screen.getByRole('group', { name: t('my.statusFilter') });
     fireEvent.click(within(status).getByRole('button', { name: t('my.status.pending') }));
     expect(within(status).getByRole('button', { name: t('my.status.pending') })).toHaveAttribute('aria-pressed', 'true');
