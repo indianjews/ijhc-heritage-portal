@@ -1,17 +1,21 @@
 'use client';
 
-import { useId, useState } from 'react';
-import { Copy, ExternalLink, FileAudio, FileText, FileVideo, Link2, Loader2, XCircle } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { Copy, ExternalLink, FileAudio, FileText, FileVideo, Link2, Loader2, PauseCircle, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
 import { useMessages } from '@/lib/i18n/provider';
-import { revokeShare, shareUrl, type MyShareLink, type SharePreview } from '@/lib/sharing/client';
+import { deleteShare, renewShare, revokeShare, shareUrl, type MyShareLink, type SharePreview } from '@/lib/sharing/client';
 import { formatDate } from '@/lib/utils';
 
 /**
  * "My shared links" on My Space (PR 4 of 4): every link the person made,
- * newest first, active or revoked — with Copy link, Open preview and Revoke
- * (confirmed; DELETE /api/my-shares/[id]). New links arrive at the top
- * without a reload. Before 0053 (or if the list cannot be read) a calm note.
+ * newest first, active or deactivated — with Copy link, Open preview and
+ * "Remove link", which offers two clear choices (24.12.2026): deactivate (the
+ * address stops at once; the link stays listed, without pictures, and can be
+ * renewed) or delete permanently (gone from the list, never works again). A
+ * deactivated link offers "Renew link" (unless an administrator blocked the
+ * person's sharing) and "Delete permanently". Everything updates in place and
+ * is announced. Before 0053 (or if the list cannot be read) a calm note.
  *
  * Each card is a wide rectangle: one header row (name, what it holds, date,
  * status, actions), then — for an active link only — a gold hairline and a
@@ -51,18 +55,25 @@ function PreviewTile({ preview, depth }: { preview: SharePreview; depth: number 
 }
 const action = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]';
 
-export function MySharedLinks({ links, available, onRevoked }: {
+export function MySharedLinks({ links, available, sharingBlocked = false, onRevoked, onRenewed, onDeleted }: {
   links: MyShareLink[];
   available: boolean;
+  /** Blocked by an administrator: no renewing (the server refuses it too). */
+  sharingBlocked?: boolean;
   onRevoked: (id: string, revokedAt: string) => void;
+  onRenewed: (link: MyShareLink) => void;
+  onDeleted: (id: string) => void;
 }) {
   const t = useMessages();
   const id = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
-  const [confirming, setConfirming] = useState<MyShareLink | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** remove: an active link, choose deactivate or delete; delete: a deactivated link, confirm. */
+  const [dialog, setDialog] = useState<{ link: MyShareLink; kind: 'remove' | 'delete' } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
 
   function label(link: MyShareLink) {
     if (link.title) return link.title;
@@ -89,21 +100,51 @@ export function MySharedLinks({ links, available, onRevoked }: {
     }
   }
 
-  async function revoke() {
-    if (!confirming) return;
-    setBusy(true);
+  /** The button that opened an action may be gone (its card changed or left): land on the section's heading. */
+  const settle = () => requestAnimationFrame(() => headingRef.current?.focus());
+
+  async function deactivate() {
+    if (!dialog) return;
+    const link = dialog.link;
+    setBusy('deactivate');
     setError(null);
-    const answer = await revokeShare(confirming.id, t('error.didNotGoThrough'));
-    setBusy(false);
+    const answer = await revokeShare(link.id, t('error.didNotGoThrough'));
+    setBusy(null);
     if (!answer.ok) { setError(answer.message); return; }
-    onRevoked(confirming.id, new Date().toISOString());
-    setAnnounce(t('myshare.links.revokedNamed', { name: label(confirming) }));
-    setConfirming(null);
+    onRevoked(link.id, new Date().toISOString());
+    setAnnounce(t('myshare.links.deactivatedNamed', { name: label(link) }));
+    setDialog(null);
+    settle();
+  }
+
+  async function removeForGood() {
+    if (!dialog) return;
+    const link = dialog.link;
+    setBusy('delete');
+    setError(null);
+    const answer = await deleteShare(link.id, t('error.didNotGoThrough'));
+    setBusy(null);
+    if (!answer.ok) { setError(answer.message); return; }
+    onDeleted(link.id);
+    setAnnounce(t('myshare.links.deletedNamed', { name: label(link) }));
+    setDialog(null);
+    settle();
+  }
+
+  async function renew(link: MyShareLink) {
+    setBusy(`renew:${link.id}`);
+    setRowError(null);
+    const answer = await renewShare(link.id, t('error.didNotGoThrough'));
+    setBusy(null);
+    if (!answer.ok) { setRowError({ id: link.id, message: answer.message }); return; }
+    onRenewed(answer.data);
+    setAnnounce(t('myshare.links.renewedNamed', { name: label(link) }));
+    settle();
   }
 
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-12" data-my-shared-links>
-      <h2 id={`${id}-heading`} className="font-display text-2xl text-[var(--rd-indigo)]">{t('myshare.links.heading')}</h2>
+      <h2 id={`${id}-heading`} ref={headingRef} tabIndex={-1} className="font-display text-2xl text-[var(--rd-indigo)]">{t('myshare.links.heading')}</h2>
       <span aria-hidden className="mt-2 block h-px w-16 bg-[var(--rd-gold)]" />
       <p aria-live="polite" className="sr-only">{announce}</p>
 
@@ -141,13 +182,28 @@ export function MySharedLinks({ links, available, onRevoked }: {
                         <a href={link.path} target="_blank" rel="noopener noreferrer" className={action}>
                           <ExternalLink size={15} aria-hidden />{t('myshare.links.preview')}<span className="sr-only">: {label(link)}{t('myshare.newTab')}</span>
                         </a>
-                        <button type="button" onClick={() => { setError(null); setConfirming(link); }}
+                        <button type="button" onClick={() => { setError(null); setDialog({ link, kind: 'remove' }); }}
                           className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-critical px-4 font-medium whitespace-nowrap text-critical hover:bg-critical/8">
-                          <XCircle size={15} aria-hidden />{t('myshare.links.revoke')}<span className="sr-only">: {label(link)}</span>
+                          <XCircle size={15} aria-hidden />{t('myshare.links.remove')}<span className="sr-only">: {label(link)}</span>
+                        </button>
+                      </div>
+                    )}
+                    {!active && (
+                      <div data-inactive-actions className="flex flex-wrap items-center gap-2 lg:ms-auto lg:flex-nowrap">
+                        {!sharingBlocked && (
+                          <button type="button" className={action} disabled={busy !== null} onClick={() => renew(link)}>
+                            {busy === `renew:${link.id}` ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <RotateCcw size={15} aria-hidden />}
+                            {t('myshare.links.renew')}<span className="sr-only">: {label(link)}</span>
+                          </button>
+                        )}
+                        <button type="button" onClick={() => { setError(null); setDialog({ link, kind: 'delete' }); }}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-critical bg-[var(--rd-card)] px-4 font-medium whitespace-nowrap text-critical hover:bg-critical/8">
+                          <Trash2 size={15} aria-hidden />{t('myshare.links.deleteForever')}<span className="sr-only">: {label(link)}</span>
                         </button>
                       </div>
                     )}
                   </div>
+                  {rowError?.id === link.id && <p role="alert" className="mt-2 font-medium text-critical">{rowError.message}</p>}
                   {active && (
                     <>
                       <span aria-hidden className="mt-3 block h-px bg-[#C59B27]" />
@@ -166,16 +222,46 @@ export function MySharedLinks({ links, available, onRevoked }: {
         </ul>
       )}
 
-      {confirming && (
-        <Modal alert title={t('myshare.links.confirmTitle')} onClose={() => setConfirming(null)} closeDisabled={busy}>
+      {dialog?.kind === 'remove' && (
+        <Modal alert title={t('myshare.links.removeTitle')} onClose={() => setDialog(null)} closeDisabled={busy !== null}>
           <div className="space-y-4">
-            <p>{t('myshare.links.confirmBody', { name: label(confirming) })}</p>
+            <p><bdi dir="auto" className="font-medium">{label(dialog.link)}</bdi> — {t('myshare.links.removeBody')}</p>
+            <div role="group" aria-label={t('myshare.links.removeChoices')} className="grid gap-3">
+              <button type="button" disabled={busy !== null} onClick={deactivate} aria-labelledby={`${id}-deactivate`} aria-describedby={`${id}-deactivate-hint`}
+                className="flex min-h-11 items-start gap-3 rounded-xl border-2 border-[var(--rd-indigo)] bg-[var(--rd-card)] p-3 text-start hover:bg-[var(--rd-tint)] disabled:opacity-60">
+                {busy === 'deactivate' ? <Loader2 size={20} className="mt-0.5 shrink-0 animate-spin text-[var(--rd-indigo)]" aria-hidden /> : <PauseCircle size={20} className="mt-0.5 shrink-0 text-[var(--rd-indigo)]" aria-hidden />}
+                <span>
+                  <span id={`${id}-deactivate`} className="block font-medium text-[var(--rd-indigo)]">{t('myshare.links.deactivate')}</span>
+                  <span id={`${id}-deactivate-hint`} className="block text-sm text-[var(--rd-text)]">{t('myshare.links.deactivateHint')}</span>
+                </span>
+              </button>
+              <button type="button" disabled={busy !== null} onClick={removeForGood} aria-labelledby={`${id}-delete`} aria-describedby={`${id}-delete-hint`}
+                className="flex min-h-11 items-start gap-3 rounded-xl border-2 border-critical bg-[var(--rd-card)] p-3 text-start hover:bg-critical/8 disabled:opacity-60">
+                {busy === 'delete' ? <Loader2 size={20} className="mt-0.5 shrink-0 animate-spin text-critical" aria-hidden /> : <Trash2 size={20} className="mt-0.5 shrink-0 text-critical" aria-hidden />}
+                <span>
+                  <span id={`${id}-delete`} className="block font-medium text-critical">{t('myshare.links.deletePermanent')}</span>
+                  <span id={`${id}-delete-hint`} className="block text-sm text-[var(--rd-text)]">{t('myshare.links.deleteHint')}</span>
+                </span>
+              </button>
+            </div>
+            {error && <p role="alert" className="font-medium text-critical">{error}</p>}
+            <div className="flex justify-end">
+              <button type="button" className={action} disabled={busy !== null} onClick={() => setDialog(null)}>{t('myshare.links.keep')}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {dialog?.kind === 'delete' && (
+        <Modal alert title={t('myshare.links.deleteTitle')} onClose={() => setDialog(null)} closeDisabled={busy !== null}>
+          <div className="space-y-4">
+            <p><bdi dir="auto" className="font-medium">{label(dialog.link)}</bdi> — {t('myshare.links.deleteHint')}</p>
             {error && <p role="alert" className="font-medium text-critical">{error}</p>}
             <div className="flex flex-wrap justify-end gap-3">
-              <button type="button" className={action} disabled={busy} onClick={() => setConfirming(null)}>{t('myshare.links.keep')}</button>
-              <button type="button" disabled={busy} onClick={revoke}
+              <button type="button" className={action} disabled={busy !== null} onClick={() => setDialog(null)}>{t('myshare.links.keep')}</button>
+              <button type="button" disabled={busy !== null} onClick={removeForGood}
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-critical px-5 font-medium text-white disabled:opacity-60">
-                {busy && <Loader2 size={16} className="animate-spin" aria-hidden />}{t('myshare.links.confirmRevoke')}
+                {busy === 'delete' && <Loader2 size={16} className="animate-spin" aria-hidden />}{t('myshare.links.deleteForever')}
               </button>
             </div>
           </div>

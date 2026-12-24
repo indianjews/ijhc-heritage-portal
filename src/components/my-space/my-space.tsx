@@ -17,7 +17,11 @@ export function MySpace({ items, sharing, collectionUpload = false }: { items: M
     <>
       <MySpaceList items={items} sharing={sharing} collectionUpload={collectionUpload} onShared={(link) => setLinks((current) => [link, ...current.filter((l) => l.id !== link.id)])} />
       <MySharedLinks links={links} available={sharing.available}
-        onRevoked={(id, revokedAt) => setLinks((current) => current.map((link) => (link.id === id ? { ...link, revokedAt } : link)))} />
+        sharingBlocked={sharing.sharingBlocked}
+        // Deactivated: kept, without pictures. Renewed: the server's fresh copy, previews included. Deleted: gone.
+        onRevoked={(id, revokedAt) => setLinks((current) => current.map((link) => (link.id === id ? { ...link, revokedAt, previews: [] } : link)))}
+        onRenewed={(renewed) => setLinks((current) => current.map((link) => (link.id === renewed.id ? renewed : link)))}
+        onDeleted={(id) => setLinks((current) => current.filter((link) => link.id !== id))} />
     </>
   );
 }

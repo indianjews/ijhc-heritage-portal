@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertOctagon, Loader2, X } from 'lucide-react';
+import { AlertOctagon, Loader2 } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
 import { useMessages } from '@/lib/i18n/provider';
 import { communityKey } from '@/lib/i18n/labels';
@@ -15,8 +15,9 @@ const field = 'min-h-11 w-full rounded-lg border border-[var(--color-control)] b
 
 /**
  * A contributor's own pending item (0052), in a dialog with two separate
- * parts: (A) their words — title, notes, period, place, community and tag
- * suggestions; never the files — and (B) a critical note asking the expert to
+ * parts: (A) their words — title, notes, period, place and community; never
+ * the files, and never tags (24.12.2026: tags are the experts' to add; the
+ * ones already on the item stay as they are) — and (B) a critical note asking the expert to
  * delete it, which they can change or withdraw while it is pending. Once an
  * expert has decided, the server answers 409 and this says so.
  */
@@ -29,8 +30,6 @@ export function MyItemEditor({ item, onClose }: { item: MyItem; onClose: () => v
   const [period, setPeriod] = useState(item.period ?? '');
   const [place, setPlace] = useState(item.origin_place ?? '');
   const [community, setCommunity] = useState(item.community ?? '');
-  const [tags, setTags] = useState<string[]>(item.contributor_keywords);
-  const [tagText, setTagText] = useState('');
   const [note, setNote] = useState(item.contributor_delete_note ?? '');
   const [busy, setBusy] = useState<null | 'edit' | 'deleteRequest' | 'cancelDeleteRequest'>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -58,7 +57,7 @@ export function MyItemEditor({ item, onClose }: { item: MyItem; onClose: () => v
     if (!title.trim()) { setTitleError(true); return; }
     setTitleError(false);
     void send({ mode: 'edit', title: title.trim(), notes: notes.trim() || null, period: period.trim() || null, place: place.trim() || null,
-      community: (community || null) as Community | null, tags }, t('my.saved'));
+      community: (community || null) as Community | null }, t('my.saved'));
   }
 
   function requestDeletion(event: React.FormEvent) {
@@ -68,11 +67,6 @@ export function MyItemEditor({ item, onClose }: { item: MyItem; onClose: () => v
     void send({ mode: 'deleteRequest', note: note.trim() }, t('my.deleteSent'));
   }
 
-  function addTag() {
-    const value = tagText.trim();
-    if (value && !tags.includes(value) && tags.length < 30) setTags([...tags, value.slice(0, 80)]);
-    setTagText('');
-  }
 
   return (
     <Modal title={<span dir="auto">{t('my.editTitle', { title: item.title })}</span>} onClose={onClose} closeDisabled={busy !== null}>
@@ -109,25 +103,6 @@ export function MyItemEditor({ item, onClose }: { item: MyItem; onClose: () => v
               {COMMUNITY_ORDER.map((value) => <option key={value} value={value}>{t(communityKey(value))}</option>)}
             </select>
           </div>
-          <fieldset className="space-y-2">
-            <legend className="font-medium">{t('my.field.tags')}</legend>
-            <p id={`${id}-tags-hint`} className="text-sm text-[var(--rd-muted,#4b5563)]">{t('my.field.tagsHint')}</p>
-            <ul className="flex flex-wrap gap-2">
-              {tags.map((tag) => (
-                <li key={tag} className="flex items-center gap-1 rounded-full border border-[var(--color-control)] ps-3">
-                  <bdi dir="auto">{tag}</bdi>
-                  <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-full" aria-label={t('my.field.removeTag', { tag })}
-                    onClick={() => setTags(tags.filter((x) => x !== tag))}><X size={14} aria-hidden /></button>
-                </li>
-              ))}
-            </ul>
-            <div className="flex gap-2">
-              <label htmlFor={`${id}-tag`} className="sr-only">{t('my.field.newTag')}</label>
-              <input id={`${id}-tag`} dir="auto" maxLength={80} value={tagText} aria-describedby={`${id}-tags-hint`}
-                onChange={(e) => setTagText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} className={field} />
-              <button type="button" onClick={addTag} className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-[var(--color-control)] px-4 font-medium">{t('my.field.addTag')}</button>
-            </div>
-          </fieldset>
           <p className="text-sm text-[var(--rd-muted,#4b5563)]">{t('my.noFiles')}</p>
           <button type="submit" disabled={busy !== null} className="rd-cta inline-flex min-h-11 items-center gap-2 rounded-full bg-[#b8500e] px-6 font-medium text-white disabled:opacity-60">
             {busy === 'edit' && <Loader2 size={16} className="animate-spin" aria-hidden />}{t('my.saveEdit')}
