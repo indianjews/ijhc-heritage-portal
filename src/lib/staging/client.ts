@@ -56,6 +56,10 @@ export async function call<T>(url: string, init?: RequestInit): Promise<ApiAnswe
 
 export const draftUrl = (id: string) => `/api/staging/drafts/${id}`;
 export const workbenchUrl = (id: string) => `/archive-upload/workbench/${id}`;
+/** Every draft, for experts and administrators ("Draft uploads"). */
+export const DRAFTS_PAGE = '/archive-upload/drafts';
+/** A permitted uploader's own drafts, in My Space. */
+export const MY_DRAFTS = '/my-space#my-drafts';
 
 export function saveDraftRequest(id: string, body: { expectedVersion: number; title?: string; metadata?: DraftMetadata; attributedUserId?: string | null; operations: TreeOperation[] }) {
   return call<{ version: number }>(draftUrl(id), { method: 'PATCH', body: JSON.stringify(body) });

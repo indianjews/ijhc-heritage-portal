@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { CloudDownload, Download, Loader2, X } from 'lucide-react';
+import { Download, Loader2, X } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { reportCsv, reportFileName } from '@/lib/gdrive/report';
@@ -95,10 +95,8 @@ export function DriveImportSection({ checked, onChecked, onCleared, localActive,
 
   const locked = disabled || checking || localActive;
   return (
-    <section id="drive-import" aria-labelledby={`${id}-heading`} tabIndex={-1} className="card scroll-mt-24 space-y-5 p-5 sm:p-6">
-      <h2 id={`${id}-heading`} className="flex items-center gap-2 font-display text-2xl">
-        <CloudDownload size={22} aria-hidden /> {t('archive.drive.heading')}
-      </h2>
+    // One panel of the "Add files" window on /archive-upload (the window owns the heading and the mode switch).
+    <div id="drive-import" tabIndex={-1} className="scroll-mt-24 space-y-5" data-drive-panel>
 
       {/* Always visible: the whole process in three lines. */}
       <ol className="list-decimal space-y-1.5 ps-6 text-ink">
@@ -112,9 +110,8 @@ export function DriveImportSection({ checked, onChecked, onCleared, localActive,
         <div className="space-y-3 pb-4 text-sm text-ink">
           <h3 className="font-medium">{t('archive.drive.guide.linkTitle')}</h3>
           <p>{t('archive.drive.guide.link')}</p>
-          <h3 className="font-medium">{t('archive.drive.guide.foldersTitle')}</h3>
-          <p>{t('archive.drive.guide.folders')}</p>
-          <p dir="ltr" className="text-start"><code>photo__1.jpg</code> + <code>photo__2.jpg</code> + <code>photo.txt</code></p>
+          <h3 className="font-medium">{t('archive.drive.guide.subfoldersTitle')}</h3>
+          <p>{t('archive.drive.guide.subfolders')}</p>
           <h3 className="font-medium">{t('archive.drive.guide.limitsTitle')}</h3>
           <ul className="list-disc space-y-1 ps-6">
             <li>{t('archive.drive.guide.limitSize')}</li>
@@ -201,6 +198,6 @@ export function DriveImportSection({ checked, onChecked, onCleared, localActive,
           </button>
         </div>
       )}
-    </section>
+    </div>
   );
 }

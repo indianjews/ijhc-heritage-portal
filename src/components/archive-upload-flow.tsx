@@ -2,13 +2,12 @@
 
 import Link from 'next/link';
 import { requestUploadSignature } from '@/lib/files/request-signature';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileText, FolderUp, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AlertTriangle, CheckCircle2, CloudDownload, FileText, FolderUp, HardDrive, Info, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { buttonClass } from '@/components/primitives';
 import { Dropzone } from '@/components/dropzone';
 import { DriveImportSection, type CheckedFolder } from '@/components/drive-import-section';
 import { AttributionPicker, type AttributedUser } from '@/components/attribution-picker';
-import { DraftsList } from '@/components/staging/drafts-list';
 import { call, withConcurrency, workbenchUrl } from '@/lib/staging/client';
 import { MAX_LOCAL_FILES, folderPathOf } from '@/lib/staging/seed';
 import type { DraftMetadata } from '@/lib/staging/schema';
@@ -58,6 +57,12 @@ type ItemStatus = 'waiting' | 'sending' | 'done' | 'error' | 'duplicate' | 'iden
 const DUPLICATE_STATUS: Record<string, ItemStatus> = { no_text: 'duplicate', identical: 'identical', enrichment: 'enriched' };
 interface Outcome { status: ItemStatus; error?: string; link?: string }
 
+/** The address's #fragment, kept current (links elsewhere open the Drive panel with #drive-import). */
+function subscribeHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
 /** A grant this close to expiry is not reused on a retry. */
 const GRANT_MARGIN_MS = 5 * 60_000;
 const inputClass = 'min-h-11 w-full rounded-lg border border-control bg-paper px-3 py-2 text-start';
@@ -98,6 +103,10 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   // is checked, submitting starts its background import; local files and a
   // Drive folder are never sent together. The batch answers are shared.
   const [drive, setDrive] = useState<CheckedFolder | null>(null);
+  // Which way in the "Add files" window shows (experts only see the switch). /archive-upload#drive-import opens on Drive.
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => '');
+  const [chosenMode, setMode] = useState<'device' | 'drive' | null>(null);
+  const mode = chosenMode ?? (expert && hash === '#drive-import' ? 'drive' : 'device');
   const driveActive = expert && drive !== null;
   const router = useRouter();
 
@@ -410,29 +419,30 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const orphanId = `${id}-orphans`;
   return (
     <div className="space-y-8">
-      {/* ── 0. a Google Drive folder (experts and administrators only: the
-             import routes refuse a pending account, even inside its window) ── */}
-      {/* Shared Advanced Upload drafts: experts and administrators only, never a windowed account. */}
-      {expert && <DraftsList />}
-
-      {expert && (
-        <DriveImportSection checked={drive} onChecked={setDrive} onCleared={() => setDrive(null)}
-          localActive={picked.length > 0} disabled={running} />
-      )}
-
-      {/* ── 1. the files from this device ─────────────────────────────── */}
-      <section aria-labelledby={`${id}-files`} className="space-y-4">
-        {expert ? (
-          // The divider between the two ways in is the section's own heading.
-          <h2 id={`${id}-files`} className="flex items-center gap-4 font-display text-2xl">
-            <span aria-hidden className="h-px flex-1 bg-rule-strong" />
-            <span className="shrink-0">{t('archive.local.heading')}</span>
-            <span aria-hidden className="h-px flex-1 bg-rule-strong" />
-          </h2>
-        ) : (
-          <h2 id={`${id}-files`} className="font-display text-2xl">{t('archive.files')}</h2>
+      {/* ── 1. one window for the files: this device, or (experts and administrators —
+             the import routes refuse a pending account) a Google Drive folder ── */}
+      <section aria-labelledby={`${id}-files`} className="card space-y-4 p-5 sm:p-6" data-upload-window>
+        <h2 id={`${id}-files`} className="font-display text-2xl">{t('archive.addFiles')}</h2>
+        {expert && (
+          // Two pressed buttons, not tabs: no arrow-key pattern is claimed. Both panels stay mounted (hidden), so nothing typed is lost.
+          <div role="group" aria-label={t('archive.mode.label')} className="flex flex-wrap gap-2" data-upload-modes>
+            {(['device', 'drive'] as const).map((value) => (
+              <button key={value} type="button" aria-pressed={mode === value} aria-controls={`${id}-${value}-panel`} onClick={() => setMode(value)}
+                className={cn('inline-flex min-h-11 items-center gap-2 rounded-full border px-4 font-medium',
+                  mode === value ? 'border-accent-strong bg-accent-wash text-ink' : 'border-control bg-paper text-ink hover:bg-surface')}>
+                {value === 'device' ? <HardDrive size={16} aria-hidden /> : <CloudDownload size={16} aria-hidden />}
+                {t(value === 'device' ? 'archive.mode.device' : 'archive.mode.drive')}
+              </button>
+            ))}
+          </div>
         )}
-        <p className="text-muted">{t('archive.filesHint')}</p>
+        {expert && (
+          <div id={`${id}-drive-panel`} hidden={mode !== 'drive'}>
+            <DriveImportSection checked={drive} onChecked={setDrive} onCleared={() => setDrive(null)}
+              localActive={picked.length > 0} disabled={running} />
+          </div>
+        )}
+        <div id={`${id}-device-panel`} hidden={mode !== 'device'} className="space-y-4">
         {driveActive && (
           <p role="status" className="rounded-lg border-s-4 border-control bg-paper-2 px-4 py-3 text-sm text-ink">{t('archive.local.driveActive')}</p>
         )}
@@ -507,6 +517,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
             <ul className="mt-1 list-disc ps-6">{grouping.skipped.map((file) => <li key={file.id} dir="auto" className="break-all">{file.relativePath || file.name}</li>)}</ul>
           </div>
         )}
+        </div>
       </section>
 
       {/* ── 2. for the whole batch ───────────────────────────────────── */}
@@ -527,18 +538,24 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           </div>
         )}
         <fieldset className="space-y-2" disabled={running}>
-          <legend className="font-medium">{t('bulk.dating')} <span className="text-critical">*</span></legend>
-          <label htmlFor={`${id}-period`} className="block text-sm text-muted">{t('bulk.datingHint')}</label>
+          <legend className="font-medium">
+            {t('bulk.dating')} <span className="text-critical">*</span>
+            <span id={`${id}-period-hint`} className="ms-2 text-sm font-normal text-muted">{t('bulk.datingHint')}</span>
+          </legend>
+          {/* The year and "Date unknown" on one row; they wrap only on a very narrow screen. */}
+          <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-2" data-dating-row>
+          <label htmlFor={`${id}-period`} className="sr-only">{t('bulk.dating')}</label>
           <input id={`${id}-period`} type="text" dir="ltr" inputMode="numeric" placeholder="1952 / 1940-1950"
-            className={cn(inputClass, 'max-w-xs', shown('period') && 'border-critical')} value={period}
+            className={cn(inputClass, 'w-40 sm:w-56', shown('period') && 'border-critical')} value={period}
             disabled={running || periodUnknown} aria-invalid={Boolean(shown('period'))}
-            aria-describedby={shown('period') ? `${id}-period-error` : undefined}
+            aria-describedby={shown('period') ? `${id}-period-hint ${id}-period-error` : `${id}-period-hint`}
             onChange={(e) => setPeriod(e.target.value)} />
           <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={periodUnknown}
               onChange={(e) => { setPeriodUnknown(e.target.checked); if (e.target.checked) setPeriod(''); }} />
             {t('bulk.dateUnknown')}
           </label>
+          </div>
           {shown('period') && <p id={`${id}-period-error`} role="alert" className="text-sm text-critical">{shown('period')}</p>}
         </fieldset>
 
@@ -569,25 +586,26 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           )}
         </fieldset>
 
-        {/* Experts and administrators: whose account the items will belong to (their My Space). */}
-        {expert && (
-          <div className="rounded-lg border border-rule bg-paper-2 p-3">
-            <AttributionPicker value={attributed} onChange={setAttributed} disabled={running} />
+        {/* Whose account the items join (experts and administrators) beside the consent: two compact boxes on one row from tablet width up. */}
+        <div className={cn('grid gap-4', expert && 'md:grid-cols-2')} data-attribution-consent>
+          {expert && (
+            <div className="rounded-lg border border-rule bg-paper-2 p-3" data-attribution-box>
+              <AttributionPicker value={attributed} onChange={setAttributed} disabled={running} compact />
+            </div>
+          )}
+          <div className="rounded-lg border border-rule bg-paper-2 p-3" data-consent-box>
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-accent-strong)]" checked={consented} disabled={running}
+                aria-invalid={showErrors && !consented ? true : undefined}
+                aria-describedby={showErrors && !consented ? `${id}-consent-error` : undefined}
+                onChange={(e) => setConsented(e.target.checked)} />
+              <span className="text-start">
+                {t('bulk.consent')}{' '}
+                <Link href="/handling" className="underline underline-offset-2" target="_blank">{t('bulk.consentLink')}</Link>
+              </span>
+            </label>
+            {showErrors && !consented && <p id={`${id}-consent-error`} role="alert" className="text-sm text-critical">{t('bulk.err.consent')}</p>}
           </div>
-        )}
-
-        <div>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-[var(--color-accent-strong)]" checked={consented} disabled={running}
-              aria-invalid={showErrors && !consented ? true : undefined}
-              aria-describedby={showErrors && !consented ? `${id}-consent-error` : undefined}
-              onChange={(e) => setConsented(e.target.checked)} />
-            <span className="text-start">
-              {t('bulk.consent')}{' '}
-              <Link href="/handling" className="underline underline-offset-2" target="_blank">{t('bulk.consentLink')}</Link>
-            </span>
-          </label>
-          {showErrors && !consented && <p id={`${id}-consent-error`} role="alert" className="text-sm text-critical">{t('bulk.err.consent')}</p>}
         </div>
 
         {/* Administrators only: the route ignores the flag from anyone else. Not for Drive imports. */}
@@ -643,8 +661,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
               {failed > 0 && !running ? t('bulk.retryFailed', { count: pendingItems.length }) : t('archive.upload', { count: pendingItems.length })}
             </button>
           )}
-          {/* Advanced Upload: organise in the workbench before publishing (experts and administrators). */}
-          {expert && (driveActive || picked.length > 0) && (
+          {/* Advanced Upload: organise in the workbench before publishing. Experts: any draft; a permitted uploader: their own (0058). */}
+          {(driveActive || picked.length > 0) && (
             <button type="button" onClick={driveActive ? organizeDrive : organizeLocal}
               disabled={running || staging !== null || (driveActive ? !drive!.inspection.summary.items : !grouping.items.length || tooManyForStaging)}
               aria-describedby={`${id}-organize-note`} className={buttonClass('quiet')}>
@@ -661,7 +679,7 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
           )}
         </div>
         {driveActive && running && <p role="status" className="text-sm text-muted">{t('gdrive.starting')}</p>}
-        {expert && (driveActive || picked.length > 0) && (
+        {(driveActive || picked.length > 0) && (
           <div className="space-y-2">
             <p id={`${id}-organize-note`} className="text-sm text-muted">{t('staging.organizeNote', { max: MAX_LOCAL_FILES })}</p>
             {!driveActive && tooManyForStaging && <p role="alert" className="text-sm text-critical">{t('staging.err.tooMany', { max: MAX_LOCAL_FILES })}</p>}
@@ -689,6 +707,21 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
         </p>
         )}
       </section>
+
+      {/* ── 4. how files become items: closed until asked for ───────── */}
+      <details className="group rounded-lg border border-rule bg-paper-2 px-4" data-grouping-help>
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 py-2.5 font-medium text-ink">
+          <Info size={18} aria-hidden />{t('archive.grouping.summary')}
+        </summary>
+        <div className="space-y-3 pb-4 text-ink">
+          <p>{t('archive.grouping.pages')}</p>
+          <p dir="ltr" className="text-start text-sm"><code>wedding_1954__1.jpg</code> + <code>wedding_1954__2.jpg</code> + <code>wedding_1954.txt</code> → 1</p>
+          <p>{t('archive.grouping.text')}</p>
+          <p>{t('archive.grouping.single')}</p>
+          {expert && <p>{t('archive.grouping.drive')}</p>}
+          <p>{t('archive.grouping.review')}</p>
+        </div>
+      </details>
     </div>
   );
 }

@@ -6,9 +6,10 @@ import { en, format, type MessageKey } from '@/lib/i18n/messages';
 import he from '@/lib/i18n/locales/he.json';
 
 /**
- * One archive upload screen: a Google Drive folder at the top (experts and
- * administrators), files from this device below it, one batch form for both,
- * and never both sources in one submission.
+ * One archive upload screen: one "Add files" window — files from this device,
+ * or (experts and administrators) a Google Drive folder, chosen with two
+ * pressed buttons — one batch form for both, and never both sources in one
+ * submission.
  */
 
 const m = vi.hoisted(() => ({
@@ -48,17 +49,35 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const renderFlow = (expert = true, catalogue: Record<string, string> = en) =>
   render(<MessagesProvider catalogue={catalogue}><ArchiveUploadFlow consentVersion="v1" expert={expert} /></MessagesProvider>);
 
+const driveMode = () => fireEvent.click(screen.getByRole('button', { name: t('archive.mode.drive') }));
+const deviceMode = () => fireEvent.click(screen.getByRole('button', { name: t('archive.mode.device') }));
+
 async function checkFolder() {
+  driveMode();
   fireEvent.change(screen.getByLabelText(t('gdrive.linkLabel')), { target: { value: LINK } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('gdrive.check') })); });
   return screen.findByRole('heading', { level: 3, name: `${t('gdrive.previewTitle')} Levi collection` });
 }
 
 describe('the unified /archive-upload screen', () => {
-  it('experts see the Drive section first, with the 3-step overview and a collapsed guide, then the local upload', () => {
-    renderFlow();
-    const drive = screen.getByRole('region', { name: t('archive.drive.heading') });
-    expect(drive).toHaveAttribute('id', 'drive-import');
+  it('experts get one window with two ways in: this device (first) or a Drive link with the 3-step overview and a collapsed guide', () => {
+    const { container } = renderFlow();
+    const window_ = screen.getByRole('region', { name: t('archive.addFiles') });
+    expect(container.querySelectorAll('[data-upload-window]')).toHaveLength(1);
+    const modes = within(window_).getByRole('group', { name: t('archive.mode.label') });
+    const [device, driveButton] = within(modes).getAllByRole('button');
+    expect(device).toHaveAccessibleName(t('archive.mode.device'));
+    expect(device).toHaveAttribute('aria-pressed', 'true');
+    expect(driveButton).toHaveAttribute('aria-pressed', 'false');
+    expect(within(window_).getByLabelText(t('archive.chooseFolder'))).toBeVisible();
+    const drive = container.querySelector('#drive-import') as HTMLElement;
+    expect(window_).toContainElement(drive);
+    expect(drive).not.toBeVisible();
+    fireEvent.click(driveButton);
+    expect(driveButton).toHaveAttribute('aria-pressed', 'true');
+    expect(drive).toBeVisible();
+    expect(within(window_).getByLabelText(t('archive.chooseFolder'))).not.toBeVisible();
+    expect(document.getElementById(driveButton.getAttribute('aria-controls')!)).toContainElement(drive);
     const steps = within(drive).getAllByRole('listitem').slice(0, 3).map((li) => li.textContent);
     expect(steps).toEqual([t('archive.drive.step1'), t('archive.drive.step2'), t('archive.drive.step3')]);
     const guide = drive.querySelector('details')!;
@@ -69,16 +88,19 @@ describe('the unified /archive-upload screen', () => {
     for (const key of ['archive.drive.guide.limitSize', 'archive.drive.guide.limitText', 'archive.drive.guide.limitCount', 'archive.drive.guide.keep'] as const) {
       expect(within(guide).getByText(t(key))).toBeInTheDocument();
     }
-    const local = screen.getByRole('heading', { level: 2, name: t('archive.local.heading') });
-    expect(drive.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The grouping explanation is no longer inside the upload window.
+    expect(within(window_).queryByText(t('archive.grouping.pages'))).toBeNull();
+    expect(window_.textContent).not.toContain('__1');
     // One batch form for both: there is exactly one consent box on the page.
     expect(screen.getAllByRole('checkbox', { name: new RegExp(t('bulk.consent').slice(0, 20)) })).toHaveLength(1);
   });
 
-  it('a pending account inside its window keeps the local upload only (the Drive routes refuse it)', () => {
-    renderFlow(false);
-    expect(screen.queryByRole('region', { name: t('archive.drive.heading') })).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: t('archive.files') })).toBeInTheDocument();
+  it('a pending account inside its window keeps the local upload only (the Drive routes refuse it): no switch, no Drive panel', () => {
+    const { container } = renderFlow(false);
+    const window_ = screen.getByRole('region', { name: t('archive.addFiles') });
+    expect(within(window_).queryByRole('group', { name: t('archive.mode.label') })).toBeNull();
+    expect(container.querySelector('#drive-import')).toBeNull();
+    expect(within(window_).getByLabelText(t('archive.chooseFolder'))).toBeVisible();
   });
 
   it('checks a folder: ready items, a named table of skipped files, the CSV, focus on the results', async () => {
@@ -133,14 +155,16 @@ describe('the unified /archive-upload screen', () => {
   it('never both: a checked folder locks the local picker; clearing it brings it back and keeps the batch answers', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(inspection)));
     renderFlow();
-    fireEvent.change(screen.getByLabelText(t('bulk.datingHint')), { target: { value: '1954' } });
+    fireEvent.change(screen.getByLabelText(t('bulk.dating')), { target: { value: '1954' } });
     fireEvent.click(screen.getByLabelText(t('bulk.creditYes')));
     fireEvent.change(await screen.findByLabelText(new RegExp(t('bulk.collector'))), { target: { value: 'Levi' } });
     await checkFolder();
+    deviceMode();
     expect(screen.getByText(t('archive.local.driveActive'))).toHaveAttribute('role', 'status');
     const filePicker = screen.getByLabelText(t('archive.chooseFiles')) as HTMLInputElement;
     expect(filePicker).toBeDisabled();
 
+    driveMode();
     fireEvent.click(screen.getByRole('button', { name: t('archive.drive.clear') }));
     const field = screen.getByLabelText(t('gdrive.linkLabel'));
     await waitFor(() => expect(document.activeElement).toBe(field));
@@ -148,7 +172,7 @@ describe('the unified /archive-upload screen', () => {
     expect(screen.queryByText(t('archive.local.driveActive'))).toBeNull();
     expect(screen.getByLabelText(t('archive.chooseFiles'))).toBeEnabled();
     // The answers survived the switch.
-    expect(screen.getByLabelText(t('bulk.datingHint'))).toHaveValue('1954');
+    expect(screen.getByLabelText(t('bulk.dating'))).toHaveValue('1954');
     expect(screen.getByLabelText(new RegExp(t('bulk.collector')))).toHaveValue('Levi');
     expect(screen.getByLabelText(t('bulk.creditYes'))).toBeChecked();
   });
@@ -157,21 +181,26 @@ describe('the unified /archive-upload screen', () => {
     renderFlow();
     const picker = screen.getByLabelText(t('archive.chooseFiles'));
     fireEvent.change(picker, { target: { files: [new File(['x'], 'wedding__1.jpg', { type: 'image/jpeg' })] } });
+    driveMode();
     expect(await screen.findByText(t('archive.drive.localActive'))).toHaveAttribute('role', 'status');
     expect(screen.getByLabelText(t('gdrive.linkLabel'))).toBeDisabled();
     expect(screen.getByRole('button', { name: t('gdrive.check') })).toBeDisabled();
     // The local flow is unchanged: it still offers its own upload.
     expect(screen.getByRole('button', { name: t('archive.upload', { count: 1 }) })).toBeInTheDocument();
+    deviceMode();
     fireEvent.click(screen.getByRole('button', { name: t('archive.clear') }));
+    driveMode();
     expect(screen.queryByText(t('archive.drive.localActive'))).toBeNull();
     expect(screen.getByLabelText(t('gdrive.linkLabel'))).toBeEnabled();
   });
 
   it('reads in Hebrew', () => {
     renderFlow(true, { ...en, ...he });
-    expect(screen.getByRole('heading', { level: 2, name: (he as Record<string, string>)['archive.drive.heading'] })).toBeInTheDocument();
-    expect(screen.getByText('איך להכין את התיקייה, ומה המגבלות')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'או העלאת קבצים מהמחשב הזה' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'הוספת קבצים' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'מאיפה הקבצים' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'מקישור ל-Google Drive' }));
+    expect(screen.getByText('איך להכין את התיקייה, ומה המגבלות')).toBeVisible();
+    expect(screen.getByText('איך כמה קבצים הופכים לפריט אחד').tagName).toBe('SUMMARY');
   });
 });
 
@@ -182,11 +211,17 @@ describe('the page and the old address', () => {
     expect(screen.getByText('no access')).toBeInTheDocument();
     m.uploader = { access: 'window', profile: { id: 'p', role: 'pending', email: 'p@example.org', archive_upload_until: '2026-12-31' } };
     await page();
-    expect(screen.queryByRole('region', { name: t('archive.drive.heading') })).toBeNull();
+    expect(screen.queryByRole('button', { name: t('archive.mode.drive') })).toBeNull();
+    // A permitted uploader is pointed at their own drafts, never the staff page.
+    expect(screen.getByRole('link', { name: t('staging.drafts.mineLink') })).toHaveAttribute('href', '/my-space#my-drafts');
+    expect(screen.queryByRole('link', { name: t('nav.draftUploads') })).toBeNull();
     m.uploader = { access: 'expert', profile: { id: 'v', role: 'volunteer', email: 'v@example.org' } };
     await page();
-    expect(screen.getByRole('region', { name: t('archive.drive.heading') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: t('archive.mode.drive') })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: t('nav.draftUploads') })).toHaveAttribute('href', '/archive-upload/drafts');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    // The intro under the heading is gone.
+    expect(document.querySelector('header p')).toBeNull();
   });
 
   it('/review/import-drive redirects experts to /archive-upload#drive-import and keeps its guard', async () => {

@@ -10,11 +10,14 @@ import { call, draftUrl, workbenchUrl, type DraftSummary } from '@/lib/staging/c
 import { Modal } from './modal';
 
 /**
- * The shared Advanced Upload drafts on /archive-upload (experts and
- * administrators only: the page renders it for them alone, and the API and
- * RLS refuse anyone else). Every expert sees every draft. Published drafts are
- * done and not listed. Before migration 0051 the API answers 503, and this
- * says so quietly instead of breaking the page.
+ * Advanced Upload drafts, in two places (0058):
+ * - `staff`: every draft, on "Draft uploads" (/archive-upload/drafts) for
+ *   experts and administrators, with who started each — under the page's h1;
+ * - `mine`: the signed-in person's own drafts, in My Space, as its own h2
+ *   section (`#my-drafts`). The server answers the same: a non-expert's list
+ *   holds only drafts they created, whatever the browser asks for.
+ * Published drafts are done and not listed. Before migration 0051 the API
+ * answers 503, and this says so quietly instead of breaking the page.
  */
 export function formatWhen(iso: string): string {
   const lang = typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
@@ -40,8 +43,9 @@ export function StatusBadge({ status }: { status: DraftSummary['status'] }) {
   );
 }
 
-export function DraftsList() {
+export function DraftsList({ scope }: { scope: 'staff' | 'mine' }) {
   const t = useMessages();
+  const mine = scope === 'mine';
   const id = useId();
   const [drafts, setDrafts] = useState<DraftSummary[] | null>(null);
   const [problem, setProblem] = useState<'migration' | 'error' | null>(null);
@@ -53,13 +57,13 @@ export function DraftsList() {
 
   useEffect(() => {
     let live = true;
-    void call<{ drafts: DraftSummary[] }>('/api/staging/drafts').then((answer) => {
+    void call<{ drafts: DraftSummary[] }>(mine ? '/api/staging/drafts?mine=1' : '/api/staging/drafts').then((answer) => {
       if (!live) return;
       if (answer.ok) setDrafts(answer.data.drafts.filter((d) => d.status !== 'published'));
       else setProblem(answer.status === 503 ? 'migration' : 'error');
     }).catch(() => { if (live) setProblem('error'); });
     return () => { live = false; };
-  }, []);
+  }, [mine]);
 
   async function remove() {
     if (!deleting || busy) return;
@@ -79,16 +83,24 @@ export function DraftsList() {
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="card space-y-4 p-5 sm:p-6">
-      <h2 id={`${id}-heading`} className="flex items-center gap-2 font-display text-2xl">
-        <PencilRuler size={22} aria-hidden /> {t('staging.drafts.heading')}
-      </h2>
-      <p className="text-muted">{t('staging.drafts.intro')}</p>
+    <section aria-labelledby={`${id}-heading`} id={mine ? 'my-drafts' : undefined} data-drafts-scope={scope}
+      className={mine ? 'mt-12 scroll-mt-24 space-y-4' : 'card space-y-4 p-5 sm:p-6'}>
+      {mine ? (
+        <>
+          <h2 id={`${id}-heading`} className="flex items-center gap-2 font-display text-2xl text-[var(--rd-indigo)]">
+            <PencilRuler size={22} aria-hidden /> {t('staging.drafts.mineHeading')}
+          </h2>
+          <span aria-hidden className="block h-px w-16 bg-[var(--rd-gold)]" />
+        </>
+      ) : (
+        <h2 id={`${id}-heading`} className="sr-only">{t('staging.drafts.heading')}</h2>
+      )}
+      <p className="text-muted">{t(mine ? 'staging.drafts.mineIntro' : 'staging.drafts.intro')}</p>
       {notice && <p role="status" className="rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-2 text-sm">{notice}</p>}
       {problem === 'migration' && <p role="status" className="rounded-lg border-s-4 border-caution bg-accent-wash px-4 py-3 text-sm">{t('staging.drafts.migration')}</p>}
       {problem === 'error' && <p role="alert" className="text-sm text-critical">{t('staging.drafts.loadError')}</p>}
       {!drafts && !problem && <p role="status" className="inline-flex items-center gap-2 text-sm text-muted"><Loader2 size={14} className="animate-spin" aria-hidden />{t('staging.drafts.loading')}</p>}
-      {drafts && drafts.length === 0 && <p className="text-sm text-muted">{t('staging.drafts.none')}</p>}
+      {drafts && drafts.length === 0 && <p className="text-sm text-muted">{t(mine ? 'staging.drafts.mineNone' : 'staging.drafts.none')}</p>}
       {drafts && drafts.length > 0 && (
         <ul className="space-y-3">
           {drafts.map((draft) => {
@@ -105,6 +117,11 @@ export function DraftsList() {
                   <span>{t('staging.drafts.copies', { ready: draft.copies.ready, total })}</span>
                   {draft.copies.failed > 0 && <span className="font-medium text-critical">{t('staging.drafts.copiesFailed', { count: draft.copies.failed })}</span>}
                 </p>
+                {!mine && (
+                  <p className="mt-2 text-sm text-ink" data-draft-creator>
+                    {t('staging.drafts.startedBy', { name: draft.createdBy.name ?? t('staging.drafts.someone') })}
+                  </p>
+                )}
                 <p className="mt-1 text-sm text-muted">
                   {t('staging.drafts.updated', { name: draft.updatedBy.name ?? t('staging.drafts.someone') })}{' '}
                   <time dateTime={draft.updatedAt}>{formatWhen(draft.updatedAt)}</time>

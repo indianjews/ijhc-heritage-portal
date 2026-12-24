@@ -15,12 +15,14 @@ export interface AttributedUser { id: string; name: string | null; email: string
  * arrow-key pattern, and claims none. Results come from /api/users/search,
  * which only experts and administrators may call.
  */
-export function AttributionPicker({ value, onChange, disabled = false, label, hint }: {
+export function AttributionPicker({ value, onChange, disabled = false, label, hint, compact = false }: {
   value: AttributedUser | null;
   onChange: (user: AttributedUser | null) => void;
   disabled?: boolean;
   label?: string;
   hint?: string;
+  /** A small box (Collection Upload, beside the consent): the shorter hint, and no "nobody chosen" line. */
+  compact?: boolean;
 }) {
   const t = useMessages();
   const id = useId();
@@ -60,7 +62,7 @@ export function AttributionPicker({ value, onChange, disabled = false, label, hi
   return (
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="font-medium">{label ?? t('attr.label')}</legend>
-      <p id={`${id}-hint`} className="text-sm text-muted">{hint ?? t('attr.hint')}</p>
+      <p id={`${id}-hint`} className="text-sm text-muted">{hint ?? t(compact ? 'attr.hintShort' : 'attr.hint')}</p>
       {value ? (
         <p className="flex flex-wrap items-center gap-2" role="status">
           <span className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-control bg-paper ps-4 pe-1">
@@ -73,7 +75,7 @@ export function AttributionPicker({ value, onChange, disabled = false, label, hi
             </button>
           </span>
         </p>
-      ) : (
+      ) : compact ? null : (
         <p className="text-sm text-ink">{t('attr.none')}</p>
       )}
       <label htmlFor={`${id}-q`} className="block text-sm font-medium">{t('attr.search')}</label>

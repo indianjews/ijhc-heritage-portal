@@ -4,7 +4,7 @@ import { fail, unexpected } from '@/lib/api';
 import { getMessages } from '@/lib/i18n';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { reportCsv, reportFileName } from '@/lib/gdrive/report';
-import { stagingExpert } from '@/lib/staging/guard';
+import { mayUseDraft, stagingActor } from '@/lib/staging/guard';
 import { loadDraft, reportRows } from '@/lib/staging/server';
 import { createServerSupabase } from '@/lib/supabase/server';
 
@@ -12,12 +12,13 @@ import { createServerSupabase } from '@/lib/supabase/server';
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { t } = await getMessages();
   try {
-    const { expert, denied } = await stagingExpert();
-    if (!expert) return denied;
+    const { actor, denied } = await stagingActor();
+    if (!actor) return denied;
     const { id } = await params;
     if (!z.string().uuid().safeParse(id).success) return fail(404, 'not_found', t('staging.err.notFound'));
     const loaded = await loadDraft(await createServerSupabase(), id);
-    if (!loaded) return fail(404, 'not_found', t('staging.err.notFound'));
+    // Staff: any draft; anyone else: only their own (0058; RLS hides the rest too).
+    if (!loaded || !mayUseDraft(actor, loaded.draft)) return fail(404, 'not_found', t('staging.err.notFound'));
     const rows = reportRows(loaded.draft, loaded.tree).map((r) => ({ path: r.path, fileName: r.fileName, reason: t(`gdrive.reason.${r.reasonKey}` as MessageKey) }));
     return new Response(reportCsv(rows), {
       headers: {

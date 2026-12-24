@@ -100,8 +100,8 @@ export function ConfirmDialog({ title, body, confirmLabel, danger = false, onCon
 }
 
 /** The /archive-upload batch answers, for the whole draft: dating, copyright and collector, consent. */
-export function BatchDetailsDialog({ initial, initialAttribution = null, consentVersion, readOnly, onApply, onClose }: {
-  initial: DraftMetadata; initialAttribution?: AttributedUser | null; consentVersion: string; readOnly: boolean;
+export function BatchDetailsDialog({ initial, initialAttribution = null, canAttribute = true, consentVersion, readOnly, onApply, onClose }: {
+  initial: DraftMetadata; initialAttribution?: AttributedUser | null; canAttribute?: boolean; consentVersion: string; readOnly: boolean;
   onApply: (metadata: DraftMetadata, attribution: AttributedUser | null) => void; onClose: () => void;
 }) {
   const t = useMessages();
@@ -172,8 +172,8 @@ export function BatchDetailsDialog({ initial, initialAttribution = null, consent
             <Link href="/handling" className="underline underline-offset-2" target="_blank">{t('bulk.consentLink')}</Link>
           </span>
         </label>
-        {/* Whose account every published item will belong to (0052). */}
-        <AttributionPicker value={attribution} onChange={setAttribution} disabled={readOnly} />
+        {/* Whose account every published item will belong to (0052): staff only; a permitted uploader's draft is their own. */}
+        {canAttribute && <AttributionPicker value={attribution} onChange={setAttribution} disabled={readOnly} />}
         <div className="flex flex-wrap gap-3">
           {!readOnly && <button type="submit" className={buttonClass('primary')}>{t('staging.batch.apply')}</button>}
           <button type="button" className={buttonClass('quiet')} onClick={onClose}>{t(readOnly ? 'staging.dialog.close' : 'staging.dialog.cancel')}</button>

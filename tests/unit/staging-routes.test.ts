@@ -18,6 +18,15 @@ const m = vi.hoisted(() => ({
   createItem: vi.fn(),
   duplicateTexts: [] as Record<string, unknown>[],
   inspect: vi.fn(),
+  // A pending account inside its Collection Upload window (0043): may work on its own drafts (0058).
+  windowed: false,
+}));
+vi.mock('@/lib/upload/archive-access-server', () => ({
+  getArchiveUploader: async () => {
+    if (!m.who) return null;
+    if (['volunteer', 'admin'].includes(m.who.role)) return { profile: m.who, access: 'expert' };
+    return m.windowed ? { profile: m.who, access: 'window' } : null;
+  },
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerSupabase: async () => m.db.client(),
@@ -67,6 +76,7 @@ beforeEach(() => {
   m.db = createFakeDb({ profiles: [{ id: EXPERT.id, full_name: 'Dina', email: 'dina@example.org' }, { id: COLLEAGUE, full_name: 'Avi', email: 'avi@example.org' }] });
   m.db.uid = EXPERT.id;
   m.who = EXPERT;
+  m.windowed = false;
   m.duplicateTexts = [];
   m.createItem.mockReset().mockImplementation(async (input: Record<string, unknown>) => ({ id: `item-${(input.files as unknown[]).length}-${Math.random()}` }));
   m.inspect.mockReset();
@@ -78,7 +88,7 @@ describe('who may use staging drafts', () => {
       m.who = who;
       const expected = who ? 403 : 401;
       const id = '11111111-1111-4111-8111-111111111111';
-      expect((await list.GET()).status).toBe(expected);
+      expect((await list.GET(req('GET'))).status).toBe(expected);
       expect((await list.POST(req('POST', { source: 'browser', title: 'x', files: manifest }))).status).toBe(expected);
       expect((await one.GET(req('GET'), ctx({ id }))).status).toBe(expected);
       expect((await one.PATCH(req('PATCH', { expectedVersion: 1 }), ctx({ id }))).status).toBe(expected);
@@ -89,6 +99,75 @@ describe('who may use staging drafts', () => {
       expect((await publish.POST(req('POST', { expectedVersion: 1 }), ctx({ id }))).status).toBe(expected);
     }
     expect(m.db.tables.staging_drafts).toHaveLength(0);
+  });
+});
+
+describe('a permitted uploader works on their own drafts only (0058)', () => {
+  const UPLOADER = { id: '0ccccccc-cccc-4ccc-8ccc-cccccccccccc', role: 'pending' };
+  async function asUploader() {
+    const theirs = await createLocal(); // the expert's draft
+    m.who = UPLOADER; m.windowed = true; m.db.uid = UPLOADER.id;
+    return theirs.draftId;
+  }
+
+  it('creates a draft from this computer as their own, and lists only their own (expert drafts stay invisible)', async () => {
+    const expertDraft = await asUploader();
+    const own = await createLocal();
+    expect(draftRow(own.draftId).created_by).toBe(UPLOADER.id);
+    expect(draftRow(own.draftId).attributed_user_id ?? null).toBeNull();
+    const listed = (await (await list.GET(req('GET'))).json()).data.drafts as { id: string }[];
+    expect(listed.map((d) => d.id)).toEqual([own.draftId]);
+    expect(listed.map((d) => d.id)).not.toContain(expertDraft);
+    // Asking for "all" changes nothing for them.
+    const all = new NextRequest('https://a.example/api/staging/drafts?mine=0');
+    expect(((await (await list.GET(all)).json()).data.drafts as { id: string }[]).map((d) => d.id)).toEqual([own.draftId]);
+    expect((await one.GET(req('GET'), ctx({ id: own.draftId }))).status).toBe(200);
+  });
+
+  it('another person’s draft is “not found” on every route, and nothing changes', async () => {
+    const id = await asUploader();
+    const before = JSON.stringify(m.db.tables.staging_drafts);
+    expect((await one.GET(req('GET'), ctx({ id }))).status).toBe(404);
+    expect((await one.PATCH(req('PATCH', { expectedVersion: 1, title: 'mine now' }), ctx({ id }))).status).toBe(404);
+    expect((await one.DELETE(req('DELETE'), ctx({ id }))).status).toBe(404);
+    expect((await confirm.POST(req('POST', { fileIds: [id] }), ctx({ id }))).status).toBe(404);
+    expect((await preview.GET(req('GET'), ctx({ id, fileId: id }))).status).toBe(404);
+    expect((await report.GET(req('GET'), ctx({ id }))).status).toBe(404);
+    expect((await publish.POST(req('POST', { expectedVersion: 1 }), ctx({ id }))).status).toBe(404);
+    expect(JSON.stringify(m.db.tables.staging_drafts)).toBe(before);
+    expect(m.createItem).not.toHaveBeenCalled();
+  });
+
+  it('never for someone else, and never from Drive: both are staff work', async () => {
+    await asUploader();
+    const attributed = await list.POST(req('POST', { source: 'browser', title: 'x', files: manifest, attributedUserId: COLLEAGUE }));
+    expect(attributed.status).toBe(403);
+    const drive = await list.POST(req('POST', { source: 'google_drive', url: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz' }));
+    expect(drive.status).toBe(403);
+    expect(m.inspect).not.toHaveBeenCalled();
+    const own = await createLocal();
+    const patch = await one.PATCH(req('PATCH', { expectedVersion: draftRow(own.draftId).version, attributedUserId: COLLEAGUE }), ctx({ id: own.draftId }));
+    expect(patch.status).toBe(403);
+    expect(draftRow(own.draftId).attributed_user_id ?? null).toBeNull();
+  });
+
+  it('once the window closes, even their own draft is closed (403)', async () => {
+    await asUploader();
+    const own = await createLocal();
+    m.windowed = false;
+    expect((await one.GET(req('GET'), ctx({ id: own.draftId }))).status).toBe(403);
+    expect((await list.GET(req('GET'))).status).toBe(403);
+  });
+
+  it('staff see every draft; `?mine=1` (My Space) narrows them to their own', async () => {
+    const expertDraft = await asUploader();
+    const own = await createLocal();
+    m.who = EXPERT; m.windowed = false; m.db.uid = EXPERT.id;
+    const all = ((await (await list.GET(req('GET'))).json()).data.drafts as { id: string }[]).map((d) => d.id);
+    expect(all.sort()).toEqual([expertDraft, own.draftId].sort());
+    const mine = new NextRequest('https://a.example/api/staging/drafts?mine=1');
+    expect(((await (await list.GET(mine)).json()).data.drafts as { id: string }[]).map((d) => d.id)).toEqual([expertDraft]);
+    expect((await one.GET(req('GET'), ctx({ id: own.draftId }))).status).toBe(200);
   });
 });
 

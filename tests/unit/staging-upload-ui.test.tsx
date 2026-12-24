@@ -6,10 +6,11 @@ import he from '@/lib/i18n/locales/he.json';
 import type { DraftSummary } from '@/lib/staging/client';
 
 /**
- * Advanced Upload on /archive-upload (PR 2 of 2): the saved drafts and the
- * "Organize" button are for experts and administrators only — a pending
- * account inside its upload window sees the screen exactly as before — and
- * creating a draft from local files or a Drive folder lands in the workbench.
+ * Advanced Upload. "Organize" on /archive-upload is for anyone who may use
+ * Collection Upload now — experts and administrators, and (0058) a pending
+ * account inside its window, for its own draft from local files; a Drive
+ * folder stays staff-only. The saved drafts are no longer on that screen:
+ * staff see every draft on "Draft uploads", everyone their own in My Space.
  */
 
 const m = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: m.push, refresh: v
 vi.mock('@/lib/files/upload', () => ({ uploadSignedFile: m.upload }));
 
 const { ArchiveUploadFlow } = await import('@/components/archive-upload-flow');
+const { DraftsList } = await import('@/components/staging/drafts-list');
 
 const t = (key: MessageKey, vars?: Record<string, string | number>) => format(en[key], vars);
 const HE = he as Record<string, string>;
@@ -45,6 +47,9 @@ function stubFetch(route: Route) {
 const renderFlow = (expert = true, catalogue: Record<string, string> = en) =>
   render(<MessagesProvider catalogue={catalogue}><ArchiveUploadFlow consentVersion="v1" expert={expert} /></MessagesProvider>);
 
+const renderDrafts = (scope: 'staff' | 'mine' = 'staff', catalogue: Record<string, string> = en) =>
+  render(<MessagesProvider catalogue={catalogue}><DraftsList scope={scope} /></MessagesProvider>);
+
 function pick(files: File[]) {
   fireEvent.change(screen.getByLabelText(t('archive.chooseFiles')), { target: { files } });
 }
@@ -53,13 +58,19 @@ beforeEach(() => { m.push.mockReset(); m.upload.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('who sees Advanced Upload', () => {
-  it('a pending account inside its window sees no drafts and no Organize button, and never asks for drafts', () => {
+  it('a pending account inside its window may organize its own files (0058), but the screen lists no drafts and never asks for them', () => {
     const fetcher = stubFetch(() => json({ drafts: [draft()] }));
     renderFlow(false);
     pick([new File(['x'], 'wedding.jpg', { type: 'image/jpeg' })]);
-    expect(screen.queryByRole('heading', { name: t('staging.drafts.heading') })).toBeNull();
-    expect(screen.queryByRole('button', { name: t('staging.organize') })).toBeNull();
-    expect(screen.queryByText(t('staging.organizeNote', { max: 1000 }))).toBeNull();
+    expect(screen.queryByRole('region', { name: t('staging.drafts.heading') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('staging.organize') })).toHaveAccessibleDescription(t('staging.organizeNote', { max: 1000 }));
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('experts get no drafts list on /archive-upload either: it moved to its own page', () => {
+    const fetcher = stubFetch(() => json({ drafts: [draft()] }));
+    renderFlow();
+    expect(screen.queryByRole('region', { name: t('staging.drafts.heading') })).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -74,10 +85,10 @@ describe('who sees Advanced Upload', () => {
   });
 });
 
-describe('the saved drafts list', () => {
+describe('Draft uploads (staff: every draft)', () => {
   it('shows each draft: title, source, counts, copy progress, who saved last, Continue and Delete', async () => {
     stubFetch(() => json({ drafts: [draft(), draft({ id: '22222222-2222-4222-8222-222222222222', title: 'Done', status: 'published' })] }));
-    renderFlow();
+    renderDrafts();
     const list = await screen.findByRole('region', { name: t('staging.drafts.heading') });
     expect(within(list).getByText('Levi family papers')).toBeInTheDocument();
     // Published drafts are history, not work in progress.
@@ -87,6 +98,8 @@ describe('the saved drafts list', () => {
     expect(within(list).getByText(t('staging.drafts.copies', { ready: 9, total: 12 }))).toBeInTheDocument();
     expect(within(list).getByText(t('staging.drafts.copiesFailed', { count: 1 }))).toBeInTheDocument();
     expect(within(list).getByText(new RegExp(t('staging.drafts.updated', { name: 'Sarah Levi' })))).toBeInTheDocument();
+    // Staff see who started each draft.
+    expect(within(list).getByText(t('staging.drafts.startedBy', { name: 'Ruth' }))).toBeInTheDocument();
     expect(list.querySelector('time')).toHaveAttribute('dateTime', '2026-12-20T10:00:00Z');
     const link = within(list).getByRole('link', { name: new RegExp(t('staging.drafts.continue')) });
     expect(link).toHaveAttribute('href', `/archive-upload/workbench/${DRAFT_ID}`);
@@ -95,7 +108,7 @@ describe('the saved drafts list', () => {
 
   it('deleting asks first in an alert dialog, keeps focus safe, and announces the result', async () => {
     const fetcher = stubFetch((url, init) => (init?.method === 'DELETE' ? json({ removedObjects: 3 }) : json({ drafts: [draft()] })));
-    renderFlow();
+    renderDrafts();
     const list = await screen.findByRole('region', { name: t('staging.drafts.heading') });
     const opener = within(list).getByRole('button', { name: new RegExp(t('staging.drafts.delete')) });
     opener.focus();
@@ -116,7 +129,7 @@ describe('the saved drafts list', () => {
 
   it('a draft being published cannot be deleted', async () => {
     stubFetch(() => json({ drafts: [draft({ status: 'publishing' })] }));
-    renderFlow();
+    renderDrafts();
     const list = await screen.findByRole('region', { name: t('staging.drafts.heading') });
     expect(within(list).getByRole('button', { name: new RegExp(t('staging.drafts.delete')) })).toBeDisabled();
     expect(within(list).getByText(t('staging.status.publishing'))).toBeInTheDocument();
@@ -124,15 +137,37 @@ describe('the saved drafts list', () => {
 
   it('without migration 0051 (503) it says so calmly and the rest of the screen works', async () => {
     stubFetch(() => json({ code: 'migration_required', message: 'x' }, 503));
-    renderFlow();
+    renderDrafts();
     expect(await screen.findByText(t('staging.drafts.migration'))).toBeInTheDocument();
-    expect(screen.queryByRole('alert', { name: t('staging.drafts.loadError') })).toBeNull();
-    expect(screen.getByLabelText(t('archive.chooseFiles'))).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('asks for every draft; My Space asks for the person’s own and shows its own heading, without “started by”', async () => {
+    const fetcher = stubFetch(() => json({ drafts: [draft()] }));
+    renderDrafts('staff');
+    await screen.findByText('Levi family papers');
+    expect(fetcher).toHaveBeenCalledWith('/api/staging/drafts', undefined);
+    cleanup();
+    fetcher.mockClear();
+    renderDrafts('mine');
+    const mine = await screen.findByRole('region', { name: t('staging.drafts.mineHeading') });
+    expect(mine).toHaveAttribute('id', 'my-drafts');
+    expect(screen.getByRole('heading', { level: 2, name: t('staging.drafts.mineHeading') })).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledWith('/api/staging/drafts?mine=1', undefined);
+    await within(mine).findByText('Levi family papers');
+    expect(within(mine).queryByText(t('staging.drafts.startedBy', { name: 'Ruth' }))).toBeNull();
+    expect(within(mine).getByRole('link', { name: new RegExp(t('staging.drafts.continue')) })).toHaveAttribute('href', `/archive-upload/workbench/${DRAFT_ID}`);
+  });
+
+  it('My Space with no drafts says so', async () => {
+    stubFetch(() => json({ drafts: [] }));
+    renderDrafts('mine');
+    expect(await screen.findByText(t('staging.drafts.mineNone'))).toBeInTheDocument();
   });
 
   it('another failure is an alert', async () => {
     stubFetch(() => json({ code: 'boom', message: 'x' }, 500));
-    renderFlow();
+    renderDrafts();
     expect(await screen.findByText(t('staging.drafts.loadError'))).toHaveAttribute('role', 'alert');
   });
 });
@@ -141,11 +176,10 @@ describe('organizing files from this computer', () => {
   it('more than 1,000 files: a plain-language message, and the button is off before anything is sent', async () => {
     const fetcher = stubFetch(() => json({ drafts: [] }));
     renderFlow();
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
     pick(Array.from({ length: 1001 }, (_, i) => new File(['x'], `page-${i}.jpg`, { type: 'image/jpeg' })));
     expect(await screen.findByText(t('staging.err.tooMany', { max: 1000 }))).toHaveAttribute('role', 'alert');
     expect(screen.getByRole('button', { name: t('staging.organize') })).toBeDisabled();
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('creates the draft, uploads each file by its signed URL, confirms them all, then opens the workbench', async () => {
@@ -168,7 +202,7 @@ describe('organizing files from this computer', () => {
     });
     renderFlow();
     pick([photo, scan]);
-    fireEvent.change(screen.getByLabelText(t('bulk.datingHint')), { target: { value: '1954' } });
+    fireEvent.change(screen.getByLabelText(t('bulk.dating')), { target: { value: '1954' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('staging.organize') })); });
     await waitFor(() => expect(m.push).toHaveBeenCalledWith(`/archive-upload/workbench/${DRAFT_ID}`));
 
@@ -227,6 +261,7 @@ describe('organizing a Google Drive folder', () => {
     });
     renderFlow();
     fireEvent.click(screen.getByLabelText(t('bulk.creditNo')));
+    fireEvent.click(screen.getByRole('button', { name: t('archive.mode.drive') }));
     fireEvent.change(screen.getByLabelText(t('gdrive.linkLabel')), { target: { value: LINK } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('gdrive.check') })); });
     await screen.findByRole('heading', { level: 3, name: `${t('gdrive.previewTitle')} Levi collection` });
@@ -238,11 +273,17 @@ describe('organizing a Google Drive folder', () => {
 });
 
 describe('Hebrew', () => {
-  it('the drafts list and the Organize button read in Hebrew', async () => {
+  it('the drafts lists and the Organize button read in Hebrew', async () => {
     stubFetch(() => json({ drafts: [draft()] }));
-    renderFlow(true, { ...en, ...HE });
-    expect(await screen.findByRole('heading', { name: HE['staging.drafts.heading'] })).toBeInTheDocument();
+    renderDrafts('staff', { ...en, ...HE });
+    expect(await screen.findByRole('region', { name: HE['staging.drafts.heading'] })).toBeInTheDocument();
+    expect(await screen.findByText('הותחלה על ידי Ruth')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: new RegExp(HE['staging.drafts.continue']) })).toBeInTheDocument();
+    cleanup();
+    renderDrafts('mine', { ...en, ...HE });
+    expect(await screen.findByRole('heading', { level: 2, name: 'העלאות הטיוטה שלי' })).toBeInTheDocument();
+    cleanup();
+    renderFlow(true, { ...en, ...HE });
     fireEvent.change(screen.getByLabelText(HE['archive.chooseFiles']), { target: { files: [new File(['x'], 'wedding.jpg', { type: 'image/jpeg' })] } });
     expect(screen.getByRole('button', { name: HE['staging.organize'] })).toBeInTheDocument();
   });

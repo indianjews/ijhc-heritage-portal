@@ -134,28 +134,30 @@ src/app/                      pages and API routes (App Router)
                               a `pending` account only inside its admin-set window (0043). Linked from
                               the Archive menu (experts) or the main bar after Contribute (windowed
                               pending). `no-access/` = the 403 page the proxy rewrites to.
-                              One screen, three parts: (1) for experts/admins only, `#drive-import`
-                              (drive-import-section.tsx): a 3-step overview, a collapsed guide (sharing,
-                              subfolders and naming, limits, what is skipped), the folder link → Check folder
-                              (POST /api/import/gdrive/inspect) → counts, the skipped-files table and CSV,
-                              "Clear Drive folder"; (2) "Or upload files from this device": the dropzone;
-                              (3) ONE batch form (dating, copyright/collector, consent) and submit for both.
-                              With a folder checked, submit calls POST /api/import/gdrive/start and goes to
-                              /review/upload-status; the local picker is locked until the folder is
-                              cleared, and local files lock the Drive check until they are cleared. The
-                              batch answers survive switching. A windowed pending account sees (2) and (3)
-                              only (the Drive routes refuse it)
-                              Experts/admins also get, above the Drive section, "Saved staging drafts"
-                              (staging/drafts-list.tsx: every shared draft but published ones; Continue,
-                              Delete with an alert dialog; a 503 says 0051 is not applied), and beside the
-                              submit an "Organize in Advanced Upload" button: a checked Drive folder →
-                              POST /api/staging/drafts {source google_drive}; local files (≤ 1,000, else a
-                              plain alert and the button is off) → the draft, signed uploads 4 at a time
-                              with progress, …/files/confirm, then the workbench. A windowed pending account
-                              sees none of it (no fetch either).
+                              One screen (PR #50): the h1 (no intro; staff get a "Draft uploads" link, a
+                              windowed account "My draft uploads"), then (1) ONE "Add files" window — for
+                              experts/admins two pressed buttons in a named group (this device / a Google
+                              Drive link; both panels stay mounted, `hidden`; `#drive-import` opens on Drive)
+                              — the dropzone, or drive-import-section.tsx (a 3-step overview, a collapsed
+                              guide, the folder link → Check folder → counts, the skipped table and CSV,
+                              "Clear Drive folder"); (2) ONE batch form: dating with "Date unknown" on one
+                              row, copyright/collector, the attribution (experts, compact) beside the
+                              consent in a 2-column grid from md; (3) submit; (4) a closed <details> at
+                              the very bottom, "How several files become one item" (the pairing rules,
+                              no longer in the intro or the upload panels). A checked folder locks the
+                              local picker and local files lock the Drive check; answers survive switching.
+                              Beside the submit, "Organize in Advanced Upload": for anyone on the page from
+                              local files (≤ 1,000; a windowed account's draft is its own, 0058), and for
+                              experts from a checked Drive folder. The saved drafts are NOT on this page.
+  archive-upload/drafts/      "Draft uploads / העלאות טיוטה" (staff only; in the archive menu): every
+                              staging draft (staging/drafts-list.tsx scope="staff": who started and last
+                              saved each, Continue, Delete with an alert dialog; 503 → 0051 not applied).
+                              Anyone else → /my-space#my-drafts; signed out → /login.
   archive-upload/workbench/[id]/  the Advanced Upload workbench (staging/workbench.tsx) for one shared draft;
-                              server-guarded like the API (signed out → /login, pending → AwaitingApproval,
-                              not a uuid → 404). Top bar: back (confirm if unsaved; beforeunload while
+                              server-guarded like the API (signed out → /login; no Collection Upload
+                              permission → ArchiveNoAccess; not a uuid → 404; a windowed account and a draft
+                              it did not create → 404, 0058). `staff` decides the back link (Draft uploads
+                              vs My Space), the attribution picker and the /review links. Top bar: back (confirm if unsaved; beforeunload while
                               unsaved or publishing), title, source/status, copy pill + Refresh (polls every
                               15 s while files copy and the page is visible), skipped/failed CSV, Save
                               (PATCH with expectedVersion), Batch details (dialog, "incomplete" badge),
@@ -233,7 +235,8 @@ src/components/               presentational components; data arrives as props
                               all"), filter-drawer.tsx (one toggle below `lg`), result-card.tsx + result-media.tsx
                               (4:3 frame per kind: photo mat, document page or parchment, audio waveform, video
                               plate; metadata, indigo category pill, up to 3 tag chips that toggle)
-  staging/                    the Advanced Upload screens: drafts-list.tsx, workbench.tsx, tree-pane.tsx,
+  staging/                    the Advanced Upload screens: drafts-list.tsx (scope staff → Draft uploads, mine →
+                              My Space #my-drafts), workbench.tsx, tree-pane.tsx,
                               preview-pane.tsx, details-pane.tsx, dialogs.tsx (name, move, confirm, batch
                               details), modal.tsx (focus in, Tab trapped, Escape, focus back to the opener)
   dropzone.tsx                drag-and-drop panel around the real picker buttons (not a control
@@ -246,7 +249,8 @@ src/components/               presentational components; data arrives as props
                               unframed Items/Approved/Pending; pencil-only → picker: a flex search field with a clear
                               button, presets, Automatic, No image, and (0055) debounced archive results);
                               my-space.tsx (client container: holds the links so new ones appear on top, revoked
-                              ones change in place); my-space-list.tsx (filters + cards; sharing on top: Select to
+                              ones change in place; with `collectionUpload` it adds "My draft uploads", the
+                              person's own staging drafts, 0058); my-space-list.tsx (filters + cards; sharing on top: Select to
                               share / Share per card, pending disabled with a hint unless permitted, blocked notice,
                               files-only reminder, "Select all in view", "Share by tags"; the selection is a list of
                               ids kept across filters, ≤ 200; search bar above "Your items" (heading + count on one row),
@@ -375,7 +379,8 @@ src/lib/
                               new draft from a local manifest or a Drive plan, archive-pairing rules),
                               schema.ts (bodies; metadataErrors), server.ts (load, create, confirm, save via
                               staging_save_draft, delete + Storage, preview, CSV rows), publish.ts
-                              (resumable publish with item claims), guard.ts (experts/admins; 409 answer)
+                              (resumable publish with item claims), guard.ts (stagingActor: staff, or a windowed
+                              account working on its own drafts — 0058; mayUseDraft; 409 answer)
                               client.ts (browser-safe: response types, call(), saveDraftRequest,
                               publishRequest, withConcurrency, coalesce), view.ts (pure, for the panes:
                               nodeEffective with where the category comes from and which folder excludes,
@@ -476,11 +481,11 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 | `GET /api/cron/process-pending-ai` | reads queued analyses every 10 minutes (a Supabase `pg_cron` + `pg_net` job; the GitHub Actions workflow is disabled; stops claiming after `AI_QUEUE_SOFT_LIMIT_MS`, 220 s → `stopReason: time_budget_reached`; `AI_QUEUE_PER_RUN` up to 20; `vercel.json` 23:30 UTC as a daily fallback); archive-batch readings only when the batch is unpaused and the Israel hour is in its window, shared round-robin across batches (`ai-queue-plan.ts`), `last_processed_at` stamped; archive items get an `<archive-context>` block (folder path, .txt marker) and the .txt, cut at 20,000 characters, as the note; skips if ≥ `AI_QUEUE_BUSY_THRESHOLD` live readings in 20 min (`busy`) or if today's Pacific-day usage would eat into `AI_QUEUE_RESERVE` of `AI_DAILY_BUDGET` (`quota_reserve`); ≤ `AI_QUEUE_PER_RUN` per run; sends the expert's notes and an `<attached-media>` note for video/YouTube, never video bytes (`src/lib/items/ai-queue*.ts`) | cron secret + `CRON_HOME=1` |
 | `POST /api/import/gdrive/inspect` / `start` | inspect: walk a shared Drive folder (metadata only) and answer counts, the items and every file left out with its reason (Google Docs, unsupported type, too large, shortcut/unreadable, too deep, orphan .txt); 422 when the folder is not shared with "anyone with the link"; 503 `not_configured` without `GOOGLE_DRIVE_API_KEY`. start: walks again **on the server** (never a list from the browser), creates the batch (`source google_drive`) and queues every file `pending`; 409 when nothing can be imported | expert (`getCurrentVolunteer`): 401 signed out, 403 pending (also with an archive window) |
 | `GET /api/import/gdrive/[batchId]/report` | the batch's skipped and failed files as CSV (UTF-8 BOM; Path, File Name, Reason in the reader's language) | expert + RLS |
-| `GET/POST /api/staging/drafts` | list shared drafts (counts, copy progress, who/when); create one from a local manifest (≤ 1,000 files; answers signed upload URLs into `staging/{draft}/`) or a Drive folder (walked again on the server; files queued for the worker) | expert (`getCurrentVolunteer`): 401 signed out, 403 pending (window or not); RLS `is_volunteer()` |
-| `POST /api/staging/drafts/[id]/files/confirm` | each local upload checked in Storage (present, right size) → `ready` / `failed` | expert |
-| `GET/PATCH/DELETE /api/staging/drafts/[id]` | the whole draft with each item's effective text/tags/category/exclusion and the vocabulary; edits applied to the stored draft, checked (no cycles, vocabulary only) and saved with `expectedVersion` — **409 with the current version and who saved last**, never a silent overwrite; delete removes every `staging/{draft}/` object (409 while publishing) | expert |
-| `GET /api/staging/drafts/[id]/files/[fileId]/preview` / `skipped-report` | a 5-minute signed Storage URL for a ready page (never Drive); the CSV of Drive skips and failed copies | expert |
-| `POST /api/staging/drafts/[id]/publish` | `expectedVersion`; refused while an included file is still copying (409), answers incomplete (422) or version moved (409); creates the batch once, publishes included items in time-boxed, claimed, idempotent steps via `createItem` (pending, AI queued, the expert's category and terms), then deletes `staging/{draft}/` | expert |
+| `GET/POST /api/staging/drafts` | list drafts (counts, copy progress, who started / saved, when; `?mine=1` = the caller's own); create one from a local manifest (≤ 1,000 files; answers signed upload URLs into `staging/{draft}/`) or a Drive folder (walked again on the server; files queued for the worker) | `stagingActor`: experts every draft; a pending account inside its window (0058) lists only its own, creates only from local files and never with an attribution (403); 401 signed out, 403 anyone else; RLS 0051 + 0058 |
+| `POST /api/staging/drafts/[id]/files/confirm` | each local upload checked in Storage (present, right size) → `ready` / `failed` | expert, or the draft's creator inside its window (0058); anyone else's draft 404 |
+| `GET/PATCH/DELETE /api/staging/drafts/[id]` | the whole draft with each item's effective text/tags/category/exclusion and the vocabulary; edits applied to the stored draft, checked (no cycles, vocabulary only) and saved with `expectedVersion` — **409 with the current version and who saved last**, never a silent overwrite; delete removes every `staging/{draft}/` object (409 while publishing); an attribution change is staff only (403) | expert, or the draft's creator inside its window (0058); anyone else's draft 404 |
+| `GET /api/staging/drafts/[id]/files/[fileId]/preview` / `skipped-report` | a 5-minute signed Storage URL for a ready page (never Drive); the CSV of Drive skips and failed copies | expert, or the draft's creator (0058); anyone else's 404 |
+| `POST /api/staging/drafts/[id]/publish` | `expectedVersion`; refused while an included file is still copying (409), answers incomplete (422) or version moved (409); creates the batch once, publishes included items in time-boxed, claimed, idempotent steps via `createItem` (pending, AI queued, the expert's category and terms), then deletes `staging/{draft}/` | expert, or the draft's creator inside its window (0058: ownership checked before the service role publishes); anyone else's 404 |
 | `GET /api/cron/process-gdrive-import` | the Drive import worker, every 5 minutes from a Supabase pg_cron + pg_net job: per item, stream each file from Drive into Storage and `createItem` (pending, AI reading queued, duplicates filtered); 403/404 = permanent failure, 5xx/network = back to the queue, 3 attempts; one run takes an item once, ≤ 25 items, stops claiming at 220 s | cron secret + `CRON_HOME=1` |
 | `GET /api/cron/backup` | nightly off-site copy (21:45 UTC): Google Drive via the Apps Script bridge (`src/lib/backup/gdrive-bridge.ts`) when `BACKUP_GDRIVE_*` is set, else S3 (`src/lib/backup/s3.ts`); every table live-counted and read in 1000-row pages; Drive gets a manifest last and keeps 14 runs, then copies media files incrementally to a permanent `files/` folder (`item_files.backed_up_at`, migration 0040; ≤ 20 files and 25 MB each per run; `src/lib/backup/drive-files.ts`) | cron secret + `CRON_HOME=1` |
 | `/api/records/[id]/feedback` | public comment, correction, or private problem report (`reason`, 0042; mailed to the approving expert only, never the uploader) (honeypot, timing, rate limit) | public |
