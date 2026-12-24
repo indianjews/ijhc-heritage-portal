@@ -29,7 +29,7 @@ it('allows a catalogued request to reach the existing mutation path',async()=>{
 });
 it.each(['pending','accepted'] as const)('disables %s publication until a category is chosen',status=>{
   const {container}=render(<ReviewWorkbench item={{...item,status}} vocabulary={[]} families={[]} selectedFamilyIds={[]} siteLanguage="en"/>);
-  const button=screen.getByRole('button',{name:status==='accepted'?'Save catalogue changes':'Publish'});
+  const button=screen.getByRole('button',{name:status==='accepted'?'Save catalogue changes':'Approve'});
   expect(button).toBeDisabled();
   expect(screen.getByText('Choose a category before publishing.')).toBeInTheDocument();
   fireEvent.change(container.querySelector('select')!,{target:{value:'documents'}});

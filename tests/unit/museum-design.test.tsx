@@ -246,6 +246,34 @@ describe('the home page', () => {
     expect(classes(section('featured'))).toContain('mt-5');
   });
 
+  it('proportions (24.12.2026): a shorter hero, smaller category gates and compact featured cards', async () => {
+    m.showcase = showcase();
+    m.recent = [item('n1')];
+    const { container } = await renderHome();
+    const has = (el: Element | null, ...names: string[]) => expect(el!.className.split(/\s+/)).toEqual(expect.arrayContaining(names));
+    const lacks = (el: Element | null, ...names: string[]) => names.forEach((n) => expect(el!.className.split(/\s+/)).not.toContain(n));
+    // Hero: py-20/sm:py-28 → py-10/sm:py-14; headline text-4xl/sm:text-6xl → text-3xl/sm:text-5xl; still one h1.
+    const panel = container.querySelector('[data-hero-panel]');
+    has(panel, 'py-10', 'sm:py-14'); lacks(panel, 'py-20', 'sm:py-28');
+    const h1 = container.querySelector('h1');
+    has(h1, 'text-3xl', 'sm:text-5xl'); lacks(h1, 'text-4xl', 'sm:text-6xl');
+    expect(container.querySelectorAll('h1')).toHaveLength(1);
+    // Category gates: w-60/sm:w-64 → w-36/sm:w-44, gap-5 → gap-3, label text-xl → text-base.
+    const gate = container.querySelector('[data-category-gate]');
+    has(gate, 'w-36', 'sm:w-44'); lacks(gate, 'w-60', 'sm:w-64');
+    has(container.querySelector('[data-category-row]'), 'gap-3');
+    has(gate!.querySelector('a span.text-white'), 'text-base', 'break-words');
+    // Featured: p-5/rounded-3xl → p-3.5/rounded-2xl, 4:3 → 16:9, title text-2xl → text-lg; CTA keeps 44px.
+    const featured = container.querySelector('[data-featured-card]');
+    has(featured, 'p-3.5', 'rounded-2xl', 'min-w-0'); lacks(featured, 'p-5', 'rounded-3xl');
+    has(featured!.firstElementChild, 'aspect-[16/9]');
+    has(featured!.querySelector('h3'), 'text-lg', 'break-words');
+    has(featured!.querySelector('a'), 'min-h-11', 'rd-cta');
+    has(container.querySelector('[data-featured-grid]'), 'gap-4', 'sm:grid-cols-2', 'lg:grid-cols-3');
+    // No banned focus suppression anywhere on the page.
+    expect(container.innerHTML).not.toMatch(/outline-none/);
+  });
+
   it('recently added: asks for six, shows them in one compact row of six on wide screens', async () => {
     m.showcase = showcase();
     m.recent = Array.from({ length: 6 }, (_, i) => item(`n${i}`, { title: `A rather long record title number ${i} that needs clamping` }));

@@ -25,10 +25,10 @@ it('creates a workbench free-text term inline, then includes it in the explicit 
   render(<ReviewWorkbench item={item} vocabulary={[]} families={[]} selectedFamilyIds={[]} siteLanguage="en" />);
   fireEvent.change(screen.getByLabelText('Add a tag'), { target: { value: ' Family album ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create and add “Family album”' }));
-  expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
   await screen.findByRole('button', { name: 'Remove Family album' });
   expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({ term: 'Family album', community: null });
-  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string).keywords).toEqual(['Family album']);
 });
