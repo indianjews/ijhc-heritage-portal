@@ -16,7 +16,8 @@ import { featuredCategories, mediaKind, pickCover, type MediaKind } from './home
  * the newest published records, and three featured categories. Every number
  * and picture comes from published records; nothing is invented.
  */
-const RECENT = 8;
+/** Six newest records, one compact row of six on wide screens (24.12.2026). */
+export const RECENT = 6;
 const categoryHref = (category: string) => `/portal?category=${encodeURIComponent(category)}`;
 const MEDIA_ICON: Record<MediaKind, typeof ImageIcon> = { photo: ImageIcon, document: FileText, audio: Music, video: Video };
 
@@ -67,45 +68,47 @@ export async function RedesignHome() {
       </section>
 
       {/* ── categories ───────────────────────────────────────────────────── */}
-      <section aria-labelledby="rd-categories" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
-        <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+      {/* Spacing (24.12.2026): hero → here mt-5 (was mt-16); heading → cards mb-1 + rule mb-3 (was mb-2 + mb-6 + the arrow row). */}
+      <section aria-labelledby="rd-categories" data-home-section="categories" className="mx-auto mt-5 max-w-7xl px-4 sm:px-6">
+        <div className="mb-1 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="rd-categories" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.categories.heading')}</h2>
             <p className="mt-1 text-[var(--rd-muted)]">{t('rd.categories.intro')}</p>
           </div>
         </div>
-        <span aria-hidden className="mb-6 block h-px w-24 bg-[var(--rd-gold)]" />
+        <span aria-hidden className="mb-3 block h-px w-24 bg-[var(--rd-gold)]" />
         <CategorySlider cards={cards} />
       </section>
 
       {/* ── recently added ───────────────────────────────────────────────── */}
       {recent.length > 0 && (
-        <section aria-labelledby="rd-recent" className="mt-14 bg-[var(--rd-tint)] py-14">
+        // Spacing: categories → here mt-9 (was mt-14); inside top pt-3.5 (was 14); inside bottom pb-6 (was 14).
+        <section aria-labelledby="rd-recent" data-home-section="recent" className="mt-9 bg-[var(--rd-tint)] pt-3.5 pb-6">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div className="mb-8 flex flex-wrap items-baseline justify-between gap-3">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
               <h2 id="rd-recent" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.recent.heading')}</h2>
               <Link href="/portal" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-[var(--rd-saffron-hover)] underline-offset-4 hover:underline">
                 {t('rd.recent.all')}<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />
               </Link>
             </div>
-            <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <ul data-recent-grid className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {recent.map((item) => {
                 const kind = mediaKind(item.file);
                 const Icon = MEDIA_ICON[kind];
                 return (
                   <li key={item.id}>
-                    <Link href={`/portal/${item.id}`} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--rd-gold)]/60 bg-[var(--rd-card)] shadow-sm transition-shadow hover:shadow-md focus-visible:outline-offset-4">
-                      <span className="block aspect-[4/3] bg-[var(--rd-tint)] p-3">
-                        <span className="block h-full w-full overflow-hidden rounded-lg">
+                    <Link href={`/portal/${item.id}`} data-recent-card className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--rd-gold)]/60 bg-[var(--rd-card)] shadow-sm transition-shadow hover:shadow-md focus-visible:outline-offset-4">
+                      <span className="block aspect-[4/3] bg-[var(--rd-tint)] p-1.5">
+                        <span className="block h-full w-full overflow-hidden rounded-md">
                           <FilePreview file={item.file} alt={item.title} still fit="contain" />
                         </span>
                       </span>
-                      <span className="flex flex-1 flex-col gap-2 p-4">
-                        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[var(--rd-indigo)]/20 bg-[var(--rd-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--rd-indigo)]">
-                          <Icon size={13} aria-hidden />{t(`rd.media.${kind}` as MessageKey)}
+                      <span className="flex min-w-0 flex-1 flex-col gap-1 p-2.5">
+                        <span className="inline-flex w-fit max-w-full items-center gap-1 truncate rounded-full border border-[var(--rd-indigo)]/20 bg-[var(--rd-bg)] px-2 py-0.5 text-xs font-medium text-[var(--rd-indigo)]">
+                          <Icon size={12} className="shrink-0" aria-hidden />{t(`rd.media.${kind}` as MessageKey)}
                         </span>
-                        <span dir="auto" className="line-clamp-2 text-lg font-medium text-[var(--rd-indigo)] group-hover:underline">{item.title}</span>
-                        <span className="mt-auto text-sm text-[var(--rd-muted)]">
+                        <span dir="auto" className="line-clamp-2 text-sm leading-snug font-medium break-words text-[var(--rd-indigo)] group-hover:underline">{item.title}</span>
+                        <span className="mt-auto line-clamp-2 text-xs text-[var(--rd-muted)]">
                           {label(item.category)}{item.period ? <> · <bdi dir="auto">{item.period}</bdi></> : null}
                         </span>
                       </span>
@@ -119,7 +122,8 @@ export async function RedesignHome() {
       )}
 
       {/* ── featured categories ──────────────────────────────────────────── */}
-      <section aria-labelledby="rd-featured" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
+      {/* Spacing: recently added → here mt-5 (was mt-16). */}
+      <section aria-labelledby="rd-featured" data-home-section="featured" className="mx-auto mt-5 max-w-7xl px-4 sm:px-6">
         <h2 id="rd-featured" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.featured.heading')}</h2>
         <span aria-hidden className="mt-2 mb-8 block h-px w-24 bg-[var(--rd-gold)]" />
         <ul className="grid gap-6 md:grid-cols-3">

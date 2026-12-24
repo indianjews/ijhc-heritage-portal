@@ -236,7 +236,9 @@ describe('the automatic pick', () => {
     m.items[0] = { ...m.items[0], status: 'pending' };
     const after = await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` });
     expect(after.choice).toBe(`item:${ITEM}`);
-    expect(after.display).toMatchObject({ kind: 'image', source: 'preset', automatic: true, src: '/images/hero-synagogue.jpg' });
+    // The automatic curated pick for this account, whatever photographs public/images/ holds today.
+    const expected = automaticPick(ME, await listBannerImages())!;
+    expect(after.display).toMatchObject({ kind: 'image', source: 'preset', automatic: true, src: `/images/${expected.file}` });
     m.items = [];
     expect((await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` })).display).toMatchObject({ source: 'preset', automatic: true });
   });

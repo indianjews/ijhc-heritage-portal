@@ -18,8 +18,9 @@ export interface CategoryCard {
 /**
  * One horizontal row of arch-topped category cards. The row scrolls by touch,
  * trackpad and keyboard (each card is a link, and focusing one scrolls it into
- * view); the Previous/Next buttons move one screenful toward the start or the
- * end, which in Hebrew is to the right or the left.
+ * view); the Previous/Next buttons, below the row (24.12.2026), move one
+ * screenful toward the start or the end, which in Hebrew is to the right or
+ * the left. Each is disabled at its own edge.
  */
 export function CategorySlider({ cards }: { cards: CategoryCard[] }) {
   const t = useMessages();
@@ -55,15 +56,7 @@ export function CategorySlider({ cards }: { cards: CategoryCard[] }) {
   const arrow = 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] text-[var(--rd-indigo)] transition-colors hover:bg-[var(--rd-tint)] disabled:opacity-40';
   return (
     <div>
-      <div className="mb-4 flex justify-end gap-2">
-        <button type="button" className={arrow} aria-label={t('rd.categories.previous')} aria-controls={`${id}-row`} disabled={edges.atStart} onClick={() => go('start')}>
-          <ChevronLeft size={20} className="rtl:rotate-180" aria-hidden />
-        </button>
-        <button type="button" className={arrow} aria-label={t('rd.categories.next')} aria-controls={`${id}-row`} disabled={edges.atEnd} onClick={() => go('end')}>
-          <ChevronRight size={20} className="rtl:rotate-180" aria-hidden />
-        </button>
-      </div>
-      <ul id={`${id}-row`} ref={row} className="rd-slider -mx-2 flex snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-4">
+      <ul id={`${id}-row`} ref={row} className="rd-slider -mx-2 flex snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-3">
         {cards.map((card) => (
           <li key={card.category} className="w-60 shrink-0 snap-start sm:w-64">
             <Link href={card.href} className="group block rounded-t-full rounded-b-2xl focus-visible:outline-offset-4">
@@ -90,6 +83,16 @@ export function CategorySlider({ cards }: { cards: CategoryCard[] }) {
           </li>
         ))}
       </ul>
+      {/* Below the row, at the writing-end side; a quiet gold rule leads to them. */}
+      <div data-slider-arrows className="mt-1 flex items-center justify-end gap-2">
+        <span aria-hidden className="me-1 h-px w-12 bg-[var(--rd-gold)]" />
+        <button type="button" className={arrow} aria-label={t('rd.categories.previous')} aria-controls={`${id}-row`} disabled={edges.atStart} onClick={() => go('start')}>
+          <ChevronLeft size={20} className="rtl:rotate-180" aria-hidden />
+        </button>
+        <button type="button" className={arrow} aria-label={t('rd.categories.next')} aria-controls={`${id}-row`} disabled={edges.atEnd} onClick={() => go('end')}>
+          <ChevronRight size={20} className="rtl:rotate-180" aria-hidden />
+        </button>
+      </div>
     </div>
   );
 }
