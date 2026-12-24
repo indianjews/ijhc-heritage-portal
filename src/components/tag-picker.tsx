@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { buttonClass } from '@/components/primitives';
 import { useMessages } from '@/lib/i18n/provider';
@@ -76,7 +77,7 @@ export function TagPicker({ chosen, offered, suggested, onChange, expert = false
       </li>)}
     </ul>
     <label htmlFor={id} className="block">{t('prereview.addTag')}</label>
-    <input id={id} value={query} dir="auto" maxLength={80}
+    <SearchInput type="text" id={id} value={query} maxLength={80}
       onChange={event => { setQuery(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
       onKeyDown={event => {
         if (event.key === 'Escape') setOpen(false);

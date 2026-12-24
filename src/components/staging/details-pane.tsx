@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useId, useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
@@ -149,7 +150,7 @@ export function TagChooser({ terms, chosen, disabled, onChange }: { terms: Term[
         {!chosen.length && <li className="text-sm text-muted">{t('staging.details.noTags')}</li>}
       </ul>
       <label htmlFor={`${id}-search`} className="block text-sm">{t('staging.details.searchTags')}</label>
-      <input id={`${id}-search`} type="search" dir="auto" value={query} className={inputClass} onChange={(e) => setQuery(e.target.value)}
+      <SearchInput id={`${id}-search`} value={query} className={inputClass} onChange={(e) => setQuery(e.target.value)}
         aria-describedby={`${id}-hint`} />
       <p id={`${id}-hint`} className="text-sm text-muted">{t('staging.details.tagsHint')}</p>
       {needle && (

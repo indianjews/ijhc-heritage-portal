@@ -63,6 +63,8 @@ export const en = {
   'review3.batchReview': 'Review selected records',
   'review3.batchNote': "Review each category, audience and suggested tag. Only checked tags are attached. Records with neither a category nor an AI-suggested one stay in the queue.",
   'review3.approveRecords': 'Approve {count} records',
+  'review5.showAll': "Show all",
+  'review5.showLess': "Show less",
   'review4.approve': "Approve",
   'review4.reject': "Reject",
   'review4.bin': "Move to bin",

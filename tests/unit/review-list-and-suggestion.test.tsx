@@ -66,8 +66,10 @@ describe('/review list view', () => {
     const summary = within(row).getByText(/^A wedding in Bombay/);
     expect(summary).toHaveClass('line-clamp-2');
     expect(summary).toHaveAttribute('dir', 'auto');
-    const source = within(row).getByText('Source:').parentElement!;
-    expect(source.textContent).toBe('Source: Levi family · Sara Levi · Box 1');
+    // The source in its own frame since 24.12.2026 (was one "Source:" line).
+    const source = row.querySelector('[data-source-frame]')!;
+    expect(within(source as HTMLElement).getByText('Source')).toBeVisible();
+    expect(source.lastElementChild!.textContent).toBe('Levi family · Sara Levi · Box 1');
     // Existing fields are still there, once each.
     expect(within(row).getAllByText(/Waiting \d+ days/)).toHaveLength(1);
     expect(within(row).getByText('Bombay, wedding')).toBeVisible();
@@ -81,19 +83,24 @@ describe('/review list view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
     const row = screen.getByRole('listitem');
     expect(within(row).queryByText(/AI confidence/)).toBeNull();
-    expect(within(row).queryByText('Source:')).toBeNull();
+    // Nothing known: the frame stays, with a quiet dash read as "Not recorded".
+    const source = row.querySelector('[data-source-frame]') as HTMLElement;
+    expect(source.lastElementChild!.textContent).toBe('—Not recorded');
+    expect(within(source).getByText('—')).toHaveAttribute('aria-hidden');
     expect(row.querySelector('.line-clamp-2')).toBeNull();
+    expect(row.querySelector('[data-summary-frame]')).toBeNull();
   });
-  it('shows nothing new in grid view', () => {
+  it('grid view: no confidence, but the summary and source frames as in the list', () => {
     renderQueue([queueItem()]);
     expect(screen.queryByText('AI confidence 87%')).toBeNull();
-    expect(screen.queryByText('Source:')).toBeNull();
+    expect(document.querySelector('[data-summary-frame]')).not.toBeNull();
+    expect(document.querySelector('[data-source-frame]')!.lastElementChild!.textContent).toBe('Levi family · Sara Levi · Box 1');
   });
   it('reads in Hebrew', () => {
     renderQueue([queueItem()], { ...en, ...he });
     fireEvent.click(screen.getByRole('button', { name: 'רשימה' }));
     expect(screen.getByText('ביטחון ה-AI: 87%')).toBeVisible();
-    expect(screen.getByText('מקור:')).toBeVisible();
+    expect(within(document.querySelector('[data-source-frame]') as HTMLElement).getByText('מקור')).toBeVisible();
   });
 });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Hourglass, Loader2, Search } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
@@ -197,7 +198,7 @@ function TagPicker({ id, allTags, visibleTags, tags, onToggle, search, onSearch,
           <label htmlFor={`${id}-tag-search`} className="mb-1.5 block font-medium">{t('myshare.tags.search')}</label>
           <span className="relative block">
             <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
-            <input id={`${id}-tag-search`} type="search" dir="auto" value={search} onChange={(e) => onSearch(e.target.value)} className={`${field} ps-9`} />
+            <SearchInput id={`${id}-tag-search`} value={search} onChange={(e) => onSearch(e.target.value)} className={`${field} ps-9`} />
           </span>
         </div>
       )}

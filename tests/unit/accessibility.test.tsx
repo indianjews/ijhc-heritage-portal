@@ -296,7 +296,10 @@ describe('source guards', () => {
       const visit = (n: ts.Node, inLabel: boolean, parent: string) => {
         const open = ts.isJsxElement(n) ? n.openingElement : ts.isJsxSelfClosingElement(n) ? n : null;
         const tag = open?.tagName.getText() ?? '';
-        if (open && ['input', 'select', 'textarea'].includes(tag)) {
+        // <SearchInput> (24.12.2026) is an <input> at every call site, so it is checked there;
+        // its own inner <input>, which takes the caller's label through its props, is not.
+        const wrapperInner = tag === 'input' && file.endsWith(`${path.sep}search-input.tsx`);
+        if (open && ['input', 'select', 'textarea', 'SearchInput'].includes(tag) && !wrapperInner) {
           const a = attributes(open);
           const type = (a.type ?? '').replace(/["']/g, '');
           const id = (a.id ?? '').replace(/^\{|\}$/g, '').replace(/^["'`]|["'`]$/g, '');

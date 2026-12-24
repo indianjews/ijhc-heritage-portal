@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ImageOff, Loader2, Pencil, Search, Sparkles, X } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
@@ -179,7 +180,7 @@ function BannerPicker({ id, pool, choice, userId, label, onClose, onSaved }: {
           {/* The icon in its own slot, never over the text; the text scrolls inside the field however long it is. */}
           <div data-search-field className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-3">
             <Search size={16} className="shrink-0 text-[var(--rd-muted)]" aria-hidden />
-            <input id={`${id}-search`} ref={searchRef} type="search" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)}
+            <SearchInput id={`${id}-search`} ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
               aria-describedby={`${id}-search-hint`}
               className="min-h-11 w-full min-w-0 flex-1 rounded-md border-0 bg-transparent px-1 text-[var(--rd-text)] [&::-webkit-search-cancel-button]:hidden" />
             {query && (

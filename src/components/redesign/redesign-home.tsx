@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/search-input';
 import Link from 'next/link';
 import { ArrowRight, FileText, Image as ImageIcon, Music, Search, Video } from 'lucide-react';
 import { FilePreview } from '@/components/file-preview';
@@ -62,7 +63,7 @@ export async function RedesignHome() {
             <form action="/portal" method="get" role="search" aria-label={t('rd.hero.searchLabel')} className="mx-auto mt-6 flex max-w-xl items-center gap-2 rounded-full bg-[var(--rd-card)] p-1.5 shadow-md">
               <label htmlFor="rd-hero-q" className="sr-only">{t('rd.hero.searchLabel')}</label>
               <Search size={18} className="ms-3 shrink-0 text-[var(--rd-muted)]" aria-hidden />
-              <input id="rd-hero-q" name="q" type="search" dir="auto" required placeholder={t('rd.hero.searchHint')}
+              <SearchInput id="rd-hero-q" name="q" required placeholder={t('rd.hero.searchHint')}
                 className="min-h-11 min-w-0 flex-1 rounded-full bg-transparent px-2 text-[var(--rd-text)]" />
               <button type="submit" className="rd-cta inline-flex min-h-11 shrink-0 items-center rounded-full px-6 font-medium">{t('rd.hero.searchButton')}</button>
             </form>
