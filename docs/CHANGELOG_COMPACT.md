@@ -6,6 +6,8 @@ Each entry is at most 2 lines, in this format:
 When this file reaches 30 entries, the oldest 10 are folded into one paragraph
 in `docs/MILESTONES.md` (see `CLAUDE.md`).
 
+- **PR #39 (Rubik + Assistant, calmer search bar, upload buttons):** Hebrew type is Rubik (headings) + Assistant (text) under `html:lang(he)`; My Space search bar opens/closes over 500 ms (none under reduced motion); "Upload item" and, for archive uploaders, "Collection upload" in My Space; My Space and banner searches match every stored language (`item_translations`, `keyword_translations`).
+  **Guardrail / Do NOT:** bring back Frank Ruhl Libre on card titles; search only the original language; show "Collection upload" to anyone `getArchiveUploader` does not admit.
 - **PR #38 (polish: My Space header, Archive bar, Hebrew type, archive banners):** My Space header on one row, search bar above the list (collapsed, `inert` until its tab is clicked); Archive bar experts/admins only, hover reveals, click opens/pins, × or Escape closes; no Hebrew letter-spacing; `0055` lets a banner be any published archive photograph (`item:<uuid>`), re-checked on every view (withdrawn → Automatic).
   **Guardrail / Do NOT:** open the Archive bar on arrival, scroll or wheel, or show it to contributors; trust a stored `item:` banner without re-checking it; leave CSS keyframes outside `globals.css` (the scope test).
 - **PR #37 (My Space redesign):** `0054` `profiles.my_space_banner_image` + `PATCH /api/my-space/banner`; banner photographs from `public/images/` with a per-account automatic pick and a sharp-computed scrim (text ≥ 4.6:1); side search tab, framed selection panel with a jump tab, wide share-link cards (revoked = no pictures, none sent).

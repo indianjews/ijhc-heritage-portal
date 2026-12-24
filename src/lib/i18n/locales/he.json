@@ -1889,5 +1889,7 @@
   "review4.binConfirm": "העברה לסל המחזור",
   "review4.cancel": "ביטול",
   "review4.rejected": "נדחה: {title}",
-  "review4.binned": "הועבר לסל המחזור: {title}"
+  "review4.binned": "הועבר לסל המחזור: {title}",
+  "review5.showAll": "הצג הכל",
+  "review5.showLess": "הצג פחות"
 }

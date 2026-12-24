@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertOctagon, ArrowDownToLine, ArrowUpRight, Ban, CheckSquare, FolderUp, Hourglass, PencilLine, Search, Share2, Square, Tags, Upload, UserRound, X } from 'lucide-react';
@@ -188,7 +189,7 @@ export function MySpaceList({ items, sharing, onShared, collectionUpload = false
               <label htmlFor={`${id}-q`} className="sr-only">{t('my.search')}</label>
               <span className="relative block">
                 <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
-                <input id={`${id}-q`} ref={searchInputRef} type="search" dir="auto" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('my.search')}
+                <SearchInput id={`${id}-q`} ref={searchInputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('my.search')}
                   className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-9 pe-3" />
               </span>
             </div>

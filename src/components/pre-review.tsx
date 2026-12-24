@@ -1,4 +1,5 @@
 'use client';
+import { SearchInput } from '@/components/search-input';
 import { TagPicker } from './tag-picker';
 export { TagPicker } from './tag-picker';
 
@@ -216,7 +217,7 @@ export function PreReview({
             <legend className="px-1 font-medium">{t('replace.heading')}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="min-w-0"><span className="mb-1 block">{t('replace.find')}</span>
-                <input value={find} onChange={(e) => { setFind(e.target.value); setConfirming(false); setApplied(null); }} dir="auto" maxLength={200}
+                <SearchInput type="text" value={find} onChange={(e) => { setFind(e.target.value); setConfirming(false); setApplied(null); }} maxLength={200}
                   className="h-11 w-full rounded-lg border border-control px-3 focus:outline-2 focus:outline-accent-strong" />
               </label>
               <label className="min-w-0"><span className="mb-1 block">{t('replace.with')}</span>

@@ -476,15 +476,19 @@ describe('the picker: search field and the whole archive', () => {
     expect(input.className).toMatch(/min-w-0/);
     expect(input.className).toMatch(/w-full/);
     expect(input.className).not.toMatch(/\bps-9\b/);
-    expect(input.getAttribute('dir')).toBe('auto');
+    // Empty: the page's direction (placeholder and caret at the right in Hebrew); typed: dir="auto" (24.12.2026).
+    expect(input.hasAttribute('dir')).toBe(false);
+    expect(input.className).toMatch(/text-start/);
     expect(within(dialog).queryByRole('button', { name: 'ניקוי החיפוש' })).toBeNull();
     const long = 'בית הכנסת מגן דוד בביקולה בבומביי בשנות החמישים — חתונה גדולה עם כל המשפחה המורחבת'.repeat(2);
     fireEvent.change(input, { target: { value: long } });
     expect(input.value).toBe(long);
+    expect(input.getAttribute('dir')).toBe('auto');
     const clear = within(dialog).getByRole('button', { name: 'ניקוי החיפוש' });
     expect(clear.className).toMatch(/min-h-11 min-w-11/);
     fireEvent.click(clear);
     expect(input.value).toBe('');
+    expect(input.hasAttribute('dir')).toBe(false);
     expect(document.activeElement).toBe(input);
   });
 

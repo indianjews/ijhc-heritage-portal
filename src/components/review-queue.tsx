@@ -1,7 +1,8 @@
 'use client';
+import { SearchInput } from '@/components/search-input';
 import Link from 'next/link';
 import { AlertOctagon, AlertTriangle } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
 import { FilePreview } from './file-preview';
 import { ReadingBadge, readingKindKey, readingReasonKey } from './reading-status';
@@ -91,7 +92,7 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
     <div role="search" aria-label={t('review3.filterLabel')}>
       <div className="grid min-w-0 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
         <label className="block min-w-0"><span className="mb-1.5 block font-medium">{t('review3.filterText')}</span>
-          <input type="search" dir="auto" value={text} onChange={e => refine(() => setText(e.target.value))} placeholder={t('review3.filterTextHint')}
+          <SearchInput value={text} onChange={e => refine(() => setText(e.target.value))} placeholder={t('review3.filterTextHint')}
             className="min-h-11 w-full min-w-0 rounded-lg border border-control bg-paper px-3 py-2 text-start focus-visible:outline-2 focus-visible:outline-accent-strong" /></label>
         <label className="block min-w-0"><span className="mb-1.5 block font-medium">{t('filters.community')}</span>
           <select value={community} onChange={e => refine(() => setCommunity(e.target.value))}
@@ -132,9 +133,15 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
     {asking && <DecisionDialog kind={asking.kind} itemTitle={asking.item.title} busy={asked.busy} error={asked.error}
       onConfirm={() => void confirmAsked()} onClose={() => { setAsking(null); setAsked({ busy: false, error: null }); }} />}
     {batch && <ReviewBulkTable ids={batch} close={() => setBatch(null)} completed={ids => { setDone(previous => [...new Set([...previous, ...ids])]); setSelected(previous => previous.filter(id => !ids.includes(id))); }} />}
-    <ul className={view === 'grid' ? 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-3'}>{visible.map(item => <li key={item.id} className={`card min-w-0 overflow-hidden ${view === 'list' ? 'grid gap-3 p-4 sm:grid-cols-[7rem_1fr_auto]' : ''}`}>
+    {/*
+      Cards (24.12.2026): the content summary and the source each in their own frame, and the
+      three decisions stacked in a column at the writing end of the card (the far side: left in
+      Hebrew, right in English), next to the words rather than under them.
+    */}
+    <ul className={view === 'grid' ? 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-3'}>{visible.map(item => <li key={item.id} data-queue-card className={`card min-w-0 overflow-hidden ${view === 'list' ? 'grid gap-3 p-4 sm:grid-cols-[7rem_1fr]' : 'flex flex-col'}`}>
       <div className={view === 'list' ? 'aspect-[4/3] w-28 overflow-hidden rounded-lg bg-paper-2' : 'aspect-[4/3] overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
-      <div className={view === 'grid' ? 'space-y-2 p-4' : 'min-w-0 space-y-2'}>
+      <div className={`flex min-w-0 gap-3 ${view === 'grid' ? 'flex-1 p-4' : ''}`}>
+      <div className="min-w-0 flex-1 space-y-2">
         <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-xl underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
         <p className="text-sm text-muted">{item.community ? t(communityKey(item.community)) : t('review3.unassigned')} · {t(categoryKey(item.category))}</p>
         <p className="text-sm">
@@ -152,21 +159,22 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
         </p>
         {item.aiReading && <p className="text-sm text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
         <SummaryFrame item={item} lines={view === 'list' ? 2 : 3} />
-        {view === 'list' && <QueueDetails item={item} />}
+        <SourceFrame item={item} />
         <p className="break-words text-sm text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
         {item.contributor_delete_requested && item.contributor_delete_note && <DeletionRequestStrip note={item.contributor_delete_note} t={t} />}
-      </div>
-      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${view === 'grid' ? 'border-t border-rule px-4 pt-3 pb-4' : 'self-start sm:flex-col sm:items-end'}`}>
         <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} />{t('review3.select')}{flaggedIds.has(item.id) && <span id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</span>}</label>
-        <div role="group" aria-label={t('review4.decisions', { title: item.title })} className="flex items-center gap-2 sm:ms-auto">
+      </div>
+        <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="flex shrink-0 flex-col items-stretch gap-2 self-start">
           <ApproveButton onClick={() => setBatch([item.id])} disabled={Boolean(batch) || Boolean(asking) || flaggedIds.has(item.id)}
             describedBy={flaggedIds.has(item.id) ? `del-${item.id}` : undefined}>
             {t('review4.approve')}<span className="sr-only">: {item.title}</span>
           </ApproveButton>
-          <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
-            onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
-          <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
-            onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
+          <div className="flex flex-col items-center gap-2">
+            <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
+              onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
+            <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
+              onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
+          </div>
         </div>
       </div>
     </li>)}</ul>
@@ -195,22 +203,52 @@ function QueueConfidence({ item }: { item: QueueItem }) {
  */
 function SummaryFrame({ item, lines }: { item: QueueItem; lines: 2 | 3 }) {
   const t = useMessages();
+  const id = useId();
+  const text = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
   const snippet = queueSnippet(item);
+  /*
+   * "Show all" only when the clamp actually hides something: measured on the
+   * rendered text (and again when the card's width changes), never guessed
+   * from the length, so a short summary never gets a button it does not need.
+   */
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el || open) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [snippet, lines, open]);
   if (!snippet) return null;
   return <div data-summary-frame className="rounded-xl border border-rule-strong border-s-[3px] border-s-accent/70 bg-paper px-3 py-2.5">
     <p className="text-xs font-medium text-muted">{t('review4.summary')}</p>
-    <p className={`mt-0.5 break-words text-sm leading-relaxed text-ink ${lines === 2 ? 'line-clamp-2' : 'line-clamp-3'}`} dir="auto">{snippet}</p>
+    <p ref={text} id={`${id}-summary`} className={`mt-0.5 break-words text-sm leading-relaxed text-ink ${open ? '' : lines === 2 ? 'line-clamp-2' : 'line-clamp-3'}`} dir="auto">{snippet}</p>
+    {(clipped || open) && <button type="button" aria-expanded={open} aria-controls={`${id}-summary`} onClick={() => setOpen(!open)}
+      className="-my-1.5 inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-2">
+      {t(open ? 'review5.showLess' : 'review5.showAll')}
+    </button>}
   </div>;
 }
 
-/** List view only: one line of where it came from. */
-function QueueDetails({ item }: { item: QueueItem }) {
+/**
+ * Where the record came from, in its own frame (24.12.2026) beside the
+ * summary's: a deep-blue edge where the summary's is ochre, its own small
+ * label, and a quiet dash (read as "Not recorded") when nothing is known.
+ * Each value is typed by people, so each keeps its own direction.
+ */
+function SourceFrame({ item }: { item: QueueItem }) {
   const t = useMessages();
   const sources = sourceParts(item);
-  return <>
-    {sources.length > 0 && <p className="break-words text-sm text-muted">
-      <span className="font-medium text-ink">{t('queue.source')}:</span>{' '}
-      {sources.map((part, index) => <span key={part}>{index > 0 && ' · '}<bdi dir="auto">{part}</bdi></span>)}
-    </p>}
-  </>;
+  return <div data-source-frame className="rounded-xl border border-rule-strong border-s-[3px] border-s-primary-strong bg-paper px-3 py-2.5">
+    <p className="text-xs font-medium text-muted">{t('queue.source')}</p>
+    <p className="mt-0.5 break-words text-sm leading-relaxed text-ink">
+      {sources.length
+        ? sources.map((part, index) => <span key={part}>{index > 0 && ' · '}<bdi dir="auto">{part}</bdi></span>)
+        : <><span aria-hidden className="text-muted">—</span><span className="sr-only">{t('record.notRecorded')}</span></>}
+    </p>
+  </div>;
 }

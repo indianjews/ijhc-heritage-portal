@@ -1890,7 +1890,9 @@
     "review4.binConfirm": "aea6a1f10aa416cb",
     "review4.cancel": "19766ed6ccb2f4a3",
     "review4.rejected": "6cbf4b0623ee3805",
-    "review4.binned": "d86660e048bef9ae"
+    "review4.binned": "d86660e048bef9ae",
+    "review5.showAll": "2150d8df37e48957",
+    "review5.showLess": "94ea9b1d33a02975"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

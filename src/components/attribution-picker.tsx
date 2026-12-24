@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Search, UserRound, X } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
@@ -78,7 +79,7 @@ export function AttributionPicker({ value, onChange, disabled = false, label, hi
       <label htmlFor={`${id}-q`} className="block text-sm font-medium">{t('attr.search')}</label>
       <span className="relative block">
         <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-        <input ref={input} id={`${id}-q`} type="search" dir="auto" autoComplete="off" value={query}
+        <SearchInput ref={input} id={`${id}-q`} autoComplete="off" value={query}
           aria-describedby={`${id}-hint`} onChange={(e) => setQuery(e.target.value)}
           className="min-h-11 w-full rounded-lg border border-control bg-paper ps-9 pe-3" />
       </span>

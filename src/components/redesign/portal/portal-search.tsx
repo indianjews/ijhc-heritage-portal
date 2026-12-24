@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchInput } from '@/components/search-input';
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, Tag } from 'lucide-react';
@@ -73,7 +74,7 @@ export function PortalSearch({ params, query, tags }: { params: Params; query: s
       <div className="relative">
         <div className="flex items-center gap-2 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] p-1.5 shadow-sm">
           <Search size={18} className="ms-3 shrink-0 text-[var(--rd-muted)]" aria-hidden />
-          <input id={`${id}-q`} name="q" type="search" dir="auto" value={text} autoComplete="off"
+          <SearchInput id={`${id}-q`} name="q" value={text} autoComplete="off"
             role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={`${id}-list`}
             aria-activedescendant={expanded && active >= 0 ? `${id}-opt-${active}` : undefined}
             aria-describedby={`${id}-hint`}

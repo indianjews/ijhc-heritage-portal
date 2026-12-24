@@ -4,12 +4,12 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #43)
+Updated: 24.12.2026 (PR #44)
 
 ## Current status
 
-- **`master`:** PRs #18–#42 are merged. The next PR (`features/review-home-polish`: review decision
-  controls with a reject dialog, framed queue summaries, a smaller homepage; no migration) is open as PR #43.
+- **`master`:** PRs #18–#43 are merged. The next PR (`features/review-cards-rtl-search`: source frame,
+  decision column and "Show all" on /review cards; Hebrew search boxes from the right; no migration) is open as PR #44.
 - **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
@@ -37,7 +37,18 @@ Updated: 24.12.2026 (PR #43)
 
 ## Last 5 PRs
 
-- **PR #43 — Review decisions with a reject dialog; framed summaries; a smaller homepage** *(open)*
+- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes** *(open)*
+  - Outer `/review` cards (grid and list): the source/provenance in its own frame ("מקור", deep-blue
+    start edge; a dash read as "Not recorded" when empty) beside the summary's (ochre edge); the
+    decisions stacked in a `flex-col` column at the writing end (Approve, Bin, Reject; 44px; the
+    dialogs and the deletion-request lock unchanged).
+  - "הצג הכל / Show all" ↔ "הצג פחות / Show less" in the summary frame (`aria-expanded`,
+    `aria-controls`, 44px), shown only when the clamp really hides text (measured).
+  - New `SearchInput` for every search/filter box: no `dir` while empty (placeholder and caret on
+    the right in Hebrew), `dir="auto"` once typed, `text-start rtl:text-right`. The root cause was
+    `dir="auto"` on empty inputs (resolves to LTR); no `text-left`/`pl-`/`pr-` was found.
+  - Label guard now checks `<SearchInput>` call sites. Strings `review5.showAll/showLess`. No migration.
+- **PR #43 — Review decisions with a reject dialog; framed summaries; a smaller homepage**
   - `/review` cards and the `/review/[id]` workbench share `review-decision-buttons.tsx`: Approve is a
     green text button; Move to bin an icon-only button; Reject a red X (6.3:1). Both icons are named
     (`aria-label` + `title`), 44px, and open a `role="dialog"` naming the item (Cancel focused, Escape
@@ -90,19 +101,6 @@ Updated: 24.12.2026 (PR #43)
     `vilage.jpeg` renamed `village.jpeg`; named "Coast" / "חוף הים" and "Village" / "כפר" in
     `KNOWN` (`src/lib/my-space/banner.ts`). Anyone who had picked "vilage.jpeg" falls back to the
     gradient (only possible if they chose it in the hours it was live).
-- **PR #39 — Hebrew Rubik + Assistant, calmer search bar, upload buttons in My Space**
-  - Hebrew: Rubik (page/section headings, 500) + Assistant (text, labels, numerals, card
-    titles), Hebrew + Latin subsets, only under `html:lang(he)`; Frank Ruhl Libre removed (too
-    heavy on card titles); Heebo back to being the Hebrew fallback on other pages.
-  - My Space search bar: 500 ms decelerating open/close (grid rows, opacity, small vertical
-    offset); none under reduced motion.
-  - "Upload item" (→ `/upload`) for everyone and, for whoever `/archive-upload` admits
-    (`getArchiveUploader`), "Collection upload" beside it; while the search is closed "Your
-    items" shares their row (sm+), and glides below the bar when it opens.
-  - Search across every stored language: My Space's search also matches each item's
-    `item_translations` (title, description, period, place; never transcripts) and its tags'
-    `keyword_translations`; the banner picker's archive search does the same and returns
-    titles in the reader's language. (`/portal` search already did — `searchItemIds`.)
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
