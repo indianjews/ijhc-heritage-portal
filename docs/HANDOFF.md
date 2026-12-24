@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #44)
 ## Current status
 
 - **`master`:** PRs #18–#43 are merged. The next PR (`features/review-cards-rtl-search`: source frame,
-  decision column and "Show all" on /review cards; Hebrew search boxes from the right; no migration) is not opened yet.
+  decision column and "Show all" on /review cards; Hebrew search boxes from the right; no migration) is open as PR #44.
 - **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
@@ -37,7 +37,7 @@ Updated: 24.12.2026 (PR #44)
 
 ## Last 5 PRs
 
-- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes** *(not opened yet)*
+- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes** *(open)*
   - Outer `/review` cards (grid and list): the source/provenance in its own frame ("מקור", deep-blue
     start edge; a dash read as "Not recorded" when empty) beside the summary's (ochre edge); the
     decisions stacked in a `flex-col` column at the writing end (Approve, Bin, Reject; 44px; the
