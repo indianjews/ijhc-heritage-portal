@@ -1,17 +1,17 @@
 'use client';
 
-import { forwardRef, useId, useState } from 'react';
-import { ChevronUp, FileAudio, FileImage, FileText, FileVideo, Share2, X } from 'lucide-react';
+import { forwardRef, useId } from 'react';
+import { FileAudio, FileImage, FileText, FileVideo, Share2, X } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MyItem } from '@/lib/items/queries';
 import { shareEligibility } from '@/lib/sharing/preview';
 
 /**
- * The selection basket on My Space (PR 4 of 4): what the person has chosen to
- * share together, kept across every filter and search. A side panel on wide
- * screens; on a phone a bar fixed to the bottom whose list opens and closes
- * (a disclosure). Each entry can be removed; the whole selection cleared; and
- * "Share selected (N)" opens the share dialog.
+ * The selection on My Space: a framed panel below the items list with its own
+ * scrolling area (a named, focusable region, so the keyboard scrolls it too),
+ * holding everything chosen across every search and filter. Each entry can be
+ * removed, the whole selection cleared, and "Share selected (N)" opens the
+ * share dialog. The far-edge tab on the page jumps here (its heading takes focus).
  */
 function MediaIcon({ mime }: { mime: string | undefined }) {
   const props = { size: 18, 'aria-hidden': true, className: 'shrink-0 text-[var(--rd-indigo)]' } as const;
@@ -31,29 +31,32 @@ export const ShareBasket = forwardRef<HTMLHeadingElement, {
 }>(function ShareBasket({ items, canShareUnapproved, max, onRemove, onClear, onShare }, headingRef) {
   const t = useMessages();
   const id = useId();
-  const [open, setOpen] = useState(false);
   const count = items.length;
 
   return (
-    <aside aria-labelledby={`${id}-heading`} data-share-basket
-      className="fixed inset-x-0 bottom-0 z-30 max-h-[75vh] overflow-y-auto border-t-2 border-[var(--rd-gold)] bg-[var(--rd-card)] px-4 py-3 shadow-[0_-8px_24px_rgba(27,42,74,0.12)] lg:sticky lg:top-6 lg:inset-x-auto lg:bottom-auto lg:z-auto lg:max-h-[calc(100vh-3rem)] lg:rounded-2xl lg:border lg:border-[var(--rd-gold)]/60 lg:p-4 lg:shadow-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id={`${id}-heading`} ref={headingRef} tabIndex={-1} className="me-auto text-lg font-medium text-[var(--rd-indigo)]">
+    <section aria-labelledby={`${id}-heading`} data-share-basket
+      className="mt-8 scroll-mt-6 rounded-2xl border border-[var(--rd-gold)]/70 bg-[var(--rd-card)] p-4 shadow-sm sm:p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 id={`${id}-heading`} ref={headingRef} tabIndex={-1} className="me-auto scroll-mt-6 text-xl font-medium text-[var(--rd-indigo)]">
           {t('myshare.basket.heading')} <span className="font-normal text-[var(--rd-muted)]">({t('myshare.basket.count', { count })})</span>
         </h3>
-        <button type="button" aria-expanded={open} aria-controls={`${id}-list`} onClick={() => setOpen(!open)}
-          className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 font-medium text-[var(--rd-indigo)] underline underline-offset-4 lg:hidden">
-          {t(open ? 'myshare.basket.hide' : 'myshare.basket.show')}
-          <ChevronUp size={16} className={open ? '' : 'rotate-180'} aria-hidden />
+        <button type="button" onClick={onClear}
+          className="inline-flex min-h-11 items-center rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
+          {t('myshare.basket.clear')}
+        </button>
+        <button type="button" onClick={onShare} className="rd-cta inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 font-medium">
+          <Share2 size={16} aria-hidden />{t('myshare.basket.share', { count })}
         </button>
       </div>
+      <span aria-hidden className="mt-3 block h-px bg-[var(--rd-gold)]/70" />
 
-      <div id={`${id}-list`} className={open ? 'mt-3' : 'mt-3 hidden lg:block'}>
-        <ul className="divide-y divide-[var(--color-rule)]">
+      <div role="region" aria-label={t('myshare.basket.scroll')} tabIndex={0} data-selection-scroll
+        className="mt-2 max-h-72 overflow-y-auto scroll-smooth overscroll-contain rounded-lg pe-1 motion-reduce:scroll-auto">
+        <ul className="grid gap-x-4 divide-y divide-[var(--color-rule)] sm:grid-cols-2 sm:divide-y-0">
           {items.map((item) => {
             const filesOnly = shareEligibility(item, canShareUnapproved) === 'files-only';
             return (
-              <li key={item.id} className="flex items-center gap-2 py-1.5">
+              <li key={item.id} className="flex items-center gap-2 border-[var(--color-rule)] py-1.5 sm:border-b">
                 <MediaIcon mime={item.file?.mime_type} />
                 <span className="min-w-0 flex-1">
                   <span dir="auto" className="block truncate font-medium text-[var(--rd-text)]">{item.title}</span>
@@ -69,18 +72,8 @@ export const ShareBasket = forwardRef<HTMLHeadingElement, {
             );
           })}
         </ul>
-        {count >= max && <p className="mt-2 text-sm text-[#9a420b]">{t('myshare.basket.full', { max })}</p>}
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onClear}
-          className="inline-flex min-h-11 items-center rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
-          {t('myshare.basket.clear')}
-        </button>
-        <button type="button" onClick={onShare} className="rd-cta inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-5 font-medium">
-          <Share2 size={16} aria-hidden />{t('myshare.basket.share', { count })}
-        </button>
-      </div>
-    </aside>
+      {count >= max && <p className="mt-2 text-sm text-[#9a420b]">{t('myshare.basket.full', { max })}</p>}
+    </section>
   );
 });

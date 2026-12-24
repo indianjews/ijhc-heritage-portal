@@ -5,9 +5,23 @@
  */
 import type { CreateShareRequest } from './schema';
 
+/**
+ * One of the first items a link shows now, for its card on My Space: a
+ * thumbnail address (the owner's own /api/files route) when there is a
+ * picture to show, else only the kind of file. Never sent for a revoked link.
+ */
+export interface SharePreview {
+  kind: 'image' | 'pdf' | 'audio' | 'video' | 'other';
+  thumb: string | null;
+}
+
+export const MAX_PREVIEWS = 4;
+
 export interface MyShareLink {
   id: string; title: string | null; mode: 'single' | 'selection' | 'tags'; tagFilters: string[]; tagMatchMode: 'and' | 'or';
   itemCount: number | null; createdAt: string; revokedAt: string | null; path: string;
+  /** Up to MAX_PREVIEWS, active links only; always [] for a revoked link. */
+  previews: SharePreview[];
 }
 
 /** What GET /api/my-shares answers; `available: false` before 0053 (or when it cannot be read). */

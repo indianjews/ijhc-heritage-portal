@@ -5,7 +5,7 @@ import { getMessages } from '@/lib/i18n';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { canCreateShareLinks, canShareUnapprovedItems, isPublished, itemOwnerOf } from '@/lib/sharing/engine';
 import { CreateShareBody } from '@/lib/sharing/schema';
-import { createShareLink, loadMySharing, readItemsForSharing } from '@/lib/sharing/server';
+import { createShareLink, loadMySharing, readItemsForSharing, withPreviews } from '@/lib/sharing/server';
 import { getCurrentProfile } from '@/lib/supabase/server';
 
 /**
@@ -46,7 +46,8 @@ export async function POST(request: NextRequest) {
 
     if (body.mode === 'tags') {
       const link = await createShareLink({ ownerId: profile.id, title: body.title, mode: 'tags', tagFilters: body.tagFilters, tagMatchMode: body.tagMatchMode });
-      return ok(link, { status: 201 });
+      const [shown] = await withPreviews([link], profile);
+      return ok(shown, { status: 201 });
     }
 
     const ids = body.mode === 'single' ? [body.itemId] : body.itemIds;
@@ -63,7 +64,8 @@ export async function POST(request: NextRequest) {
         : fail(422, 'nothing_shareable', t('share.err.nothing'));
     }
     const link = await createShareLink({ ownerId: profile.id, title: body.title, mode: body.mode, itemIds: ids });
-    return ok({ ...link, hiddenNow: ids.length - visible.length }, { status: 201 });
+    const [shown] = await withPreviews([link], profile);
+    return ok({ ...shown, hiddenNow: ids.length - visible.length }, { status: 201 });
   } catch (error) {
     if (isMigrationMissing(error)) return fail(503, 'migration_required', t('share.err.migration'));
     return unexpected(error, '/api/my-shares');

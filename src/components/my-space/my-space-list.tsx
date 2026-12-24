@@ -1,8 +1,8 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, ArrowUpRight, Ban, CheckSquare, Hourglass, PencilLine, Search, Share2, Square, Tags, UserRound } from 'lucide-react';
+import { AlertOctagon, ArrowDownToLine, ArrowUpRight, Ban, CheckSquare, Hourglass, PencilLine, Search, Share2, Square, Tags, UserRound, X } from 'lucide-react';
 import { FilePreview } from '@/components/file-preview';
 import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey } from '@/lib/i18n/labels';
@@ -25,6 +25,12 @@ import { ShareDialog, type ShareRequest } from './share-dialog';
  * can be chosen follows the server's rules (src/lib/sharing/preview.ts):
  * published items always; pending items only with the administrators'
  * permission, as files only. A blocked account sees a notice instead.
+ *
+ * Layout (redesign): the search bar starts closed; a magnifier-only tab fixed
+ * to the writing-start edge opens it (scrolling up to it) and is gone while it
+ * is open; × at the far end or Escape tucks it back. The selection is a
+ * framed panel below the list with its own scroll, reached from anywhere by a
+ * tab on the far edge showing the count.
  */
 const STATUSES: StatusFilter[] = ['all', 'approved', 'pending'];
 const STATE_STYLE = {
@@ -47,6 +53,12 @@ export function MySpaceList({ items, sharing, onShared }: {
   const [announce, setAnnounce] = useState('');
   const selectAllRef = useRef<HTMLButtonElement>(null);
   const basketHeadingRef = useRef<HTMLHeadingElement>(null);
+  const searchAreaRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchTabRef = useRef<HTMLButtonElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** Where focus goes once the bar (or the tab) has actually rendered; null on first load. */
+  const focusAfter = useRef<'bar' | 'tab' | null>(null);
   const [text, setText] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [tag, setTag] = useState('');
@@ -58,6 +70,35 @@ export function MySpaceList({ items, sharing, onShared }: {
   const chosen = new Set(selected);
   const shareableInView = canShare ? shown.filter((item) => shareEligibility(item, unapproved)) : [];
   const allInViewSelected = shareableInView.length > 0 && shareableInView.every((item) => chosen.has(item.id));
+  const filtersOn = text.trim() !== '' || status !== 'all' || tag !== '';
+
+  const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  function openSearch() {
+    focusAfter.current = 'bar';
+    setSearchOpen(true);
+  }
+
+  function closeSearch() {
+    focusAfter.current = 'tab';
+    setSearchOpen(false);
+  }
+
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target === 'bar') {
+      searchAreaRef.current?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      searchInputRef.current?.focus({ preventScroll: true });
+    } else if (target === 'tab') {
+      searchTabRef.current?.focus({ preventScroll: true });
+    }
+  }, [searchOpen]);
+
+  function jumpToSelection() {
+    basketHeadingRef.current?.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    basketHeadingRef.current?.focus({ preventScroll: true });
+  }
 
   function toggle(item: MyItem) {
     if (chosen.has(item.id)) {
@@ -89,7 +130,7 @@ export function MySpaceList({ items, sharing, onShared }: {
 
   /** Focus somewhere that still exists once an entry, or the whole basket, is gone. */
   function refocus(empty: boolean) {
-    requestAnimationFrame(() => (empty ? selectAllRef.current : basketHeadingRef.current)?.focus());
+    requestAnimationFrame(() => (empty ? selectAllRef.current ?? searchTabRef.current : basketHeadingRef.current)?.focus());
   }
 
   function removeFromBasket(item: MyItem) {
@@ -108,32 +149,75 @@ export function MySpaceList({ items, sharing, onShared }: {
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-10">
       <h2 id={`${id}-heading`} className="font-display text-2xl text-[var(--rd-indigo)]">{t('my.listHeading')}</h2>
-      <div role="search" aria-label={t('my.filters')} className="mt-4 grid gap-3 rounded-2xl border border-[var(--rd-gold)]/50 bg-[var(--rd-tint)] p-4 md:grid-cols-[2fr_auto_1fr] md:items-end">
-        <div className="min-w-0">
-          <label htmlFor={`${id}-q`} className="mb-1.5 block font-medium">{t('my.search')}</label>
-          <span className="relative block">
-            <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
-            <input id={`${id}-q`} type="search" dir="auto" value={text} onChange={(e) => setText(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-9 pe-3" />
-          </span>
-        </div>
-        <div role="group" aria-label={t('my.statusFilter')} className="flex flex-wrap gap-2">
-          {STATUSES.map((value) => (
-            <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}
-              className={`min-h-11 rounded-full border px-4 font-medium ${status === value ? 'border-[var(--rd-indigo)] bg-[var(--rd-indigo)] text-white' : 'border-[var(--color-control)] bg-[var(--rd-card)] text-[var(--rd-text)]'}`}>
-              {t(`my.status.${value}` as 'my.status.all')}
+      <div ref={searchAreaRef} className="mt-4 scroll-mt-6">
+        {searchOpen && (
+          <div role="search" aria-label={t('my.filters')} data-search-bar
+            onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } }}
+            className="rd-slide-from-start -ms-4 flex flex-wrap items-end gap-3 rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-4 ps-4 pe-3 shadow-sm sm:-ms-6 sm:ps-6">
+            <div className="min-w-[14rem] flex-[2]">
+              <label htmlFor={`${id}-q`} className="mb-1.5 block font-medium">{t('my.search')}</label>
+              <span className="relative block">
+                <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
+                <input id={`${id}-q`} ref={searchInputRef} type="search" dir="auto" value={text} onChange={(e) => setText(e.target.value)}
+                  className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-9 pe-3" />
+              </span>
+            </div>
+            <div role="group" aria-label={t('my.statusFilter')} className="flex flex-wrap gap-2">
+              {STATUSES.map((value) => (
+                <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}
+                  className={`min-h-11 rounded-full border px-4 font-medium ${status === value ? 'border-[var(--rd-indigo)] bg-[var(--rd-indigo)] text-white' : 'border-[var(--color-control)] bg-[var(--rd-card)] text-[var(--rd-text)]'}`}>
+                  {t(`my.status.${value}` as 'my.status.all')}
+                </button>
+              ))}
+            </div>
+            <div className="min-w-[10rem] flex-1">
+              <label htmlFor={`${id}-tag`} className="mb-1.5 block font-medium">{t('my.tagFilter')}</label>
+              <select id={`${id}-tag`} value={tag} onChange={(e) => setTag(e.target.value)}
+                className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] px-3">
+                <option value="">{t('my.allTags')}</option>
+                {tags.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </div>
+            {canShare && items.length > 0 && (
+              <div role="group" aria-label={t('myshare.toolbar')} className="flex flex-wrap items-center gap-2">
+                <button ref={selectAllRef} type="button" onClick={selectAllInView} disabled={!shareableInView.length}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]/70 disabled:opacity-50">
+                  {allInViewSelected ? <Square size={16} aria-hidden /> : <CheckSquare size={16} aria-hidden />}
+                  {t(allInViewSelected ? 'myshare.deselectAll' : 'myshare.selectAll')}
+                </button>
+                <button type="button" onClick={() => setDialog({ mode: 'tags', items, initialTag: tag || undefined })}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]/70">
+                  <Tags size={16} aria-hidden />{t('myshare.byTags')}
+                </button>
+              </div>
+            )}
+            <button type="button" onClick={closeSearch} aria-label={t('mysearch.close')} title={t('mysearch.close')}
+              className="ms-auto inline-flex min-h-11 min-w-11 items-center justify-center self-start rounded-full text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]">
+              <X size={20} aria-hidden />
             </button>
-          ))}
-        </div>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-tag`} className="mb-1.5 block font-medium">{t('my.tagFilter')}</label>
-          <select id={`${id}-tag`} value={tag} onChange={(e) => setTag(e.target.value)}
-            className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] px-3">
-            <option value="">{t('my.allTags')}</option>
-            {tags.map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </div>
+          </div>
+        )}
       </div>
+      {!searchOpen && items.length > 0 && (
+        <div className="rd-on-dark fixed start-0 top-1/3 z-30">
+          <button ref={searchTabRef} type="button" onClick={openSearch} data-search-tab
+            aria-label={filtersOn ? t('mysearch.openFiltered') : t('mysearch.open')} title={t('mysearch.open')}
+            className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-e-full border border-s-0 border-[#C59B27] bg-[#1B2A4A] ps-3 pe-3.5 text-white shadow-md hover:bg-[#2A3F6E]">
+            <Search size={20} aria-hidden />
+            {filtersOn && <span aria-hidden data-filters-dot className="absolute end-1.5 top-1.5 h-2.5 w-2.5 rounded-full border border-[#1B2A4A] bg-[#F2B36B]" />}
+          </button>
+        </div>
+      )}
+      {canShare && basket.length > 0 && (
+        <div className="rd-on-dark fixed end-0 top-1/2 z-30">
+          <button type="button" onClick={jumpToSelection} data-selection-tab
+            aria-label={t('myshare.jump', { count: basket.length })} title={t('myshare.jump', { count: basket.length })}
+            className="inline-flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-s-2xl border border-e-0 border-[#C59B27] bg-[#1B2A4A] px-2.5 py-2 text-white shadow-md hover:bg-[#2A3F6E]">
+            <ArrowDownToLine size={18} aria-hidden />
+            <span aria-hidden className="min-w-6 rounded-full bg-[#B8500E] px-1.5 text-center text-sm font-medium text-white">{basket.length}</span>
+          </button>
+        </div>
+      )}
       <p role="status" aria-live="polite" className="mt-3 text-[var(--rd-muted)]">{t('my.showing', { shown: shown.length, total: items.length })}</p>
       <p aria-live="polite" className="sr-only">{announce}</p>
 
@@ -154,29 +238,14 @@ export function MySpaceList({ items, sharing, onShared }: {
           </span>
         </p>
       )}
-      {canShare && items.length > 0 && (
-        <div role="group" aria-label={t('myshare.toolbar')} className="mt-4 flex flex-wrap items-center gap-2">
-          <button ref={selectAllRef} type="button" onClick={selectAllInView} disabled={!shareableInView.length}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)] disabled:opacity-50">
-            {allInViewSelected ? <Square size={16} aria-hidden /> : <CheckSquare size={16} aria-hidden />}
-            {t(allInViewSelected ? 'myshare.deselectAll' : 'myshare.selectAll')}
-          </button>
-          <button type="button" onClick={() => setDialog({ mode: 'tags', items, initialTag: tag || undefined })}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
-            <Tags size={16} aria-hidden />{t('myshare.byTags')}
-          </button>
-          <span className="text-sm text-[var(--rd-muted)]">{t('myshare.selectedCount', { count: basket.length })}</span>
-        </div>
-      )}
-
       {items.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--rd-gold)] bg-[var(--rd-tint)] p-10 text-center">
           <p className="text-lg font-medium text-[var(--rd-indigo)]">{t('my.empty')}</p>
           <Link href="/upload" className="rd-cta mt-4 inline-flex min-h-11 items-center rounded-full px-6 font-medium">{t('nav.contribute')}</Link>
         </div>
       ) : (
-        <div className={basket.length ? 'mt-5 pb-40 lg:grid lg:grid-cols-[1fr_20rem] lg:items-start lg:gap-6 lg:pb-0' : 'mt-5'}>
-        <ul className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${basket.length ? 'xl:grid-cols-2' : 'xl:grid-cols-3'}`}>
+        <div className="mt-5">
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((item) => {
             const state = myItemState(item.status);
             const linked = state === 'approved' && item.access === 'public';

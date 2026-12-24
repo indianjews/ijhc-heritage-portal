@@ -2,7 +2,7 @@ import 'server-only';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { readPages } from '@/lib/items/queries';
 import { isMigrationMissing } from '@/lib/batches/errors';
-import { UNAVAILABLE_SHARING, type MyShareLink, type MySharing } from './client';
+import { MAX_PREVIEWS, UNAVAILABLE_SHARING, type MyShareLink, type MySharing, type SharePreview } from './client';
 import {
   canCreateShareLinks, canShareUnapprovedItems, isTokenShaped, newShareToken, resolveShare,
   type ResolvedShare, type ShareLinkRow, type ShareSourceItem, type SharingProfile,
@@ -88,7 +88,7 @@ export type { MyShareLink } from './client';
  */
 export async function loadMySharing(profile: SharingProfile, now = new Date()): Promise<MySharing> {
   try {
-    const links = await listMyShares(profile.id);
+    const links = await withPreviews(await listMyShares(profile.id), profile, now);
     return {
       available: true,
       canShare: canCreateShareLinks(profile),
@@ -104,6 +104,68 @@ export async function loadMySharing(profile: SharingProfile, now = new Date()): 
   }
 }
 
+function previewOf(files: { id: string; mimeType: string; hasRendition: boolean }[]): SharePreview {
+  const file = files[0];
+  if (!file) return { kind: 'other', thumb: null };
+  const kind: SharePreview['kind'] = file.mimeType.startsWith('image/') ? 'image'
+    : file.mimeType === 'application/pdf' ? 'pdf'
+      : file.mimeType.startsWith('audio/') ? 'audio'
+        : file.mimeType.startsWith('video/') ? 'video' : 'other';
+  const picture = kind === 'image' || file.hasRendition;
+  const thumb = picture ? (file.hasRendition ? `/api/files/${file.id}?rendition&thumb` : `/api/files/${file.id}?thumb`) : null;
+  return { kind, thumb };
+}
+
+/**
+ * The first MAX_PREVIEWS items each ACTIVE link shows right now, resolved
+ * with `resolveShare` — the very rules /share/[token] serves with, so a card
+ * never pictures an item its link leaves out. Revoked links get none, ever.
+ * Thumbnails go through /api/files, which lets the owner see their own files.
+ * A failure here costs only the pictures, never the list.
+ */
+export async function withPreviews(links: MyShareLink[], owner: SharingProfile, now = new Date()): Promise<MyShareLink[]> {
+  const active = links.filter((link) => !link.revokedAt);
+  const empty = links.map((link) => ({ ...link, previews: [] as SharePreview[] }));
+  if (!active.length) return empty;
+  try {
+    const db = createAdminSupabase();
+    const fixed = active.filter((link) => link.mode !== 'tags');
+    const members: { share_link_id: string; item_id: string; sort_order: number }[] = [];
+    for (let at = 0; at < fixed.length; at += 100) {
+      const { data, error } = await db.from('share_link_items').select('share_link_id, item_id, sort_order')
+        .in('share_link_id', fixed.slice(at, at + 100).map((link) => link.id));
+      if (error) throw error;
+      members.push(...((data ?? []) as typeof members));
+    }
+    const owned: ShareSourceItem[] = active.some((link) => link.mode === 'tags')
+      ? ((await readPages((from, to) => db.from('items').select(ITEM_COLUMNS)
+        .or(ownedFilter(owner.id)).is('deleted_at', null).in('status', ['accepted', 'pending'])
+        .order('created_at', { ascending: false }).order('id').range(from, to))) as unknown as ItemRow[]).map((row) => toSource(row))
+      : [];
+    const known = new Map(owned.map((item) => [item.id, item]));
+    const missing = [...new Set(members.map((row) => row.item_id))].filter((itemId) => !known.has(itemId));
+    for (const item of missing.length ? await readItemsForSharing(missing) : []) known.set(item.id, item);
+
+    const previews = new Map<string, SharePreview[]>();
+    for (const link of active) {
+      const candidates = link.mode === 'tags' ? owned
+        : members.filter((row) => row.share_link_id === link.id).flatMap((row): ShareSourceItem[] => {
+          const item = known.get(row.item_id);
+          return item ? [{ ...item, sort_order: row.sort_order }] : [];
+        });
+      const resolved = resolveShare({
+        id: link.id, owner_id: owner.id, title: link.title, mode: link.mode,
+        tag_filters: link.tagFilters, tag_match_mode: link.tagMatchMode, revoked_at: link.revokedAt,
+      }, owner, candidates, now);
+      previews.set(link.id, (resolved?.entries ?? []).slice(0, MAX_PREVIEWS).map((entry) => previewOf(entry.files)));
+    }
+    return links.map((link) => ({ ...link, previews: link.revokedAt ? [] : previews.get(link.id) ?? [] }));
+  } catch (error) {
+    console.error('[sharing] previews', error);
+    return empty;
+  }
+}
+
 /** The person's own links, newest first, active and revoked. */
 export async function listMyShares(ownerId: string): Promise<MyShareLink[]> {
   const db = createAdminSupabase();
@@ -115,7 +177,7 @@ export async function listMyShares(ownerId: string): Promise<MyShareLink[]> {
     id: row.id as string, title: (row.title as string | null) ?? null, mode: row.mode as ShareLinkRow['mode'],
     tagFilters: (row.tag_filters as string[]) ?? [], tagMatchMode: row.tag_match_mode as 'and' | 'or',
     itemCount: row.mode === 'tags' ? null : ((row.share_link_items as unknown as { count: number }[] | null)?.[0]?.count ?? 0),
-    createdAt: row.created_at as string, revokedAt: (row.revoked_at as string | null) ?? null, path: `/share/${row.token as string}`,
+    createdAt: row.created_at as string, revokedAt: (row.revoked_at as string | null) ?? null, path: `/share/${row.token as string}`, previews: [],
   }));
 }
 
@@ -141,7 +203,7 @@ export async function createShareLink(input: {
   return {
     id: link.id as string, title: input.title, mode: input.mode, tagFilters: input.mode === 'tags' ? input.tagFilters ?? [] : [],
     tagMatchMode: input.tagMatchMode ?? 'and', itemCount: input.mode === 'tags' ? null : input.itemIds?.length ?? 0,
-    createdAt: link.created_at as string, revokedAt: null, path: `/share/${token}`,
+    createdAt: link.created_at as string, revokedAt: null, path: `/share/${token}`, previews: [],
   };
 }
 

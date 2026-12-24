@@ -43,7 +43,7 @@ const sharing = (over: Partial<MySharing> = {}): MySharing => ({
 });
 const link = (over: Partial<MyShareLink>): MyShareLink => ({
   id: 'l1', title: 'For the cousins', mode: 'single', tagFilters: [], tagMatchMode: 'and', itemCount: 1,
-  createdAt: '2026-12-20T10:00:00Z', revokedAt: null, path: `/share/${TOKEN}`, ...over,
+  createdAt: '2026-12-20T10:00:00Z', revokedAt: null, path: `/share/${TOKEN}`, previews: [], ...over,
 });
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -59,8 +59,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const show = (over: Partial<MySharing> = {}, items = ITEMS, catalogue?: Record<string, string>) =>
-  render(<MessagesProvider catalogue={catalogue ?? (en as Record<string, string>)}><MySpace items={items} sharing={sharing(over)} /></MessagesProvider>);
+/** The page as it opens, then — for these flows — with the search bar pulled out (it starts closed). */
+const show = (over: Partial<MySharing> = {}, items = ITEMS, catalogue?: Record<string, string>, openSearch = true) => {
+  const view = render(<MessagesProvider catalogue={catalogue ?? (en as Record<string, string>)}><MySpace items={items} sharing={sharing(over)} /></MessagesProvider>);
+  const tab = document.querySelector('[data-search-tab]') as HTMLButtonElement | null;
+  if (openSearch && tab) fireEvent.click(tab);
+  return view;
+};
 const checkbox = (title: string) => screen.getByRole('checkbox', { name: `Select to share: ${title}` }) as HTMLInputElement;
 const setTagFilter = (value: string) => fireEvent.change(screen.getByLabelText(en['my.tagFilter']), { target: { value } });
 const basket = () => document.querySelector('[data-share-basket]') as HTMLElement | null;
@@ -138,13 +143,13 @@ describe('B. the basket, kept across filters', () => {
     expect(screen.getByRole('heading', { name: '2 shared items' })).toBeTruthy();
   });
 
-  it('"Keep selection" keeps it; "Clear selection" empties it; the mobile list is a named disclosure', async () => {
+  it('"Keep selection" keeps it; "Clear selection" empties it; the list scrolls inside a named, focusable region', async () => {
     show();
     fireEvent.click(checkbox('Synagogue door'));
-    const toggle = within(basket()!).getByRole('button', { name: 'Show selection' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(toggle);
-    expect(within(basket()!).getByRole('button', { name: 'Hide selection' }).getAttribute('aria-expanded')).toBe('true');
+    const scroller = within(basket()!).getByRole('region', { name: 'Selected items' });
+    expect(scroller.getAttribute('tabindex')).toBe('0');
+    expect(scroller.className).toMatch(/max-h-72/);
+    expect(scroller.className).toMatch(/overflow-y-auto/);
     fireEvent.click(within(basket()!).getByRole('button', { name: 'Share selected (1)' }));
     fetchMock.mockResolvedValueOnce(created({ mode: 'selection', itemCount: 1 }));
     fireEvent.click(screen.getByRole('button', { name: 'Create share link' }));
@@ -347,8 +352,8 @@ describe('My shared links', () => {
 describe('Hebrew and accessibility', () => {
   it('reads naturally in Hebrew: Share, Select all in view, the pending hint, the basket and the links', () => {
     show({}, ITEMS, HE);
-    expect(screen.getByRole('button', { name: 'בחר הכל במסונן' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'שתף לפי תגיות' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'בחר הכל' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'שתף לפי תגית' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'שתף: Wedding in Bombay' })).toBeTruthy();
     expect(screen.getByText('זמין לשיתוף לאחר אישור')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'בחירה לשיתוף: Synagogue door' }));

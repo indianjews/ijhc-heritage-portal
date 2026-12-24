@@ -114,3 +114,10 @@
     scroll-behavior: auto;
   }
 }
+
+/* My Space: the search bar slides out from the writing-start edge (keyframes in globals.css). */
+[data-ui-theme="redesign"] .rd-slide-from-start { animation: rd-slide-from-left 220ms ease-out; }
+[data-ui-theme="redesign"] .rd-slide-from-start:dir(rtl) { animation-name: rd-slide-from-right; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-theme="redesign"] .rd-slide-from-start { animation: none; }
+}

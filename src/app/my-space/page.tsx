@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { MySpace } from '@/components/my-space/my-space';
+import { MySpaceBanner } from '@/components/my-space/my-space-banner';
+import { loadMyBanner, type MyBanner } from '@/lib/my-space/banner-server';
 import { getMessages } from '@/lib/i18n';
 import { listMyItems } from '@/lib/items/queries';
 import { myCounts } from '@/lib/items/my-space';
@@ -22,29 +24,26 @@ export async function generateMetadata(): Promise<Metadata> {
  * edits and deletion requests. Any signed-in account; signed out → sign in.
  * RLS (items_owner_select) admits only their own rows. Since PR 4 of 4 it
  * also makes and manages family share links (0053): the capability and the
- * links are read here once, then kept current in the browser.
+ * links are read here once, then kept current in the browser. Its banner
+ * (0054) is a landscape from public/images/ chosen by the person.
  */
 export default async function MySpacePage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect('/login?next=/my-space');
-  const [{ t }, items, sharing] = await Promise.all([getMessages(), listMyItems(profile.id),
+  const [{ language }, items, sharing, banner] = await Promise.all([getMessages(), listMyItems(profile.id),
     // Sharing never takes My Space down: unreadable → the calm "not available" note.
-    loadMySharing(profile).catch((error) => { console.error('[my-space] sharing', error); return UNAVAILABLE_SHARING; })]);
+    loadMySharing(profile).catch((error) => { console.error('[my-space] sharing', error); return UNAVAILABLE_SHARING; }),
+    // Nor does the banner: unreadable → the gradient, with no picker.
+    loadMyBanner(profile).catch((error): MyBanner => {
+      console.error('[my-space] banner', error);
+      return { choice: null, display: { kind: 'gradient' }, pool: [], editable: false };
+    })]);
   const counts = myCounts(items);
   const name = profile.full_name?.trim() || profile.email;
   return (
-    <div className="mx-auto max-w-7xl px-4 pt-8 pb-14 sm:px-6">
-      <p className="text-sm font-medium tracking-[0.14em] text-[var(--rd-muted)] uppercase">{t('my.title')}</p>
-      <h1 className="mt-2 font-display text-3xl text-[var(--rd-indigo)] sm:text-4xl"><bdi dir="auto">{name}</bdi></h1>
-      <span aria-hidden className="mt-3 block h-px w-24 bg-[var(--rd-gold)]" />
-      <dl className="mt-6 grid max-w-2xl grid-cols-3 gap-3">
-        {([['my.count.total', counts.total], ['my.count.approved', counts.approved], ['my.count.pending', counts.pending]] as const).map(([key, value]) => (
-          <div key={key} className="rounded-xl border border-[var(--color-rule)] bg-[var(--rd-card)] p-4">
-            <dt className="text-sm text-[var(--rd-muted)]">{t(key)}</dt>
-            <dd className="mt-1 font-display text-3xl text-[var(--rd-indigo)]">{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <div className="mx-auto max-w-7xl px-4 pt-6 pb-14 sm:px-6">
+      <MySpaceBanner name={name} approved={counts.approved} pending={counts.pending} userId={profile.id} lang={language.code}
+        initialChoice={banner.choice} initialDisplay={banner.display} pool={banner.pool} editable={banner.editable} />
       <MySpace items={items} sharing={sharing} />
     </div>
   );
