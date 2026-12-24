@@ -2,7 +2,7 @@
  * What the workbench shows, computed from the pure engine (tree.ts) so the
  * screen and a publish can never disagree. Pure and client-safe.
  */
-import { ancestorChain, effectiveFor, joinNotes, unionTags, type DraftTree, type StagingFile, type StagingFolder } from './tree';
+import { AI_DECIDES, ancestorChain, effectiveFor, joinNotes, realCategory, unionTags, type DraftTree, type StagingFile, type StagingFolder } from './tree';
 
 export type Selection = { kind: 'folder' | 'item'; id: string } | null;
 
@@ -10,6 +10,8 @@ export interface NodeEffective {
   text: string | null;
   tags: string[];
   category: string | null;
+  /** The closest setting is "None (AI will decide)": no category is published, the AI reading suggests one. */
+  aiDecides: boolean;
   /** Where the category comes from: this node, a folder above it (its name), or nowhere. */
   categoryFrom: { kind: 'self' } | { kind: 'folder'; name: string } | null;
   excluded: boolean;
@@ -27,6 +29,7 @@ export function nodeEffective(tree: DraftTree, selection: NonNullable<Selection>
     const effective = effectiveFor(tree, item.id);
     return {
       ...effective,
+      aiDecides: closestSetting([...chain, item]) === AI_DECIDES,
       categoryFrom: item.category ? { kind: 'self' } : closestCategoryFolder(chain),
       excludedBy: item.excluded ? null : chain.find((f) => f.excluded)?.name ?? null,
       path: chain.map((f) => f.name),
@@ -35,17 +38,40 @@ export function nodeEffective(tree: DraftTree, selection: NonNullable<Selection>
   const chain = ancestorChain(tree, selection.id);
   const self = chain[chain.length - 1];
   const above = chain.slice(0, -1);
-  let category: string | null = null;
-  for (const folder of chain) if (folder.category) category = folder.category;
+  const setting = closestSetting(chain);
   return {
     text: joinNotes(chain.map((f) => f.noteText)),
     tags: unionTags(chain.map((f) => f.tags)),
-    category,
+    category: realCategory(setting),
+    aiDecides: setting === AI_DECIDES,
     categoryFrom: self.category ? { kind: 'self' } : closestCategoryFolder(above),
     excluded: chain.some((f) => f.excluded),
     excludedBy: self.excluded ? null : above.find((f) => f.excluded)?.name ?? null,
     path: chain.map((f) => f.name),
   };
+}
+
+/** The closest category setting, a real category or AI_DECIDES; null when nothing is set. */
+function closestSetting(nodes: { category: string | null }[]): string | null {
+  for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i].category) return nodes[i].category;
+  return null;
+}
+
+/**
+ * What the empty choice ("inherit") would give the selected node: the setting
+ * of the closest folder above it, with that folder's name; null when nothing
+ * above sets one.
+ */
+export function inheritedCategory(tree: DraftTree, selection: NonNullable<Selection>): { category: string | null; aiDecides: boolean; from: string } | null {
+  const parentId = selection.kind === 'item'
+    ? tree.items.find((i) => i.id === selection.id)?.folderId ?? null
+    : tree.folders.find((f) => f.id === selection.id)?.parentId ?? null;
+  const chain = parentId ? ancestorChain(tree, parentId) : [];
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const value = chain[i].category;
+    if (value) return { category: realCategory(value), aiDecides: value === AI_DECIDES, from: chain[i].name };
+  }
+  return null;
 }
 
 function closestCategoryFolder(chain: StagingFolder[]): NodeEffective['categoryFrom'] {

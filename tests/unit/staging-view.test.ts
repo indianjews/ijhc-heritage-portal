@@ -32,7 +32,7 @@ const tree: DraftTree = {
 describe('nodeEffective', () => {
   it('an item: notes root-first, the closest category and where from, every tag, and the excluding ancestor', () => {
     expect(nodeEffective(tree, { kind: 'item', id: 'i1' })).toEqual({
-      text: 'A\n\nB\n\nI', tags: ['x', 'y'], category: 'documents', categoryFrom: { kind: 'folder', name: 'a' },
+      text: 'A\n\nB\n\nI', tags: ['x', 'y'], category: 'documents', aiDecides: false, categoryFrom: { kind: 'folder', name: 'a' },
       excluded: true, excludedBy: 'b', folderPath: 'a/b/c', path: ['a', 'b', 'c'],
     });
   });

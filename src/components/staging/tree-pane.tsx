@@ -1,8 +1,8 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Combine, Eye, EyeOff, File, Files, Folder, FolderInput,
+  AlertTriangle, ChevronDown, ChevronRight, Combine, Eye, EyeOff, File, Files, Folder, FolderInput,
   FolderPlus, Loader2, Pencil, Scissors, StickyNote, Tag, Trash2, X,
 } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
@@ -14,10 +14,17 @@ import { ConfirmDialog, MoveDialog, NameDialog } from './dialogs';
 
 /**
  * Pane 1: the draft's virtual folders and items. A nested list with
- * disclosure buttons (not an ARIA tree, whose arrow-key pattern this does not
- * claim); every change is a button in the toolbar for the selected row, so it
- * all works from the keyboard. Edits go through the pure engine (tree.ts) via
- * `onOperation`, which refuses cycles and the like.
+ * disclosure buttons; every change is a button in the toolbar for the
+ * selected row, so it all works with Tab. On top of that (PR #51), arrow keys
+ * move between the rows while focus is on one (never inside a field):
+ *   ↓ the next row; ↑ the previous one — but not out of a folder from its
+ *   first item; toward the folder (→ in Hebrew, ← in English) closes the
+ *   folder and returns to its row; away from it (← in Hebrew, → in English)
+ *   on a folder opens it and goes to its first item.
+ * Each move selects the row (the preview and details follow) and scrolls it
+ * into view inside the pane. Items have no order that means anything, so
+ * there is no "move up/down" here (the engine's `reorder` stays, unused).
+ * Edits go through the pure engine (tree.ts) via `onOperation`.
  */
 const tool = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-control bg-paper px-3 text-sm font-medium text-ink hover:bg-surface disabled:opacity-50';
 
@@ -49,18 +56,85 @@ export function TreePane({ tree, selection, onSelect, checked, onToggleChecked, 
   const folder = selection?.kind === 'folder' ? tree.folders.find((f) => f.id === selection.id) ?? null : null;
   const item = selection?.kind === 'item' ? tree.items.find((i) => i.id === selection.id) ?? null : null;
   const parentOfSelection = folder ? folder.parentId : item ? item.folderId : null;
-  const siblings = folder ? childFolders(tree, folder.parentId) : item ? childItems(tree, item.folderId) : [];
-  const position = selection ? siblings.findIndex((s) => s.id === selection.id) : -1;
+  const list = useRef<HTMLUListElement>(null);
+  const [focusNext, setFocusNext] = useState<NonNullable<Selection> | null>(null);
   const empty = folder ? !tree.folders.some((f) => f.parentId === folder.id) && !tree.items.some((i) => i.folderId === folder.id) : false;
   const pages = item ? pagesOf(tree, item.id) : [];
   const selectedName = folder?.name ?? item?.label ?? '';
 
-  function reorder(delta: number) {
-    if (!selection || position < 0) return;
-    const ids = siblings.map((s) => s.id);
-    const [moved] = ids.splice(position, 1);
-    ids.splice(position + delta, 0, moved);
-    onOperation({ op: 'reorder', parentId: parentOfSelection, kind: selection.kind, ids });
+  // After an arrow move: focus the row (once it is rendered, e.g. in a folder just opened) and keep it in view.
+  useEffect(() => {
+    if (!focusNext) return;
+    const button = list.current?.querySelector<HTMLElement>(`[data-row="${focusNext.kind}:${focusNext.id}"]`);
+    if (!button) return;
+    button.focus();
+    button.scrollIntoView?.({ block: 'nearest' });
+    setFocusNext(null);
+  }, [focusNext, expanded, tree]);
+
+  /** Every row on screen, top to bottom, as rendered: in each folder its subfolders, then its items. */
+  function visibleRows(): { kind: 'folder' | 'item'; id: string; parent: string | null }[] {
+    const rows: { kind: 'folder' | 'item'; id: string; parent: string | null }[] = [];
+    const walk = (parent: string | null) => {
+      for (const child of childFolders(tree, parent)) {
+        rows.push({ kind: 'folder', id: child.id, parent });
+        if (expanded.has(child.id)) walk(child.id);
+      }
+      for (const child of childItems(tree, parent)) rows.push({ kind: 'item', id: child.id, parent });
+    };
+    walk(null);
+    return rows;
+  }
+
+  function go(next: NonNullable<Selection>) {
+    onSelect(next);
+    setFocusNext(next);
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    // Never while typing or choosing: fields keep their own arrow keys.
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const at = target.closest<HTMLElement>('[data-row]')?.dataset.row;
+    if (!at || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const [kind, rowId] = at.split(':') as ['folder' | 'item', string];
+    const rows = visibleRows();
+    const index = rows.findIndex((row) => row.kind === kind && row.id === rowId);
+    if (index < 0) return;
+    const row = rows[index];
+    // The page's writing direction (the root layout sets dir on <html>); a typed field's dir="auto" is not it.
+    const dir = event.currentTarget.closest('[dir="rtl"], [dir="ltr"]')?.getAttribute('dir') ?? getComputedStyle(event.currentTarget).direction;
+    const rtl = dir === 'rtl';
+    // "Toward the folder" is the side the writing starts from.
+    const toward = rtl ? 'ArrowRight' : 'ArrowLeft';
+    event.preventDefault();
+
+    if (event.key === 'ArrowDown') {
+      const next = rows[index + 1];
+      if (next) go({ kind: next.kind, id: next.id });
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      const previous = rows[index - 1];
+      // The first item in a folder: ↑ stays, it does not climb out onto the folder.
+      if (!previous || (row.kind === 'item' && row.parent && previous.kind === 'folder' && previous.id === row.parent)) return;
+      go({ kind: previous.kind, id: previous.id });
+      return;
+    }
+    if (event.key === toward) {
+      // Close the folder this row is in (or this folder, when it is open) and return to it.
+      const folderId = row.kind === 'folder' && expanded.has(row.id) ? row.id : row.parent;
+      if (!folderId) return;
+      if (expanded.has(folderId)) onToggleExpanded(folderId);
+      go({ kind: 'folder', id: folderId });
+      return;
+    }
+    // Away from the folder: open it and go to its first item.
+    if (row.kind !== 'folder') return;
+    const first = childItems(tree, row.id)[0] ?? childFolders(tree, row.id)[0];
+    if (!expanded.has(row.id)) onToggleExpanded(row.id);
+    if (first) go({ kind: 'parentId' in first ? 'folder' : 'item', id: first.id });
   }
 
   function toggleExcluded() {
@@ -98,7 +172,7 @@ export function TreePane({ tree, selection, onSelect, checked, onToggleChecked, 
             <input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={checked.has(row.id)} disabled={!editable}
               aria-label={t('staging.tree.check', { name: row.label })} onChange={() => onToggleChecked(row.id)} />
           </span>
-          <button type="button" aria-pressed={selected} onClick={() => onSelect({ kind: 'item', id: row.id })}
+          <button type="button" aria-pressed={selected} data-row={`item:${row.id}`} onClick={() => onSelect({ kind: 'item', id: row.id })}
             className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-start">
             {itemPages.length > 1 ? <Files size={16} className="shrink-0" aria-hidden /> : <File size={16} className="shrink-0" aria-hidden />}
             <span dir="auto" className={cn('min-w-0 truncate', ownExcluded && 'line-through')}>{row.label}</span>
@@ -134,7 +208,7 @@ export function TreePane({ tree, selection, onSelect, checked, onToggleChecked, 
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
             {open ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} className="rtl:rotate-180" aria-hidden />}
           </button>
-          <button type="button" aria-pressed={selected} onClick={() => onSelect({ kind: 'folder', id: row.id })}
+          <button type="button" aria-pressed={selected} data-row={`folder:${row.id}`} onClick={() => onSelect({ kind: 'folder', id: row.id })}
             className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-start font-medium">
             <Folder size={16} className="shrink-0" aria-hidden />
             <span dir="auto" className={cn('min-w-0 truncate', row.excluded && 'line-through')}>{row.name}</span>
@@ -166,12 +240,6 @@ export function TreePane({ tree, selection, onSelect, checked, onToggleChecked, 
           <>
             <button type="button" className={tool} disabled={!editable} onClick={() => setDialog({ kind: 'rename' })}>
               <Pencil size={16} aria-hidden />{t('staging.tree.rename')}<span className="sr-only">: {selectedName}</span>
-            </button>
-            <button type="button" className={tool} disabled={!editable || position <= 0} onClick={() => reorder(-1)}>
-              <ArrowUp size={16} aria-hidden />{t('staging.tree.up')}<span className="sr-only">: {selectedName}</span>
-            </button>
-            <button type="button" className={tool} disabled={!editable || position < 0 || position >= siblings.length - 1} onClick={() => reorder(1)}>
-              <ArrowDown size={16} aria-hidden />{t('staging.tree.down')}<span className="sr-only">: {selectedName}</span>
             </button>
             <button type="button" className={tool} disabled={!editable} onClick={() => setDialog({ kind: 'move' })}>
               <FolderInput size={16} aria-hidden />{t('staging.tree.move')}<span className="sr-only">: {selectedName}</span>
@@ -207,7 +275,8 @@ export function TreePane({ tree, selection, onSelect, checked, onToggleChecked, 
         </div>
       )}
 
-      <ul className="space-y-0.5">
+      <p id={`${id}-keys`} className="text-sm text-muted">{t('staging.tree.keysHint')}</p>
+      <ul ref={list} className="space-y-0.5" onKeyDown={onKeyDown} data-tree-rows>
         {childFolders(tree, null).map((root) => folderRow(root.id))}
         {childItems(tree, null).map((root) => rowFor(root.id))}
       </ul>

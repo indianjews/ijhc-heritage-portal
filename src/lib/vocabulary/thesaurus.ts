@@ -37,6 +37,8 @@ export interface VocabularyTerm {
   community: Community | null;
   /** An outside authority id, for joining this archive to other data. */
   externalId: string | null;
+  /** One label per language from keyword_translations ({ he, en }), for showing a term in both. */
+  labels?: Partial<Record<string, string>>;
 }
 
 export interface VocabularyBranch {

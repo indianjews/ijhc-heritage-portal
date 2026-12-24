@@ -47,6 +47,9 @@ type PublishState =
  * follow them into /review; a permitted uploader works on their own draft
  * (0058) and comes back to My Space.
  */
+/** Each pane: its own scrolling box on wide screens (sticky, viewport-high). */
+const PANE = 'min-w-0 rounded-2xl border border-rule bg-paper p-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain';
+
 export function StagingWorkbench({ draftId, consentVersion, staff = true }: { draftId: string; consentVersion: string; staff?: boolean }) {
   const home = staff ? DRAFTS_PAGE : MY_DRAFTS;
   const t = useMessages();
@@ -388,21 +391,23 @@ export function StagingWorkbench({ draftId, consentVersion, staff = true }: { dr
           </button>
         ))}
       </div>
-      <div className="mt-4 grid min-w-0 gap-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,1.5fr)_minmax(18rem,1fr)]">
-        <section aria-label={t('staging.pane.tree')} className={cn('min-w-0 rounded-2xl border border-rule bg-paper p-4', pane !== 'tree' && 'hidden lg:block')}>
+      {/* On wide screens each pane is a viewport-high box that scrolls on its own: going far down the
+          folders never takes the preview and the details out of sight. Below lg, one pane at a time. */}
+      <div className="mt-4 grid min-w-0 gap-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,1.5fr)_minmax(18rem,1fr)] lg:items-start" data-panes>
+        <section aria-label={t('staging.pane.tree')} data-pane="tree" className={cn(PANE, pane !== 'tree' && 'hidden lg:block')}>
           <TreePane tree={tree} selection={selection} onSelect={(next) => { setSelection(next); }} checked={checked}
             onToggleChecked={(itemId) => setChecked((set) => { const next = new Set(set); if (next.has(itemId)) next.delete(itemId); else next.add(itemId); return next; })}
             onClearChecked={() => setChecked(new Set())} expanded={expanded}
             onToggleExpanded={(folderId) => setExpanded((set) => { const next = new Set(set); if (next.has(folderId)) next.delete(folderId); else next.add(folderId); return next; })}
             onOperation={guardedOperate} newId={newId} editable={editable} />
         </section>
-        <section aria-label={t('staging.pane.preview')} className={cn('min-w-0 rounded-2xl border border-rule bg-paper p-4', pane !== 'preview' && 'hidden lg:block')}>
+        <section aria-label={t('staging.pane.preview')} data-pane="preview" className={cn(PANE, pane !== 'preview' && 'hidden lg:block')}>
           <PreviewPane tree={tree} selection={selection} source={payload.draft.source} previewUrl={previewUrl}
             onOperation={guardedOperate} onSelect={setSelection} newId={newId} editable={editable} />
         </section>
-        <section aria-label={t('staging.pane.details')} className={cn('min-w-0 rounded-2xl border border-rule bg-paper p-4', pane !== 'details' && 'hidden lg:block')}>
+        <section aria-label={t('staging.pane.details')} data-pane="details" className={cn(PANE, pane !== 'details' && 'hidden lg:block')}>
           <DetailsPane tree={tree} selection={selection} categories={payload.vocabulary.categories} terms={payload.vocabulary.terms}
-            onOperation={guardedOperate} editable={editable} />
+            onOperation={guardedOperate} editable={editable} staff={staff} />
         </section>
       </div>
 

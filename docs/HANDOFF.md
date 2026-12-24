@@ -4,12 +4,12 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #50)
+Updated: 24.12.2026 (PR #51)
 
 ## Current status
 
-- **`master`:** PRs #18–#49 are merged. The next PR (`features/archive-upload-layout`: a tidier
-  Collection Upload and staging drafts split by role; migration **0058**) is open as PR #50.
+- **`master`:** PRs #18–#50 are merged. The next PR (`features/workbench-panes`: the Advanced Upload
+  workbench's three panes upgraded; no migration) is not opened yet.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -43,7 +43,21 @@ Updated: 24.12.2026 (PR #50)
 
 ## Last 5 PRs
 
-- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)** *(open)*
+- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags** *(not opened yet)*
+  - Pane 1: no Move up/down (order means nothing; the engine's `reorder` op stays). Arrow keys on a row (never in
+    a field): ↓ next, ↑ previous but not out of a folder from its first item, toward the folder (→ rtl / ← ltr)
+    closes it and returns to it, away on a folder opens it and goes to its first item; each move selects and
+    scrolls into view. From `lg` each pane is a sticky, viewport-high box that scrolls on its own.
+  - Pane 2: "Enlarge / הגדלת התצוגה" in the frame's corner and double-click (one click still plays a video) open
+    a wide `Modal` (~90%) for images, videos, PDFs and audio; Escape closes; focus returns; the trap reaches players.
+  - Pane 3: the inherit option reads "Inherit from parent / <the parent's category>" and names its folder; "None (AI
+    will decide) / ללא (ה-AI יחליט)" is its own value (`AI_DECIDES`, stored in the existing text column, stops an
+    inherited category, publishes none). Tags: any text, as a combobox with similar existing terms in Hebrew and
+    English as you type (`lib/vocabulary/similar.ts`: exact/prefix/typo over all names and translations + curated
+    bilingual concept groups; in the browser, no model call). Saves keep new tags as typed; on publish an expert's
+    new tags join the vocabulary (`ensureKeywords`, as on `/review`), a permitted uploader's become their own words
+    + suggestions for experts (no new permission).
+- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)**
   - `/archive-upload`: no intro under the h1; ONE "Add files" window (experts: two pressed buttons —
     this device / a Google Drive link — both panels mounted, `#drive-import` opens Drive); the year and
     "Date unknown" on one row; the compact attribution beside the consent (2 columns from md); the
@@ -88,20 +102,6 @@ Updated: 24.12.2026 (PR #50)
     down the end side (words ~228 px wide at 390 px); from `sm`, one row.
   - The bin button (cards, `/review/[id]`, `/review/duplicates`) shows `RecycleBinIcon`: a bin with two
     recycling arrows, drawn in lucide's grid (lucide has no such glyph). No migration.
-- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards**
-  - `0056`: `item_files.thumbnail_path` (nullable, CHECK: `thumbnails/…(.jpg|.webp)`, no `..`); `cancel_archive_batch`
-    also returns posters. Tested on scratch Postgres 16 (apply, 9 bad paths refused, cancel, undo, re-apply).
-  - Browser-only maker `src/lib/files/make-thumbnail.ts` (lazy `import()`): video frame at min(1 s, 15%), 5 s
-    guard; PDF page 1 with `pdfjs-dist` 6.5.438 (worker copied to `/vendor/`, `useWasm: false`); ≤ 960 px,
-    WebP/JPEG ≤ 500 KB; never throws. Wired into `/upload`, Quick Upload and Collection Upload (`posterFor`).
-  - Server: `POST /api/uploads/thumbnail` (sign, JPEG/WebP ≤ 500 KB); upload routes take `thumbnail` claims
-    (grant), `createItem` reads bytes back (signature + size) before storing, else deletes; `POST
-    /api/items/[id]/thumbnail` (expert/admin, `reviewGuard`). `?poster` on `/api/files` and the share route
-    under the file's own checks. Destroy, refused/skipped duplicates and batch cancel remove posters.
-  - `/review/[id]`: "Generate preview / צור תמונה מקדימה" and "Use the paused frame" for a video/PDF without one.
-  - Cards: poster + "Video"/"PDF" badge; else `MediaCover` (parchment, gold frame, indigo medal, "Audio
-    recording / הקלטת שמע", "Video / סרטון", "PDF document / מסמך PDF", "Document / מסמך"); portal, home cover
-    pick and share pages use posters too.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

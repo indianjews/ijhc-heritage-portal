@@ -20,7 +20,9 @@ const m = vi.hoisted(() => ({
   inspect: vi.fn(),
   // A pending account inside its Collection Upload window (0043): may work on its own drafts (0058).
   windowed: false,
+  ensureKeywords: vi.fn(async (terms: string[]) => terms),
 }));
+vi.mock('@/lib/vocabulary/mutations', () => ({ ensureKeywords: m.ensureKeywords }));
 vi.mock('@/lib/upload/archive-access-server', () => ({
   getArchiveUploader: async () => {
     if (!m.who) return null;
@@ -77,6 +79,7 @@ beforeEach(() => {
   m.db.uid = EXPERT.id;
   m.who = EXPERT;
   m.windowed = false;
+  m.ensureKeywords.mockClear();
   m.duplicateTexts = [];
   m.createItem.mockReset().mockImplementation(async (input: Record<string, unknown>) => ({ id: `item-${(input.files as unknown[]).length}-${Math.random()}` }));
   m.inspect.mockReset();
@@ -345,6 +348,61 @@ function seedPublishable(): string {
   m.db.tables.staging_files.push(file('w2', 'i-wedding', 1), file('w1', 'i-wedding', 0), file('film', 'i-wedding', 2, 'video/mp4'), file('p1', 'i-poster', 0), file('l1', 'i-letter', 0));
   return d;
 }
+
+describe('free-text tags and "None (AI will decide)" (PR #51)', () => {
+  function withNewTags() {
+    const wedding = m.db.tables.staging_items.find((i) => i.id === 'i-wedding')!;
+    wedding.tags = ['Wedding', 'Mehndi night', 'mumbai'];
+    wedding.category = 'ai_decides';
+  }
+
+  async function firstItem() {
+    const { draftId } = await createLocal();
+    const loaded = (await (await one.GET(req('GET'), ctx({ id: draftId }))).json()).data as { draft: { version: number }; items: { id: string }[] };
+    return { draftId, version: loaded.draft.version, itemId: loaded.items[0].id };
+  }
+
+  it('a save keeps a tag the vocabulary does not hold (as typed), still canonicalises the known ones, and accepts "ai_decides"', async () => {
+    const { draftId, version, itemId } = await firstItem();
+    const saved = await one.PATCH(req('PATCH', { expectedVersion: version, operations: [{ op: 'updateItem', id: itemId, tags: ['weddings', 'Mehndi night', 'mehndi NIGHT'], category: 'ai_decides' }] }), ctx({ id: draftId }));
+    expect(saved.status).toBe(200);
+    const item = m.db.tables.staging_items.find((i) => i.id === itemId)!;
+    expect(item.tags).toEqual(['Wedding', 'Mehndi night']);
+    expect(item.category).toBe('ai_decides');
+  });
+
+  it('an expert publishes: new tags join the vocabulary first (as on /review); the item has them all; "AI decides" publishes no category', async () => {
+    const d = seedPublishable();
+    withNewTags();
+    expect((await publish.POST(req('POST', { expectedVersion: 4 }), ctx({ id: d }))).status).toBe(200);
+    expect(m.ensureKeywords).toHaveBeenCalledWith(['Mehndi night']);
+    const input = m.createItem.mock.calls[0][0];
+    expect(input.keywords).toEqual(['Levi family', 'Wedding', 'Mehndi night', 'Bombay']);
+    expect(input.contributorKeywords).toEqual([]);
+    expect(input.suggestedKeywords).toBeUndefined();
+    expect(input.category).toBeNull();
+  });
+
+  it('a permitted uploader publishes: no vocabulary write; known tags stay terms, new ones are their own words and suggestions', async () => {
+    const UPLOADER = { id: '0ccccccc-cccc-4ccc-8ccc-cccccccccccc', role: 'pending' };
+    const d = seedPublishable();
+    withNewTags();
+    m.db.tables.staging_drafts.find((x) => x.id === d)!.created_by = UPLOADER.id;
+    m.who = UPLOADER; m.windowed = true; m.db.uid = UPLOADER.id;
+    expect((await publish.POST(req('POST', { expectedVersion: 4 }), ctx({ id: d }))).status).toBe(200);
+    expect(m.ensureKeywords).not.toHaveBeenCalled();
+    const input = m.createItem.mock.calls[0][0];
+    expect(input.keywords).toEqual(['Levi family', 'Wedding', 'Bombay']);
+    expect(input.contributorKeywords).toEqual(['Mehndi night']);
+    expect(input.suggestedKeywords).toEqual(['Mehndi night']);
+  });
+
+  it('an unknown category is still refused', async () => {
+    const { draftId, version, itemId } = await firstItem();
+    const saved = await one.PATCH(req('PATCH', { expectedVersion: version, operations: [{ op: 'updateItem', id: itemId, category: 'paintings' }] }), ctx({ id: draftId }));
+    expect(saved.status).toBe(422);
+  });
+});
 
 describe('publishing a draft', () => {
   it('publishes the included items with their inherited text, tags and category, skips the excluded, and cleans staging/', async () => {

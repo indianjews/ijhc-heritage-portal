@@ -1,20 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, FileText, FolderPlus, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, FileText, FolderPlus, Loader2, Maximize2, X } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import type { DraftTree, StagingFile, TreeOperation } from '@/lib/staging/tree';
 import { folderCounts, isCopying, nodeEffective, pagesOf, type Selection } from '@/lib/staging/view';
 import { cn, formatBytes } from '@/lib/utils';
 import { NameDialog } from './dialogs';
+import { Modal } from './modal';
 
 /**
  * Pane 2: what the selected item looks like, page by page, from Storage only
  * (a 5-minute signed URL, fetched when needed and fetched again once it has
  * expired; never Google Drive). A page still being copied, or one that failed
  * to copy, says so instead of showing a broken image. For a folder: what it
- * holds.
+ * holds. Any page — image, video, PDF or audio — can be looked at enlarged
+ * (PR #51): the "Enlarge" button in the frame's corner (keyboard and touch)
+ * or a double-click on the picture, video or player; one click on a video
+ * still plays and pauses it.
  */
 const tool = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-control bg-paper px-3 text-sm font-medium text-ink hover:bg-surface disabled:opacity-50';
 
@@ -135,22 +139,68 @@ function FileView({ file, source, previewUrl }: { file: StagingFile; source: 'br
   if (error) return <div className="space-y-2"><p role="alert" className="text-critical">{t('staging.preview.error')}</p>{caption}</div>;
   if (!url) return <p role="status" className="inline-flex items-center gap-2 text-muted"><Loader2 size={14} className="animate-spin" aria-hidden />{t('staging.preview.loading')}</p>;
 
-  const kind = file.mimeType.startsWith('image/') ? 'image' : file.mimeType === 'application/pdf' ? 'pdf' : file.mimeType.startsWith('video/') ? 'video' : 'other';
+  const kind = file.mimeType.startsWith('image/') ? 'image' : file.mimeType === 'application/pdf' ? 'pdf'
+    : file.mimeType.startsWith('video/') ? 'video' : file.mimeType.startsWith('audio/') ? 'audio' : 'other';
+  return <MediaFrame kind={kind} url={url} name={file.originalFileName} caption={caption} />;
+}
+
+type Kind = 'image' | 'pdf' | 'video' | 'audio' | 'other';
+
+function Media({ kind, url, name, large = false, videoRef }: { kind: Kind; url: string; name: string; large?: boolean; videoRef?: React.Ref<HTMLVideoElement> }) {
+  const t = useMessages();
+  const height = large ? 'max-h-[80dvh]' : 'max-h-[60vh]';
+  if (kind === 'image') {
+    // A signed URL that expires: next/image would cache it past its life.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt={name} className={cn(height, 'w-full rounded-xl bg-paper-2 object-contain')} />;
+  }
+  if (kind === 'pdf') return <iframe src={url} title={t('staging.preview.pdfTitle', { name })} className={cn(large ? 'h-[80dvh]' : 'h-[60vh]', 'w-full rounded-xl border border-rule')} />;
+  if (kind === 'video') return <video ref={videoRef} src={url} controls aria-label={name} className={cn(height, 'w-full rounded-xl bg-ink')} />;
+  if (kind === 'audio') return <audio src={url} controls aria-label={name} className="w-full" />;
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-rule bg-paper-2 p-4">
+      <FileText size={24} aria-hidden /><span dir="auto" className="break-all">{name}</span>
+    </div>
+  );
+}
+
+/** The page in its frame, with the Enlarge button in the corner; enlarged in a wide dialog. */
+function MediaFrame({ kind, url, name, caption }: { kind: Kind; url: string; name: string; caption: React.ReactNode }) {
+  const t = useMessages();
+  const [large, setLarge] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const enlargeable = kind !== 'other';
+  function open() {
+    video.current?.pause(); // one sound at a time: the enlarged player starts where you choose
+    setLarge(true);
+  }
   return (
     <figure className="space-y-2">
-      {kind === 'image' && (
-        // A signed URL that expires: next/image would cache it past its life.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt={file.originalFileName} className="max-h-[60vh] w-full rounded-xl bg-paper-2 object-contain" />
-      )}
-      {kind === 'pdf' && <iframe src={url} title={t('staging.preview.pdfTitle', { name: file.originalFileName })} className="h-[60vh] w-full rounded-xl border border-rule" />}
-      {kind === 'video' && <video src={url} controls aria-label={file.originalFileName} className="max-h-[60vh] w-full rounded-xl bg-ink" />}
-      {kind === 'other' && (
-        <div className="flex items-center gap-3 rounded-xl border border-rule bg-paper-2 p-4">
-          <FileText size={24} aria-hidden /><span dir="auto" className="break-all">{file.originalFileName}</span>
-        </div>
-      )}
+      <div className="relative" data-preview-frame
+        onDoubleClick={enlargeable ? (event) => { event.preventDefault(); open(); } : undefined}>
+        <Media kind={kind} url={url} name={name} videoRef={video} />
+        {enlargeable && (
+          <button type="button" onClick={open} title={t('staging.preview.enlarge')} aria-label={t('staging.preview.enlargeNamed', { name })}
+            className="absolute end-2 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-control bg-paper/95 text-ink shadow-sm hover:bg-surface">
+            <Maximize2 size={18} aria-hidden />
+          </button>
+        )}
+      </div>
       <figcaption>{caption}</figcaption>
+      {large && (
+        <Modal size="wide" title={<bdi dir="auto">{name}</bdi>} onClose={() => setLarge(false)} initialFocus={close}>
+          <div className="space-y-3" data-enlarged={kind}>
+            <Media kind={kind} url={url} name={name} large />
+            <div className="flex justify-end">
+              <button ref={close} type="button" onClick={() => setLarge(false)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-control bg-paper px-4 font-medium text-ink hover:bg-surface">
+                <X size={16} aria-hidden />{t('staging.preview.closeLarge')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </figure>
   );
 }
