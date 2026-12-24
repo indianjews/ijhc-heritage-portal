@@ -4,14 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 23.12.2026 (PR #35)
+Updated: 23.12.2026 (PR #36)
 
 ## Current status
 
-- **`master`:** PRs #18–#34 are merged. PR #35 (`features/family-sharing`, PR 3 of 4:
-  family share links backend, `/share/[token]`, administrators' sharing controls) is open.
+- **`master`:** PRs #18–#35 are merged. PR #36 (`features/my-space-sharing`, PR 4 of 4:
+  the family-sharing screens in My Space) is open. **No migration in PR #36.**
 - **Latest migration:** `0053_family_sharing_and_permissions.sql` (PR #35), **not
-  applied yet — apply it before deploying PR #35** (undo SQL in `docs/RUNBOOK.md`).
+  applied yet — apply it before deploying PR #35/#36** (undo SQL in `docs/RUNBOOK.md`).
   Without it everything else works; `/share/*` answers the calm 404 and the sharing
   APIs and admin controls answer 503 `migration_required`.
 - **`0052` (PR #34)** must be applied first if it is not yet (My Space, attribution,
@@ -35,7 +35,24 @@ Updated: 23.12.2026 (PR #35)
 
 ## Last 5 PRs
 
-- **PR #35 — Family share links and sharing permissions (PR 3 of 4)** *(open)*
+- **PR #36 — Family sharing in My Space (PR 4 of 4)** *(open)*
+  - `/my-space` reads the sharing capability and links once on the server
+    (`loadMySharing`, shared with `GET /api/my-shares`; unreadable → "not available"),
+    then keeps them in the browser (`MySpace` container).
+  - Per item: "Share" (one-item link) and "Select to share"; pending items disabled
+    with "Available to share once approved" unless the pending-item permission is on
+    (then files only, with a reminder and the end date of a temporary grant).
+    Blocked accounts get a calm notice and no sharing controls; the rest of My Space
+    is unchanged.
+  - Basket: selection kept across search/status/tag filters, "Select all in view" /
+    "Deselect all in view", 200-item cap; side panel on wide screens, bottom bar with a
+    disclosure on phones; "Share selected (N)", then clear or keep it.
+  - "Share by tags": the owner's shareable tags (search above 8), AND by default, an
+    AND/OR choice from 2 tags, a live count from `src/lib/sharing/preview.ts` (the
+    engine's own rules; tested equal to `resolveShare`), the active tag filter chosen.
+  - "My shared links": fallback names, mode, dates, Active/Revoked; Copy link (visible +
+    announced; manual-copy fallback), Open preview, Revoke (confirmed); new links on top.
+- **PR #35 — Family share links and sharing permissions (PR 3 of 4)**
   - `0053`: `profiles.sharing_blocked`, `unapproved_sharing_mode`
     (disabled/temporary/permanent) + `_expires_at` (temporary ⇔ a date),
     `sharing_updated_by/_at`; `share_links` (43-character random token, single /
@@ -54,7 +71,6 @@ Updated: 23.12.2026 (PR #35)
   - `/manage/accounts`: on every account (contributors included), pills and a "Manage sharing" disclosure (block
     with confirmation and optional revoke-all; Off / Temporary 7·30 days·date /
     Permanent) over `PATCH /api/manage/accounts/[id]/sharing` (admin only).
-  - No share-creation screen and no My Space basket yet (PR 4).
 - **PR #34 — Personal space, attribution, contributor edits (PR 2 of 4)**
   - `0052`: `attributed_user_id` on items/batches/drafts (owner =
     `coalesce(attributed_user_id, uploaded_by)`); owner-read RLS on items and their
@@ -91,31 +107,20 @@ Updated: 23.12.2026 (PR #35)
     quality 100, 3.3 MB) becomes `public/images/hero-synagogue.jpg`, the path
     `HeroImage` already uses: 1920×1080, quality 72, progressive, sRGB, metadata
     stripped, 380 KB. No code change.
-- **PR #31 — Admin-only public redesign preview, PR 2 of 2: `/portal`**
-  - `REDESIGN_ROUTES` = `/` and `/portal` (exactly; record pages stay classic). The
-    same server gate; non-admins get the classic `/portal` byte for byte (tested).
-  - Redesigned search: "Back to Home", an explicit Home link in the header (via
-    `useRedesign()` in `PrimaryNav`), a faceted sidebar (Category, Media type,
-    Period, Tags, Community; counts from `getPortalFacetOptions`, folding behind
-    one toggle below `lg`), a search combobox with tag suggestions, saffron
-    filter pills with "Clear all", a 3/2/1-column grid of uniform 4:3 cards
-    drawn per media type with tag chips that toggle, pagination and an empty
-    state. The URL is the state; classic parameter names.
-  - `FacetFilters.keywords` (several tags ANDed via repeated `keyword`), sent only
-    by the redesign. Hero photograph is now an `<img>` (`object-cover`, high
-    priority, fades in; missing → gradient).
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
   contributors included; without the administrators' pending-item permission (off by
-  default) a link shows published items only (`docs/decisions-family-sharing.md`). No screen to create links yet (PR 4: My
-  Space basket); links can only be made through `POST /api/my-shares`. Blocking hides
+  default) a link shows published items only (`docs/decisions-family-sharing.md`). Blocking hides
   links without deleting them (unblocking brings back those not revoked). No separate
   admin audit table: the last change is on the account (`sharing_updated_by/_at`).
   A tags link scans all the owner's items on each view (fine at today's sizes).
   Not yet seen in a browser.
-- **Personal space (PR #34):** no share-creation screen or basket yet (PR 4).
-  A contributor edits a pending item's words, not its category (the expert's) or
+- **My Space sharing (PR #36):** the selection lives in the page only (a reload
+  empties it); a link cannot be edited after creation (revoke and make a new one);
+  "Copy link" needs a secure context (the fallback selects the address). Not yet
+  seen in a browser, on a phone or with a screen reader.
+- **Personal space (PR #34):** A contributor edits a pending item's words, not its category (the expert's) or
   files; an approved item goes through comments/corrections. An item uploaded
   anonymously through `/upload` (no account) has no owner and appears in nobody's
   space. `attributed_user_id` of a published item is readable by anon, like
@@ -168,8 +173,10 @@ Updated: 23.12.2026 (PR #35)
 
 1. Apply `0052` (if not yet) and `0053`, deploy PR #35, and try it: as an
    administrator, block/unblock an account and grant a 7-day pending-item permission
-   on `/manage/accounts`; as an expert, create a link with `POST /api/my-shares`
-   (devtools) and open `/share/…` in a private window, then revoke it. Then PR 4: the My Space basket and share-creation screen.
+   on `/manage/accounts`; as a contributor, check pending items stay unshareable
+   until granted. Then deploy PR #36 and try every flow in My Space: one item, a basket
+   across two filters, tags with AND and OR, copy/open/revoke — in English and Hebrew,
+   on a phone and with a keyboard only; open each link in a private window.
 2. Apply `0051`, then try Advanced Upload end to end on production with a small
    Drive folder and a small local folder (organize, save from two browsers to see
    the 409 banner, publish, check `/review/upload-status`).

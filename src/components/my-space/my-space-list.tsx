@@ -1,21 +1,30 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertOctagon, ArrowUpRight, PencilLine, Search, UserRound } from 'lucide-react';
+import { AlertOctagon, ArrowUpRight, Ban, CheckSquare, Hourglass, PencilLine, Search, Share2, Square, Tags, UserRound } from 'lucide-react';
 import { FilePreview } from '@/components/file-preview';
 import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey } from '@/lib/i18n/labels';
 import { myItemState } from '@/lib/items/my-items';
 import { filterMyItems, rowTags, type StatusFilter } from '@/lib/items/my-space';
 import type { MyItem } from '@/lib/items/queries';
+import type { MyShareLink, MySharing } from '@/lib/sharing/client';
+import { notShareableReason, shareEligibility } from '@/lib/sharing/preview';
+import { MAX_SELECTION } from '@/lib/sharing/schema';
+import { formatDate } from '@/lib/utils';
 import { MyItemEditor } from './my-item-editor';
+import { ShareBasket } from './share-basket';
+import { ShareDialog, type ShareRequest } from './share-dialog';
 
 /**
  * The list on My Personal Space (0052): search, status and tag filters over
- * everything that belongs to the person, as cards. Built as three parts —
- * filters, cards, the editor — so the next PR can add a multi-select basket
- * and sharing on top without rewriting them.
+ * everything that belongs to the person, as cards — and, since PR 4 of 4,
+ * family sharing on top: a Share button per item, a selection kept across
+ * every filter in a basket, "Select all in view", and "Share by tags". What
+ * can be chosen follows the server's rules (src/lib/sharing/preview.ts):
+ * published items always; pending items only with the administrators'
+ * permission, as files only. A blocked account sees a notice instead.
  */
 const STATUSES: StatusFilter[] = ['all', 'approved', 'pending'];
 const STATE_STYLE = {
@@ -24,15 +33,77 @@ const STATE_STYLE = {
   declined: 'border border-[var(--color-control)] text-[var(--rd-text,#1f2937)]',
 } as const;
 
-export function MySpaceList({ items }: { items: MyItem[] }) {
+export function MySpaceList({ items, sharing, onShared }: {
+  items: MyItem[];
+  sharing: MySharing;
+  onShared: (link: MyShareLink) => void;
+}) {
   const t = useMessages();
   const id = useId();
+  const canShare = sharing.available && sharing.canShare;
+  const unapproved = canShare && sharing.canShareUnapproved;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [dialog, setDialog] = useState<ShareRequest | null>(null);
+  const [announce, setAnnounce] = useState('');
+  const selectAllRef = useRef<HTMLButtonElement>(null);
+  const basketHeadingRef = useRef<HTMLHeadingElement>(null);
   const [text, setText] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [tag, setTag] = useState('');
   const [editing, setEditing] = useState<MyItem | null>(null);
   const tags = [...new Set(items.flatMap(rowTags))].sort((a, b) => a.localeCompare(b));
   const shown = filterMyItems(items, { text, status, tag });
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const basket = selected.map((value) => byId.get(value)).filter((item): item is MyItem => Boolean(item));
+  const chosen = new Set(selected);
+  const shareableInView = canShare ? shown.filter((item) => shareEligibility(item, unapproved)) : [];
+  const allInViewSelected = shareableInView.length > 0 && shareableInView.every((item) => chosen.has(item.id));
+
+  function toggle(item: MyItem) {
+    if (chosen.has(item.id)) {
+      setSelected(selected.filter((value) => value !== item.id));
+      setAnnounce(t('myshare.announce.removed', { title: item.title, count: selected.length - 1 }));
+      return;
+    }
+    if (selected.length >= MAX_SELECTION) { setAnnounce(t('myshare.basket.full', { max: MAX_SELECTION })); return; }
+    setSelected([...selected, item.id]);
+    setAnnounce(t('myshare.announce.added', { title: item.title, count: selected.length + 1 }));
+  }
+
+  function selectAllInView() {
+    if (allInViewSelected) {
+      const out = new Set(shareableInView.map((item) => item.id));
+      const next = selected.filter((value) => !out.has(value));
+      setSelected(next);
+      setAnnounce(t('myshare.announce.deselectedView', { count: next.length }));
+      return;
+    }
+    const missing = shareableInView.filter((item) => !chosen.has(item.id)).map((item) => item.id);
+    const room = Math.max(0, MAX_SELECTION - selected.length);
+    const next = [...selected, ...missing.slice(0, room)];
+    setSelected(next);
+    setAnnounce(missing.length > room
+      ? t('myshare.announce.capped', { max: MAX_SELECTION, left: missing.length - room })
+      : t('myshare.announce.selectedView', { count: next.length }));
+  }
+
+  /** Focus somewhere that still exists once an entry, or the whole basket, is gone. */
+  function refocus(empty: boolean) {
+    requestAnimationFrame(() => (empty ? selectAllRef.current : basketHeadingRef.current)?.focus());
+  }
+
+  function removeFromBasket(item: MyItem) {
+    const next = selected.filter((value) => value !== item.id);
+    setSelected(next);
+    setAnnounce(t('myshare.announce.removed', { title: item.title, count: next.length }));
+    refocus(next.length === 0);
+  }
+
+  function clearBasket() {
+    setSelected([]);
+    setAnnounce(t('myshare.announce.cleared'));
+    refocus(true);
+  }
 
   return (
     <section aria-labelledby={`${id}-heading`} className="mt-10">
@@ -64,6 +135,39 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
         </div>
       </div>
       <p role="status" aria-live="polite" className="mt-3 text-[var(--rd-muted)]">{t('my.showing', { shown: shown.length, total: items.length })}</p>
+      <p aria-live="polite" className="sr-only">{announce}</p>
+
+      {sharing.available && sharing.sharingBlocked && (
+        <div data-sharing-blocked className="mt-4 flex items-start gap-3 rounded-xl border border-[var(--color-control)] bg-[var(--rd-tint)] p-4 text-[var(--rd-text)]">
+          <Ban size={20} className="mt-0.5 shrink-0 text-[var(--rd-indigo)]" aria-hidden />
+          <p><strong className="font-medium text-[var(--rd-indigo)]">{t('myshare.blocked.title')}</strong> {t('myshare.blocked.body')}</p>
+        </div>
+      )}
+      {unapproved && (
+        <p data-files-only-note className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--rd-gold)]/60 bg-[var(--rd-tint)] p-3 text-[var(--rd-text)]">
+          <Hourglass size={18} className="mt-0.5 shrink-0 text-[var(--rd-indigo)]" aria-hidden />
+          <span>
+            {t('myshare.permission.note')}
+            {sharing.unapprovedSharingMode === 'temporary' && sharing.unapprovedSharingExpiresAt && (
+              <> <strong className="font-medium">{t('myshare.permission.until', { date: formatDate(sharing.unapprovedSharingExpiresAt) })}</strong></>
+            )}
+          </span>
+        </p>
+      )}
+      {canShare && items.length > 0 && (
+        <div role="group" aria-label={t('myshare.toolbar')} className="mt-4 flex flex-wrap items-center gap-2">
+          <button ref={selectAllRef} type="button" onClick={selectAllInView} disabled={!shareableInView.length}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)] disabled:opacity-50">
+            {allInViewSelected ? <Square size={16} aria-hidden /> : <CheckSquare size={16} aria-hidden />}
+            {t(allInViewSelected ? 'myshare.deselectAll' : 'myshare.selectAll')}
+          </button>
+          <button type="button" onClick={() => setDialog({ mode: 'tags', items, initialTag: tag || undefined })}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
+            <Tags size={16} aria-hidden />{t('myshare.byTags')}
+          </button>
+          <span className="text-sm text-[var(--rd-muted)]">{t('myshare.selectedCount', { count: basket.length })}</span>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--rd-gold)] bg-[var(--rd-tint)] p-10 text-center">
@@ -71,10 +175,14 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
           <Link href="/upload" className="rd-cta mt-4 inline-flex min-h-11 items-center rounded-full px-6 font-medium">{t('nav.contribute')}</Link>
         </div>
       ) : (
-        <ul className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={basket.length ? 'mt-5 pb-40 lg:grid lg:grid-cols-[1fr_20rem] lg:items-start lg:gap-6 lg:pb-0' : 'mt-5'}>
+        <ul className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${basket.length ? 'xl:grid-cols-2' : 'xl:grid-cols-3'}`}>
           {shown.map((item) => {
             const state = myItemState(item.status);
             const linked = state === 'approved' && item.access === 'public';
+            const eligibility = canShare ? shareEligibility(item, unapproved) : null;
+            const reason = canShare ? notShareableReason(item, unapproved) : null;
+            const hintId = `${id}-${item.id}-share-hint`;
             return (
               <li key={item.id}>
                 <article className="flex h-full flex-col overflow-hidden rounded-xl border border-[var(--color-rule)] bg-[var(--rd-card)] shadow-sm">
@@ -82,6 +190,17 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
                     <span className="block h-full w-full overflow-hidden rounded-lg"><FilePreview file={item.file} alt={item.title} still /></span>
                   </div>
                   <div className="flex flex-1 flex-col gap-2.5 p-4">
+                    {canShare && reason !== 'declined' && (
+                      <div className="flex flex-wrap items-center gap-x-3">
+                        <label className={`inline-flex min-h-11 items-center gap-2 font-medium ${eligibility ? 'cursor-pointer text-[var(--rd-indigo)]' : 'text-[var(--rd-muted)]'}`}>
+                          <input type="checkbox" checked={chosen.has(item.id)} disabled={!eligibility} onChange={() => toggle(item)}
+                            aria-describedby={eligibility ? undefined : hintId} className="h-5 w-5 accent-[#b8500e]" />
+                          {t('myshare.select')}<span className="sr-only">: {item.title}</span>
+                        </label>
+                        {!eligibility && <span id={hintId} className="text-sm text-[var(--rd-muted)]">{t(reason === 'private' ? 'myshare.hint.private' : 'myshare.hint.pending')}</span>}
+                        {eligibility === 'files-only' && <span className="text-sm text-[#9a420b]">{t('myshare.hint.filesOnly')}</span>}
+                      </div>
+                    )}
                     <h3 dir="auto" className="text-lg font-medium leading-snug text-[var(--rd-indigo)]">{item.title}</h3>
                     <p className="flex flex-wrap items-center gap-2 text-xs font-medium">
                       <span className={`rounded-full px-2.5 py-1 ${STATE_STYLE[state]}`}>{t(`my.state.${state}` as 'my.state.pending')}</span>
@@ -100,7 +219,7 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
                         {rowTags(item).slice(0, 6).map((value) => <li key={value} dir="auto" className="rounded-full bg-[var(--rd-tint)] px-2.5 py-0.5 text-[var(--rd-text)]">{value}</li>)}
                       </ul>
                     )}
-                    <div className="mt-auto pt-2">
+                    <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-2">
                       {linked ? (
                         <Link href={`/portal/${item.id}`} className="inline-flex min-h-11 items-center gap-1.5 font-medium text-[var(--rd-saffron-hover)] underline underline-offset-4">
                           {t('my.view')}<ArrowUpRight size={16} className="rtl:-scale-x-100" aria-hidden /><span className="sr-only">: {item.title}</span>
@@ -113,6 +232,12 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
                       ) : (
                         <p className="text-sm text-[var(--rd-muted)]">{t(state === 'approved' ? 'my.approvedPrivate' : 'my.declinedNote')}</p>
                       )}
+                      {eligibility && (
+                        <button type="button" onClick={() => setDialog({ mode: 'single', item })}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-tint)]">
+                          <Share2 size={16} aria-hidden />{t('myshare.share')}<span className="sr-only">: {item.title}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -120,8 +245,20 @@ export function MySpaceList({ items }: { items: MyItem[] }) {
             );
           })}
         </ul>
+        {canShare && basket.length > 0 && (
+          <ShareBasket ref={basketHeadingRef} items={basket} canShareUnapproved={unapproved} max={MAX_SELECTION}
+            onRemove={removeFromBasket} onClear={clearBasket} onShare={() => setDialog({ mode: 'selection', items: basket })} />
+        )}
+        </div>
       )}
       {editing && <MyItemEditor item={editing} onClose={() => setEditing(null)} />}
+      {dialog && (
+        <ShareDialog request={dialog} canShareUnapproved={unapproved} onCreated={onShared}
+          onClose={({ clearSelection }) => {
+            setDialog(null);
+            if (clearSelection) { setSelected([]); setAnnounce(t('myshare.announce.cleared')); refocus(true); }
+          }} />
+      )}
     </section>
   );
 }

@@ -2,8 +2,9 @@ import 'server-only';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { readPages } from '@/lib/items/queries';
 import { isMigrationMissing } from '@/lib/batches/errors';
+import { UNAVAILABLE_SHARING, type MyShareLink, type MySharing } from './client';
 import {
-  isTokenShaped, newShareToken, resolveShare,
+  canCreateShareLinks, canShareUnapprovedItems, isTokenShaped, newShareToken, resolveShare,
   type ResolvedShare, type ShareLinkRow, type ShareSourceItem, type SharingProfile,
 } from './engine';
 
@@ -79,9 +80,28 @@ export async function readItemsForSharing(ids: string[]): Promise<ShareSourceIte
   return rows.map((row) => toSource(row));
 }
 
-export interface MyShareLink {
-  id: string; title: string | null; mode: ShareLinkRow['mode']; tagFilters: string[]; tagMatchMode: 'and' | 'or';
-  itemCount: number | null; createdAt: string; revokedAt: string | null; path: string;
+export type { MyShareLink } from './client';
+
+/**
+ * The signed-in person's sharing, as GET /api/my-shares answers it and as
+ * My Space renders it first. `available: false` when 0053 is not applied.
+ */
+export async function loadMySharing(profile: SharingProfile, now = new Date()): Promise<MySharing> {
+  try {
+    const links = await listMyShares(profile.id);
+    return {
+      available: true,
+      canShare: canCreateShareLinks(profile),
+      sharingBlocked: profile.sharing_blocked === true,
+      canShareUnapproved: canShareUnapprovedItems(profile, now),
+      unapprovedSharingMode: (profile.unapproved_sharing_mode as MySharing['unapprovedSharingMode']) ?? 'disabled',
+      unapprovedSharingExpiresAt: profile.unapproved_sharing_expires_at ?? null,
+      links,
+    };
+  } catch (error) {
+    if (isMigrationMissing(error)) return UNAVAILABLE_SHARING;
+    throw error;
+  }
 }
 
 /** The person's own links, newest first, active and revoked. */

@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { MySpaceList } from '@/components/my-space/my-space-list';
+import { MySpace } from '@/components/my-space/my-space';
 import { getMessages } from '@/lib/i18n';
 import { listMyItems } from '@/lib/items/queries';
 import { myCounts } from '@/lib/items/my-space';
+import { UNAVAILABLE_SHARING } from '@/lib/sharing/client';
+import { loadMySharing } from '@/lib/sharing/server';
 import { getCurrentProfile } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
@@ -18,12 +20,16 @@ export async function generateMetadata(): Promise<Metadata> {
  * what they uploaded, and what an expert uploaded for them (Collection
  * Upload attributed to them) — with its status, and, while pending, their own
  * edits and deletion requests. Any signed-in account; signed out → sign in.
- * RLS (items_owner_select) admits only their own rows.
+ * RLS (items_owner_select) admits only their own rows. Since PR 4 of 4 it
+ * also makes and manages family share links (0053): the capability and the
+ * links are read here once, then kept current in the browser.
  */
 export default async function MySpacePage() {
   const profile = await getCurrentProfile();
   if (!profile) redirect('/login?next=/my-space');
-  const [{ t }, items] = await Promise.all([getMessages(), listMyItems(profile.id)]);
+  const [{ t }, items, sharing] = await Promise.all([getMessages(), listMyItems(profile.id),
+    // Sharing never takes My Space down: unreadable → the calm "not available" note.
+    loadMySharing(profile).catch((error) => { console.error('[my-space] sharing', error); return UNAVAILABLE_SHARING; })]);
   const counts = myCounts(items);
   const name = profile.full_name?.trim() || profile.email;
   return (
@@ -39,7 +45,7 @@ export default async function MySpacePage() {
           </div>
         ))}
       </dl>
-      <MySpaceList items={items} />
+      <MySpace items={items} sharing={sharing} />
     </div>
   );
 }

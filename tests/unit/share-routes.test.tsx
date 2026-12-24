@@ -31,6 +31,16 @@ vi.mock('@/lib/supabase/server', () => ({ getCurrentProfile: async () => m.profi
 vi.mock('@/lib/sharing/server', () => ({
   readItemsForSharing: async (ids: string[]) => m.items.filter((item) => ids.includes(item.id as string)),
   createShareLink: m.create, revokeShareLink: m.revoke, revokeAllShareLinks: m.revokeAll, listMyShares: m.list,
+  // The real loader's shape, over the real rules.
+  loadMySharing: async (profile: Record<string, unknown>) => {
+    const engine = await import('@/lib/sharing/engine');
+    return {
+      available: true, canShare: engine.canCreateShareLinks(profile as never), sharingBlocked: profile.sharing_blocked === true,
+      canShareUnapproved: engine.canShareUnapprovedItems(profile as never, new Date()),
+      unapprovedSharingMode: profile.unapproved_sharing_mode ?? 'disabled', unapprovedSharingExpiresAt: profile.unapproved_sharing_expires_at ?? null,
+      links: await m.list(),
+    };
+  },
 }));
 vi.mock('@/lib/vocabulary/mutations', () => ({ setAccountSharing: m.setSharing }));
 const refresh = vi.hoisted(() => vi.fn());
