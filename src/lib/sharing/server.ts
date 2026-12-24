@@ -15,7 +15,7 @@ import {
  * which re-checks ownership and redacts every unpublished item.
  */
 
-const ITEM_COLUMNS = 'id, status, access, category, deleted_at, uploaded_by, attributed_user_id, title, period, origin_place, keywords, contributor_keywords, created_at, item_files(id, mime_type, position, preview_path, storage_path)';
+const ITEM_COLUMNS = 'id, status, access, category, deleted_at, uploaded_by, attributed_user_id, title, period, origin_place, keywords, contributor_keywords, created_at, item_files(*)';
 type ItemRow = Omit<ShareSourceItem, 'files' | 'sort_order'> & { item_files: ShareSourceItem['files'] | null };
 
 const toSource = (row: ItemRow, sortOrder?: number): ShareSourceItem => {

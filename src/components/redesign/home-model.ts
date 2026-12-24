@@ -15,12 +15,13 @@ export interface ShowcaseEntry<T extends { file: ItemFile | null }> {
   items: T[];
 }
 
-/** The first record with a still picture (an image, or a video with a made poster). */
+/** The first record with a still picture: an image, or a video or PDF with a made poster (0056). */
 export function pickCover<T extends { file: ItemFile | null }>(items: T[]): T | null {
   return items.find((item) => {
     if (!item.file) return false;
     const kind = fileKind(item.file.mime_type);
-    return kind === 'image' || (kind === 'video' && Boolean(item.file.preview_path));
+    return kind === 'image' || Boolean(item.file.thumbnail_path && (kind === 'video' || kind === 'pdf'))
+      || (kind === 'video' && Boolean(item.file.preview_path));
   }) ?? null;
 }
 

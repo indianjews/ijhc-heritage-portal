@@ -1,6 +1,7 @@
 /**
  * Builds what the phone scanner runs in: public/vendor/opencv.js and
- * public/vendor/scan-worker.js.
+ * public/vendor/scan-worker.js; and copies the PDF renderer's worker,
+ * public/vendor/pdf.worker.min.mjs (see the end of this file).
  *
  * ── why a worker ────────────────────────────────────────────────────────────
  *
@@ -100,4 +101,12 @@ self.onmessage = function (event) {
 };
 `;
 fs.writeFileSync(path.join(VENDOR, 'scan-worker.js'), worker);
-console.log('vendor: opencv.js, scan-worker.js');
+
+/*
+ * The PDF renderer's worker (24.12.2026), for the first-page posters drawn in
+ * the browser (src/lib/files/make-thumbnail.ts). Served from this origin, never
+ * a CDN, so the strict CSP (worker-src 'self') and closed networks keep it
+ * working. Copied from the installed pdfjs-dist, so it always matches it.
+ */
+fs.copyFileSync(path.join(ROOT, 'node_modules', 'pdfjs-dist', 'build', 'pdf.worker.min.mjs'), path.join(VENDOR, 'pdf.worker.min.mjs'));
+console.log('vendor: opencv.js, scan-worker.js, pdf.worker.min.mjs');

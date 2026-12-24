@@ -18,6 +18,8 @@ import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import { hashFile } from '@/lib/files/hash';
 import { uploadSignedFile } from '@/lib/files/upload';
+import { posterFor } from '@/lib/files/poster-on-upload';
+import type { ThumbnailClaim } from '@/lib/files/make-thumbnail';
 import { measureDuration } from '@/lib/files/measure';
 import { validateFile } from '@/lib/files/validate';
 import { cardErrors, isVideo, type CardErrorKey, type CardField } from '@/lib/items/bulk-upload';
@@ -82,7 +84,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
   const batchId = useRef<string | null>(null);
   // Rendered from state: the name is fixed once the batch exists.
   const [batchStarted, setBatchStarted] = useState(false);
-  const uploads = useRef(new Map<string, { path: string; grant: string; expiresAt: number; durationMs: number | null; mimeType: string }>());
+  // `thumbnail`: a poster the browser drew for a video or PDF (0056), or null.
+  const uploads = useRef(new Map<string, { path: string; grant: string; expiresAt: number; durationMs: number | null; mimeType: string; thumbnail?: ThumbnailClaim | null }>());
   // Duplicates (15.12.2026): each file's SHA-256, computed once; the names left out.
   const hashes = useRef(new Map<string, string>());
   const [checking, setChecking] = useState(false);
@@ -177,7 +180,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     if (!signed?.ok) throw new Error(signed?.error?.message ?? t('bulk.err.upload'));
     const { error } = await uploadSignedFile(signed.data.path, signed.data.token, entry.file);
     if (error) throw new Error(t('bulk.err.upload'));
-    const uploaded = { path: signed.data.path, grant: signed.data.grant, expiresAt: signed.data.expiresAt, durationMs: await measureDuration(entry.file), mimeType };
+    const uploaded = { path: signed.data.path, grant: signed.data.grant, expiresAt: signed.data.expiresAt, durationMs: await measureDuration(entry.file), mimeType,
+      thumbnail: await posterFor(entry.file, mimeType) };
     uploads.current.set(entry.id, uploaded);
     return uploaded;
   }
@@ -192,7 +196,8 @@ export function ArchiveUploadFlow({ consentVersion, expert, admin = false }: { c
     for (const entry of item.media) {
       const uploaded = await uploadFile(entry);
       files.push({ path: uploaded.path, grant: uploaded.grant, expiresAt: uploaded.expiresAt, fileName: entry.name,
-        mimeType: uploaded.mimeType, byteSize: entry.file.size, durationMs: uploaded.durationMs });
+        mimeType: uploaded.mimeType, byteSize: entry.file.size, durationMs: uploaded.durationMs,
+        ...(uploaded.thumbnail ? { thumbnail: uploaded.thumbnail } : {}) });
     }
     const response = await fetch('/api/items/archive-upload', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

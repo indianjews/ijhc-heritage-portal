@@ -87,7 +87,8 @@ describe('/review list view', () => {
     const source = row.querySelector('[data-source-frame]') as HTMLElement;
     expect(source.lastElementChild!.textContent).toBe('—Not recorded');
     expect(within(source).getByText('—')).toHaveAttribute('aria-hidden');
-    expect(row.querySelector('.line-clamp-2')).toBeNull();
+    // No summary paragraph (the cover card's own label, a span, may clamp).
+    expect(row.querySelector('p.line-clamp-2')).toBeNull();
     expect(row.querySelector('[data-summary-frame]')).toBeNull();
   });
   it('grid view: no confidence, but the summary and source frames as in the list', () => {

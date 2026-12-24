@@ -1,3 +1,5 @@
+import { ThumbnailClaimBody } from '@/lib/files/thumbnails';
+import { grantedThumbnail } from '@/lib/files/thumbnails-server';
 import { ownDuplicateRefusalBody } from '@/lib/files/own-duplicates';
 import { ensureKeywords } from '@/lib/vocabulary/mutations';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
@@ -140,6 +142,8 @@ const Body = z.object({
         height: z.number().int().positive().nullable().optional(),
         durationMs: z.number().int().positive().nullable().optional(),
         previewPath: z.string().max(500).nullable().optional(),
+        /** A browser-made poster of a video or PDF (0056); checked by grant, then read back. */
+        thumbnail: ThumbnailClaimBody.optional(),
         analysis: Analysis.nullable(),
         analysisError: z.string().max(500).nullable().optional(),
         /** Sent on before the reading finished; read in the background (0032). */
@@ -246,6 +250,7 @@ export async function POST(request: NextRequest) {
           height: file.height ?? null,
           durationMs: file.durationMs ?? null,
           previewPath: file.previewPath ?? null,
+          thumbnailPath: grantedThumbnail(file.thumbnail),
           analysis: file.analysis as never,
           analysisError: file.analysisError ?? null,
           analysisPending: !file.analysis && file.analysisPending === true,

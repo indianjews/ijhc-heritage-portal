@@ -6,6 +6,8 @@ Each entry is at most 2 lines, in this format:
 When this file reaches 30 entries, the oldest 10 are folded into one paragraph
 in `docs/MILESTONES.md` (see `CLAUDE.md`).
 
+- **PR #41 (My Space: no tag editing; deactivate, renew or delete share links):** `PATCH /api/my-items/[id]` refuses `tags` (strict, 400) and never writes keywords, so existing tags stay; share links can be deactivated (`DELETE`, renewable with `PATCH {action:'renew'}`, 403 when blocked) or deleted permanently (`DELETE ?permanent=true`, items cascade).
+  **Guardrail / Do NOT:** let contributors edit tags after upload; show pictures of a deactivated link; resolve a link whose `revoked_at` is set.
 - **PR #40 (homepage spacing, arrows below the categories, six compact recent items):** `/` tightened at every section boundary; the category arrows moved below the strip (writing-end side, 44 px, disabled at each edge, right direction in RTL and LTR); Recently Added shows 6 compact cards in one row from `lg`; banner photographs `sea.jpeg` / `village.jpeg` re-encoded to 1920×1080 (≤ 450 KB) and named "Coast"/"חוף הים", "Village"/"כפר".
   **Guardrail / Do NOT:** commit multi-megabyte photographs to `public/images/` (re-encode to ~1920 px first); put the arrows back above the strip or let them scroll the wrong way in RTL.
 - **PR #39 (Rubik + Assistant, calmer search bar, upload buttons):** Hebrew type is Rubik (headings) + Assistant (text) under `html:lang(he)`; My Space search bar opens/closes over 500 ms (none under reduced motion); "Upload item" and, for archive uploaders, "Collection upload" in My Space; My Space and banner searches match every stored language (`item_translations`, `keyword_translations`).

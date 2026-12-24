@@ -1,5 +1,8 @@
 'use client';
 
+import { posterFor } from '@/lib/files/poster-on-upload';
+import type { ThumbnailClaim } from '@/lib/files/make-thumbnail';
+
 import { CollectorFields } from '@/components/collector-fields';
 import { requestUploadSignature } from '@/lib/files/request-signature';
 import { uploadSignBody } from '@/lib/files/hash';
@@ -92,6 +95,8 @@ interface Analysed {
   checksum?: string;
   /** This signed-in user uploaded the same bytes before (from /api/uploads/sign). Never blocks. */
   duplicate?: DuplicateHint;
+  /** A poster the browser drew for a video or PDF (0056), or null. Best effort. */
+  thumbnail?: ThumbnailClaim | null;
 }
 
 type Grouping = 'one' | 'separate';
@@ -552,9 +557,13 @@ export function UploadFlow({
       fallback: { mimeType: file.type || 'application/octet-stream', byteSize: Math.max(1, file.size) },
     });
 
+    // A video's opening frame or a PDF's first page (0056), drawn here and sent
+    // beside the file. Best effort: null on any failure, and the upload goes on.
+    const thumbnail = await posterFor(file);
+
     // The browser already drew a thumbnail for a format it can draw; keep it,
     // so nothing flickers while the signed rendition URL loads.
-    return { ...analysed, previewUrl: analysed.previewUrl ?? picked.previewUrl, checksum: signBody.checksum, duplicate: signed.data.duplicate ?? null };
+    return { ...analysed, previewUrl: analysed.previewUrl ?? picked.previewUrl, checksum: signBody.checksum, duplicate: signed.data.duplicate ?? null, thumbnail };
   }
 
   async function runAnalysis(withoutWaiting = false) {
@@ -784,6 +793,7 @@ export function UploadFlow({
               height: entry.metadata.height ?? null,
               durationMs: entry.durationMs,
               previewPath: entry.previewPath,
+              thumbnail: entry.thumbnail ?? undefined,
               analysis: entry.analysis,
               analysisError: entry.analysisError,
               analysisPending: entry.pending === true,
@@ -925,6 +935,7 @@ export function UploadFlow({
               height: entry.metadata.height ?? null,
               durationMs: entry.durationMs,
               previewPath: entry.previewPath,
+              thumbnail: entry.thumbnail ?? undefined,
               analysis: entry.analysis,
               analysisError: entry.analysisError,
               corrected: correctionOf(entry.analysis, drafts[entry.id]?.reading),

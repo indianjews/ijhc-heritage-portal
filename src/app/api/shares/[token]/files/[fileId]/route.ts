@@ -22,7 +22,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
     const share = await loadShare(token);
     const file = share?.fileIndex.get(fileId);
     if (!file) return notFound();
-    const path = request.nextUrl.searchParams.has('rendition') && file.previewPath ? file.previewPath : file.storagePath;
+    // ?poster (0056): the video's or PDF's still, under the same link checks; 404 when there is none.
+    const wantsPoster = request.nextUrl.searchParams.has('poster');
+    if (wantsPoster && !file.thumbnailPath) return notFound();
+    const path = wantsPoster ? file.thumbnailPath! : request.nextUrl.searchParams.has('rendition') && file.previewPath ? file.previewPath : file.storagePath;
     const { data, error } = await createAdminSupabase().storage.from('heritage').createSignedUrl(path, SIGNED_SECONDS);
     if (error || !data) return notFound();
     return NextResponse.redirect(data.signedUrl, { status: 302, headers: PRIVATE });

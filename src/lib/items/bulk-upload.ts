@@ -1,3 +1,4 @@
+import { ThumbnailClaimBody } from '@/lib/files/thumbnails';
 import { z } from 'zod';
 import { youtubeVideoId } from '@/lib/links/youtube';
 import { ALLOWED_MIME_TYPES, fileKind, validateFile } from '@/lib/files/validate';
@@ -97,6 +98,8 @@ export const BulkFile = z.object({
   byteSize: z.number().int().positive(),
   /** Measured in the browser for audio/video only; images are measured from the bytes on the server. */
   durationMs: z.number().int().positive().nullable().optional(),
+  /** A browser-made poster of a video or PDF (0056); checked by grant, then read back. */
+  thumbnail: ThumbnailClaimBody.optional(),
 });
 
 /** One item, as the route receives it. */

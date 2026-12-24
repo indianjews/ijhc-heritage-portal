@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useMessages } from '@/lib/i18n/provider';
+import { MediaBadge, MediaCover } from '@/components/file-preview';
 import type { SharedFile } from '@/lib/sharing/engine';
 
 /**
@@ -37,8 +38,16 @@ export function ShareMedia({ token, files, label }: { token: string; files: Shar
           <img src={src} alt={name} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-contain" />
         )}
         {kind === 'audio' && <audio src={src} controls preload="none" aria-label={name} className="w-4/5" />}
-        {kind === 'video' && <video src={src} controls preload="metadata" aria-label={name} className="h-full w-full bg-[#1b2a4a]" />}
-        {kind === 'other' && <span className="flex flex-col items-center gap-2 text-[var(--rd-muted)]"><FileText size={32} aria-hidden />{t('share.fileCard')}</span>}
+        {kind === 'video' && <video src={src} controls preload={file.hasPoster ? 'none' : 'metadata'} poster={file.hasPoster ? `${original}?poster` : undefined} aria-label={name} className="h-full w-full bg-[#1b2a4a]" />}
+        {kind === 'other' && file.hasPoster && (
+          // A PDF's first page (0056), under the link's own checks; "Open the file" below opens it.
+          <span className="relative block h-full w-full bg-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${original}?poster`} alt={name} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-contain" />
+            <MediaBadge kind="pdf" label="PDF" />
+          </span>
+        )}
+        {kind === 'other' && !file.hasPoster && <MediaCover kind={file.mimeType === 'application/pdf' ? 'pdf' : 'document'} label={t(file.mimeType === 'application/pdf' ? 'file.pdf' : 'share.fileCard')} />}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {files.length > 1 && (

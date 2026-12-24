@@ -1,6 +1,7 @@
 'use client';
 
-import { FileText, Music, Play, Video } from 'lucide-react';
+import { AudioLines, File as FileIcon, FileText, Film, Music, Play } from 'lucide-react';
+import { posterUrl } from '@/lib/files/thumbnails';
 import { usePublicMedia } from '@/components/public-media';
 import { PlayableVideo } from '@/components/playable-video';
 import { fileKind } from '@/lib/files/validate';
@@ -41,8 +42,9 @@ export function FilePreview({
   const t = useMessages();
   const media = usePublicMedia();
   if (!file) {
-    return <Placeholder icon={<FileText size={22} />} label={t('file.none')} className={className} />;
+    return <MediaCover kind="document" label={t('file.none')} className={className} />;
   }
+  const poster = file.thumbnail_path ? posterUrl(file.id) : null;
 
   const kind = fileKind(file.mime_type);
   const src = fileUrl(file.id);
@@ -65,6 +67,8 @@ export function FilePreview({
   }
 
   if (kind === 'audio') {
+    // A tile: a cover, never a player the size of a postcard (24.12.2026).
+    if (still) return <MediaCover kind="audio" label={t('cover.audio')} className={className} />;
     return (
       <div className={cn('flex h-full w-full flex-col justify-center gap-3 bg-paper-2 p-6', className)}>
         <Music size={22} className="text-muted" aria-hidden />
@@ -91,9 +95,14 @@ export function FilePreview({
        * stripe and the title still identify the record, and the recording plays
        * on the record's own page, where somebody asked for it.
        */
+      // No poster at all: the museum cover, never an empty grey box (24.12.2026).
+      if (!poster && !file.preview_path) return <MediaCover kind="video" label={t('cover.video')} className={className} />;
       return (
-        <span className={cn('relative block h-full w-full overflow-hidden bg-surface-2', className)}>
-          {file.preview_path && (
+        <span data-poster="video" className={cn('relative block h-full w-full overflow-hidden bg-surface-2', className)}>
+          {poster ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img {...media.props} src={poster} alt="" loading="lazy" className="h-full w-full object-cover" />
+          ) : file.preview_path && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               {...media.props}
@@ -110,6 +119,7 @@ export function FilePreview({
               <Play size={26} fill="currentColor" className="translate-x-[2px]" aria-hidden />
             </span>
           </span>
+          <MediaBadge kind="video" label={t('cover.badgeVideo')} />
         </span>
       );
     }
@@ -117,7 +127,7 @@ export function FilePreview({
     return (
       <PlayableVideo
         src={src}
-        poster={file.preview_path ? thumbUrl(file) : null}
+        poster={poster ?? (file.preview_path ? thumbUrl(file) : null)}
         label={`${t('file.play')}: ${alt}`}
         name={alt}
         className={cn('aspect-video w-full rounded-xl', className)}
@@ -128,63 +138,74 @@ export function FilePreview({
   // A captured web page. Named for what it is rather than by its MIME type,
   // because "text/plain" tells a volunteer nothing about what they are holding.
   if (kind === 'text') {
-    return (
-      <Placeholder
-        icon={<FileText size={22} />}
-        label={t('file.capturedPage')}
-        href={still ? undefined : src}
-        className={className}
-      />
-    );
+    return <MediaCover kind="document" label={t('file.capturedPage')} href={still ? undefined : src} className={className} />;
   }
 
   if (kind === 'pdf') {
-    return (
-      <Placeholder
-        icon={<FileText size={22} />}
-        label={t('file.pdf')}
-        href={still ? undefined : src}
-        className={className}
-      />
-    );
+    // Its first page, drawn at upload (0056), with a "PDF" mark; else the cover. Off a tile, it opens the PDF.
+    if (poster) {
+      const picture = (
+        <span data-poster="pdf" className={cn('relative block h-full w-full overflow-hidden bg-white', className)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img {...media.props} src={poster} alt={still ? '' : alt} loading={eager ? 'eager' : 'lazy'}
+            className={cn('h-full w-full', fit === 'cover' ? 'object-cover object-top' : 'object-contain')} />
+          <MediaBadge kind="pdf" label="PDF" />
+        </span>
+      );
+      return still ? picture : (
+        <a {...media.props} href={src} target="_blank" rel="noreferrer" className="block h-full w-full">
+          {picture}<span className="sr-only">{t('file.open')}: {alt} ({t('file.pdf')})</span>
+        </a>
+      );
+    }
+    return <MediaCover kind="pdf" label={t('file.pdf')} href={still ? undefined : src} className={className} />;
   }
 
-  return <Placeholder icon={<Video size={22} />} label={file.mime_type} href={still ? undefined : src} className={className} />;
+  return <MediaCover kind="document" label={t('cover.document')} href={still ? undefined : src} className={className} />;
 }
 
-function Placeholder({
-  icon,
-  label,
-  href,
-  className,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  href?: string;
-  className?: string;
-}) {
+export type CoverKind = 'audio' | 'video' | 'pdf' | 'document';
+const COVER_ICON = { audio: AudioLines, video: Film, pdf: FileText, document: FileIcon } as const;
+
+/**
+ * The museum cover (24.12.2026): what a tile shows when a file has no picture
+ * — an audio recording, a text, a video or PDF with no poster yet — instead of
+ * a blank grey box. Parchment, a gold frame and a faint arch, an indigo medal
+ * with the medium's icon, and the medium named in words. The same everywhere
+ * (fixed colours, not the page's theme). Indigo on parchment 12.4:1, the
+ * icon parchment on indigo 12.4:1, the "Open" link 5.5:1; the gold frame is
+ * decoration only (never text, never a control's edge). It scales from the
+ * home page's six-up row to a record page.
+ */
+export function MediaCover({ kind, label, href, className }: { kind: CoverKind; label: string; href?: string; className?: string }) {
   const t = useMessages();
   const media = usePublicMedia();
+  const Icon = COVER_ICON[kind];
   const content = (
     <>
-      <span className="text-muted" aria-hidden>
-        {icon}
+      <span aria-hidden className="pointer-events-none absolute inset-1.5 rounded-[inherit] border border-[#c59b27]/80" />
+      <span aria-hidden className="pointer-events-none absolute inset-x-[18%] top-3 bottom-1.5 rounded-t-full border border-b-0 border-[#1b2a4a]/15" />
+      <span aria-hidden className="relative flex aspect-square w-[34%] max-w-16 min-w-9 items-center justify-center rounded-full bg-[#1b2a4a] text-[#f5efe6] shadow-sm ring-2 ring-[#c59b27]/70">
+        <Icon className="h-1/2 w-1/2" strokeWidth={1.75} />
       </span>
-      <span className="eyebrow">{label}</span>
-      {href && <span className="text-xs text-accent underline underline-offset-2">{t('file.open')}</span>}
+      <span className="relative line-clamp-2 max-w-full px-2 text-xs leading-snug font-medium break-words sm:text-sm">{label}</span>
+      {href && <span className="relative text-xs text-[#9e4609] underline underline-offset-2">{t('file.open')}</span>}
     </>
   );
-
-  const classes = cn(
-    'flex h-full w-full flex-col items-center justify-center gap-2 bg-paper-2 p-6 text-center',
-    className,
-  );
-
+  const classes = cn('relative flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden bg-[#f5efe6] p-3 text-center text-[#1b2a4a]', className);
   return href ? (
-    <a {...media.props} href={href} target="_blank" rel="noreferrer" className={cn(classes, 'hover:bg-paper-3')}>
-      {content}
-    </a>
+    <a {...media.props} href={href} target="_blank" rel="noreferrer" data-media-cover={kind} className={cn(classes, 'hover:bg-[#efe6d6]')}>{content}</a>
   ) : (
-    <div {...media.props} className={classes}>{content}</div>
+    <span {...media.props} data-media-cover={kind} className={classes}>{content}</span>
+  );
+}
+
+/** "Video" / "PDF" on a made poster, so a still never reads as a photograph. White on indigo 14.2:1. */
+export function MediaBadge({ kind, label }: { kind: 'video' | 'pdf'; label: string }) {
+  return (
+    <span data-media-badge={kind} className="absolute start-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#1b2a4a] px-2 py-0.5 text-xs font-semibold text-white shadow-sm">
+      {kind === 'video' ? <Play size={11} fill="currentColor" aria-hidden /> : <FileText size={11} aria-hidden />}
+      {label}
+    </span>
   );
 }

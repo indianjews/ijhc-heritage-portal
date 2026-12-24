@@ -1,7 +1,8 @@
 'use client';
 
 import { FileText, Play } from 'lucide-react';
-import { FilePreview } from '@/components/file-preview';
+import { FilePreview, MediaBadge } from '@/components/file-preview';
+import { posterUrl } from '@/lib/files/thumbnails';
 import { usePublicMedia } from '@/components/public-media';
 import { thumbUrl } from '@/lib/files/urls';
 import type { ItemFile } from '@/lib/types';
@@ -20,6 +21,16 @@ export function ResultMedia({ file, kind, title, seed }: { file: ItemFile | null
   const media = usePublicMedia();
   if (kind === 'audio') return <AudioWave seed={seed} />;
   if (kind === 'document') {
+    // A PDF's first page drawn at upload (0056), with its "PDF" mark.
+    if (file?.thumbnail_path) {
+      return (
+        <span className="relative flex h-full w-full items-center justify-center bg-[var(--rd-tint)] p-3" data-media="document">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img {...media.props} src={posterUrl(file.id)} alt={title} loading="lazy" className="h-full w-auto max-w-full rounded-sm border border-[var(--rd-gold)]/60 bg-white object-contain shadow-sm" />
+          <MediaBadge kind="pdf" label="PDF" />
+        </span>
+      );
+    }
     if (file?.preview_path) {
       return (
         <span className="flex h-full w-full items-center justify-center bg-[var(--rd-tint)] p-3" data-media="document">

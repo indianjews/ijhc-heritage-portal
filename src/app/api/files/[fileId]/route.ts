@@ -32,7 +32,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ fil
 
     const { data: file, error } = await admin
       .from('item_files')
-      .select('item_id, storage_path, preview_path, mime_type, checksum, items(status, access, deleted_at, collector_name, source)')
+      .select('*, items(status, access, deleted_at, collector_name, source)')
       .eq('id', fileId)
       .maybeSingle();
 
@@ -86,6 +86,23 @@ export async function GET(request: NextRequest, context: { params: Promise<{ fil
     // database.
     if (item?.deleted_at && !(await getCurrentAdmin())) {
       return fail(403, 'forbidden', 'This file is not publicly available.');
+    }
+
+    /*
+     * ?poster (0056): the browser-made still of a video or PDF, for everyone
+     * who passed the checks above — the parent file's own rules, nothing
+     * looser. Unlike ?rendition, experts get the poster too: it goes in an
+     * <img>, and the master of a video is not an image. No poster, 404.
+     */
+    if (request.nextUrl.searchParams.has('poster')) {
+      const poster = (file as { thumbnail_path?: string | null }).thumbnail_path;
+      if (!poster) return fail(404, 'not_found', t('err.fileNotFound'));
+      const { data: signedPoster, error: posterError } = await admin.storage.from('heritage').createSignedUrl(poster, SIGNED_URL_TTL_SECONDS);
+      if (posterError || !signedPoster) return fail(502, 'storage_unavailable', t('err.fileNotOpened'));
+      return NextResponse.redirect(signedPoster.signedUrl, {
+        status: 307,
+        headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie, Authorization' },
+      });
     }
 
     // Experts always receive the master, even when a UI requests a derivative.
