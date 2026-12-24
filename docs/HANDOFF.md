@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #50)
 ## Current status
 
 - **`master`:** PRs #18–#49 are merged. The next PR (`features/archive-upload-layout`: a tidier
-  Collection Upload and staging drafts split by role; migration **0058**) is not opened yet.
+  Collection Upload and staging drafts split by role; migration **0058**) is open as PR #50.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -43,7 +43,7 @@ Updated: 24.12.2026 (PR #50)
 
 ## Last 5 PRs
 
-- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)** *(not opened yet)*
+- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)** *(open)*
   - `/archive-upload`: no intro under the h1; ONE "Add files" window (experts: two pressed buttons —
     this device / a Google Drive link — both panels mounted, `#drive-import` opens Drive); the year and
     "Date unknown" on one row; the compact attribution beside the consent (2 columns from md); the
