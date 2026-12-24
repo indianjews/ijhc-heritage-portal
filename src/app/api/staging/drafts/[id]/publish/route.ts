@@ -29,7 +29,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const parsed = PublishBody.safeParse(await readJson(request));
     if (!parsed.success) return invalid(parsed.error);
 
-    const outcome = await publishDraft({ draftId: id, expectedVersion: parsed.data.expectedVersion, publisher: { id: actor.id }, language: language.code });
+    const outcome = await publishDraft({ draftId: id, expectedVersion: parsed.data.expectedVersion, publisher: { id: actor.id, staff: actor.staff }, language: language.code });
     if (outcome.ok) {
       return ok({ status: outcome.status, batchId: outcome.batchId, done: outcome.done, failed: outcome.failed, remaining: outcome.remaining });
     }

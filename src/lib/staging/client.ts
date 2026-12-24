@@ -31,7 +31,7 @@ export interface DraftPayload {
   effective: Record<string, Effective>;
   /** The donor the draft is uploaded for (0052), with a name to show. */
   attribution?: { id: string; name: string | null; email: string } | null;
-  vocabulary: { categories: string[]; terms: { id: string; term: string; variants: string[] }[] };
+  vocabulary: { categories: string[]; terms: { id: string; term: string; variants: string[]; labels?: Partial<Record<string, string>> }[] };
 }
 
 export interface ConflictInfo {

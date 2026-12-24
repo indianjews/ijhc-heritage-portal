@@ -163,15 +163,25 @@ src/app/                      pages and API routes (App Router)
                               (PATCH with expectedVersion), Batch details (dialog, "incomplete" badge),
                               Publish, Delete. 409 → an alert naming who saved last and when, edits locked,
                               "Reload latest version". Three panes (one at a time below `lg`, picked by
-                              aria-pressed buttons): tree-pane.tsx (nested lists with disclosure buttons, not
-                              an ARIA tree; a toolbar for the selected row: new folder/subfolder, rename,
-                              up/down, move (MoveDialog disables the folder and its descendants), exclude/
-                              restore, delete empty folder, split; checkboxes + a merge bar), preview-pane.tsx
-                              (signed Storage URL per page, cached until 30 s before expiry; image/PDF
-                              iframe/video/file card; pages, page order; copying and failed states; a folder's
-                              breadcrumb and counts), details-pane.tsx (note dir=auto, category with
-                              "Inherit", vocabulary-only TagChooser, exclude, and the live effective result
-                              from view.ts/tree.ts). Edits run through applyOperation in the browser and are
+                              aria-pressed buttons; from `lg` each pane is its own sticky, viewport-high box
+                              with `overflow-y-auto`, so scrolling the folders never hides the other two):
+                              tree-pane.tsx (nested lists with disclosure buttons, not an ARIA tree; a toolbar
+                              for the selected row: new folder/subfolder, rename, move (MoveDialog disables the
+                              folder and its descendants), exclude/restore, delete empty folder, split — no
+                              move up/down since PR #51, item order means nothing; checkboxes + a merge bar;
+                              arrow keys on a row, never in a field: ↓/↑ next/previous, ↑ stops at a folder's
+                              first item, toward the folder (→ rtl, ← ltr) closes it and returns to it, away on
+                              a folder opens it and goes to its first item; each move selects and
+                              scrollIntoView({block:'nearest'})), preview-pane.tsx (signed Storage URL per
+                              page, cached until 30 s before expiry; image/PDF iframe/video/audio/file card;
+                              "Enlarge" button in the frame's corner + double-click → a wide Modal ~90% of
+                              the screen with the player's controls; pages, page order; copying and failed
+                              states; a folder's breadcrumb and counts), details-pane.tsx (note dir=auto;
+                              category: "Inherit from parent / <the parent's category>" naming its folder, a
+                              separate "None (AI will decide)" = AI_DECIDES, then the categories; tags: any
+                              text in a combobox — similar existing terms in Hebrew and English from
+                              lib/vocabulary/similar.ts as you type, ↓/↑/Enter/Escape, "Add … as a new tag"
+                              and an Add button; exclude; and the live effective result from view.ts/tree.ts). Edits run through applyOperation in the browser and are
                               queued as operations (client.ts coalesce); the server re-applies them at save.
                               Publish loops POST …/publish until nothing remains; failures listed + Retry
   manage/                     admin: accounts (incl. the archive-upload window editor for pending
@@ -341,7 +351,11 @@ src/lib/
                               prompt.ts (the reading prompt, incl. the community-terms rule)
   fields/registry.ts          the catalogue tree (every field, its group, its type)
   translate/                  machine translation of record text into he/hi/mr/ml (render.ts = present())
-  vocabulary/                 keywords, variants, translations, candidates (AI or contributor)
+  vocabulary/                 keywords, variants, translations (load.ts also gives each term `labels`
+                              {he, en}), candidates (AI or contributor); similar.ts (PR #51, pure, browser):
+                              suggestTags — exact/prefix/contains/typo over every name and translation, plus
+                              curated bilingual concept groups (CONCEPTS: weddings, synagogue, prayer, Torah,
+                              family, music, food, festivals, Mumbai/Konkan/Cochin/Kolkata/Manipur…); no model
   mail/                       nodemailer + templates (receipt, published, notices, recovery, feedback)
   files/                      paths, validation, measuring, renditions, SHA-256 (hash.ts browser,
                               server-hash.ts server — the server one is the source of truth); posters (0056):
@@ -375,7 +389,9 @@ src/lib/
   staging/                    Advanced Archive Upload drafts (0051; UI in src/components/staging/): tree.ts (pure:
                               effectiveFor — text root→item, tag union, closest category, cascading exclusion;
                               applyOperation — move without cycles, reorder, merge, split, folders;
-                              validateTree), vocabulary.ts (categories and existing terms only), seed.ts (a
+                              validateTree; AI_DECIDES = "None — the AI decides", stops an inherited category,
+                              publishes none), vocabulary.ts (categories must be real or AI_DECIDES; known tags
+                              → preferred spelling, new tags KEPT as typed — PR #51), seed.ts (a
                               new draft from a local manifest or a Drive plan, archive-pairing rules),
                               schema.ts (bodies; metadataErrors), server.ts (load, create, confirm, save via
                               staging_save_draft, delete + Storage, preview, CSV rows), publish.ts

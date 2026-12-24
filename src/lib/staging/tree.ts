@@ -111,6 +111,15 @@ export function unionTags(lists: string[][]): string[] {
   return out;
 }
 
+/**
+ * A category value meaning "none: the AI reading decides" (stored in the same
+ * text column; never published). Unlike leaving it empty, it stops a
+ * category inherited from a folder above.
+ */
+export const AI_DECIDES = 'ai_decides';
+/** The category a node really has: AI_DECIDES and empty both mean none. */
+export const realCategory = (value: string | null | undefined): string | null => (value && value !== AI_DECIDES ? value : null);
+
 export interface Effective {
   text: string | null;
   tags: string[];
@@ -131,7 +140,8 @@ export function effectiveFor(tree: DraftTree, itemId: string): Effective {
   return {
     text: joinNotes(nodes.map((n) => n.noteText)),
     tags: unionTags(nodes.map((n) => n.tags)),
-    category,
+    // The closest one set wins; "AI decides" there means the item publishes with none.
+    category: realCategory(category),
     excluded: nodes.some((n) => n.excluded),
     folderPath: chain.map((f) => f.name).join('/'),
   };

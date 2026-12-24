@@ -13,6 +13,9 @@ import type { ItemCategory } from '@/lib/types';
 import { metadataErrors } from './schema';
 import { loadDraft, removeStagingObjects, type DraftRow } from './server';
 import { effectiveFor, type DraftTree, type StagingItem } from './tree';
+import { readVocabulary } from '@/lib/vocabulary/load';
+import { ensureKeywords } from '@/lib/vocabulary/mutations';
+import { isKnown, normaliseChosen, resolveTerms } from '@/lib/vocabulary/thesaurus';
 
 /**
  * Publishing a draft into the archive, in resumable steps.
@@ -49,7 +52,8 @@ const finished = (item: StagingItem) => item.publishStatus === 'published' || it
 export async function publishDraft(input: {
   draftId: string;
   expectedVersion: number;
-  publisher: { id: string };
+  /** `staff`: an expert or administrator — their new tags become vocabulary terms (as on /review). */
+  publisher: { id: string; staff?: boolean };
   language: string;
   now?: () => number;
   softLimitMs?: number;
@@ -91,6 +95,17 @@ export async function publishDraft(input: {
     if (error) throw error;
   }
 
+  // Free-text tags (PR #51). An expert's new ones join the vocabulary first, as
+  // their new terms do on /review (ensureKeywords); anyone else's stay their
+  // own words on the item and are proposed to the experts, never made terms.
+  let vocabulary = await readVocabulary();
+  const typed = [...new Set(included.flatMap((item) => effectiveFor(tree, item.id).tags))];
+  const fresh = typed.filter((tag) => !isKnown(vocabulary, tag));
+  if (fresh.length && input.publisher.staff) {
+    await ensureKeywords(fresh);
+    vocabulary = await readVocabulary();
+  }
+
   const meta = draft.metadata;
   let timedOut = false;
   for (const item of included) {
@@ -107,6 +122,9 @@ export async function publishDraft(input: {
     if (!claim?.length) continue; // another call has it, or it is done
 
     const effective = effectiveFor(tree, item.id);
+    const known = resolveTerms(vocabulary, effective.tags);
+    const proposed = input.publisher.staff ? [] : effective.tags.filter((tag) => !isKnown(vocabulary, tag));
+    const keywords = input.publisher.staff ? normaliseChosen(vocabulary, effective.tags) : known;
     const pages = tree.files.filter((f) => f.itemId === item.id && f.role === 'media' && f.copyStatus === 'ready')
       .sort((a, b) => a.sortOrder - b.sortOrder);
     if (!pages.length) {
@@ -138,7 +156,9 @@ export async function publishDraft(input: {
           source: null, sourceUrl: null, contributorEmail: null, contributorFullName: null,
           consentVersion: meta.consentVersion!,
           contributorDescription: effective.text,
-          contributorKeywords: [],
+          // A non-expert's new tags: their own words on the item, and suggestions for the experts.
+          contributorKeywords: proposed,
+          ...(proposed.length ? { suggestedKeywords: proposed } : {}),
           contributorFields: [],
           collectorName: meta.creditRequired ? meta.collectorName?.trim() || null : null,
           collectorCreditRequired: Boolean(meta.creditRequired),
@@ -147,7 +167,7 @@ export async function publishDraft(input: {
           folderPath: sanitizeFolderPath(effective.folderPath),
           skipDuplicateFiles: true,
           category: (effective.category as ItemCategory | null) ?? null,
-          keywords: effective.tags,
+          keywords,
           files,
         });
         await admin.from('staging_items').update({ publish_status: 'published', published_item_id: created.id }).eq('id', item.id);

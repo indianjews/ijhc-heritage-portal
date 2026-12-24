@@ -90,7 +90,12 @@ function fixture(over: { metadata?: DraftMetadata; copying?: boolean; status?: D
     effective: {},
     vocabulary: {
       categories: ['material_culture', 'documents', 'oral_histories', 'archive_recording'],
-      terms: [{ id: 't1', term: 'Wedding', variants: ['Marriage'] }, { id: 't2', term: 'Synagogue', variants: ['Shul'] }],
+      terms: [
+        { id: 't1', term: 'Wedding', variants: ['Marriage', 'חתונה'], labels: { he: 'חתונה', en: 'Wedding' } },
+        { id: 't2', term: 'Synagogue', variants: ['Shul', 'בית כנסת'] },
+        { id: 't3', term: 'Ketubah', variants: ['כתובה'], labels: { he: 'כתובה', en: 'Ketubah' } },
+        { id: 't4', term: 'Mumbai', variants: ['Bombay', 'מומבאי'] },
+      ],
     },
   };
 }
@@ -121,8 +126,8 @@ function stubServer(payload = fixture()) {
 const calls = (predicate: (url: string, method: string) => boolean) =>
   fetcher.mock.calls.filter(([url, init]) => predicate(url as string, (init as RequestInit | undefined)?.method ?? 'GET'));
 
-async function renderWorkbench(catalogue: Record<string, string> = en) {
-  render(<MessagesProvider catalogue={catalogue}><StagingWorkbench draftId={ID} consentVersion="v1" /></MessagesProvider>);
+async function renderWorkbench(catalogue: Record<string, string> = en, dir: 'ltr' | 'rtl' = 'ltr') {
+  render(<MessagesProvider catalogue={catalogue}><div dir={dir}><StagingWorkbench draftId={ID} consentVersion="v1" /></div></MessagesProvider>);
   await screen.findByRole('textbox', { name: catalogue['staging.workbench.draftTitle'] });
 }
 
@@ -132,7 +137,6 @@ const tool = (key: MessageKey) => within(within(pane('tree')).getByRole('group',
 function select(name: string) { fireEvent.click(treeRow(name)); }
 function expand(name: string) { fireEvent.click(within(pane('tree')).getByRole('button', { name: t('staging.tree.expand', { name }) })); }
 const effective = () => within(pane('details')).getByRole('region', { name: /publish|inherit/ });
-const visibleLabels = () => Array.from(pane('tree').querySelectorAll('button[aria-pressed] span[dir="auto"]')).map((el) => el.textContent);
 
 beforeEach(() => { m.push.mockReset(); m.redirect.mockClear(); m.notFound.mockClear(); m.volunteer = null; m.profile = null; m.uploader = null; m.creator = null; stubServer(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -259,12 +263,11 @@ describe('editing in three panes', () => {
 
     fireEvent.change(note, { target: { value: 'A letter from Bombay' } });
     fireEvent.change(within(details).getByRole('combobox', { name: t('staging.details.category') }), { target: { value: 'material_culture' } });
-    // Tags: vocabulary only — found by any spelling, kept by the preferred one.
-    fireEvent.change(within(details).getByRole('searchbox', { name: t('staging.details.searchTags') }), { target: { value: 'shul' } });
-    fireEvent.click(within(details).getByRole('button', { name: /Synagogue/ }));
-    fireEvent.change(within(details).getByRole('searchbox', { name: t('staging.details.searchTags') }), { target: { value: 'Zzz' } });
-    expect(within(details).getByText(t('staging.details.noMatch'))).toBeInTheDocument();
-    expect(within(details).queryByRole('button', { name: /Zzz/ })).toBeNull();
+    // Tags: a suggestion found by any spelling is kept by its preferred one.
+    const tags = within(details).getByRole('combobox', { name: t('staging.details.searchTags') });
+    fireEvent.change(tags, { target: { value: 'shul' } });
+    fireEvent.click(await within(details).findByRole('option', { name: /Synagogue/ }));
+    expect(tags).toHaveValue('');
 
     shown = within(effective());
     expect(shown.getByText('Levi family papers From the 1950s A letter from Bombay')).toBeInTheDocument();
@@ -283,7 +286,8 @@ describe('editing in three panes', () => {
     const details = pane('details');
     expect(within(details).getByRole('textbox', { name: t('staging.details.folderNote') })).toHaveAccessibleDescription(t('staging.details.folderNoteHint'));
     const category = within(details).getByRole('combobox', { name: t('staging.details.category') });
-    expect(within(category).getAllByRole('option')[0]).toHaveTextContent(t('staging.details.inherit'));
+    // A top folder: nothing above it to inherit; "None (AI will decide)" is a choice of its own.
+    expect(within(category).getAllByRole('option').map((o) => o.textContent).slice(0, 2)).toEqual([t('staging.details.inheritNothing'), t('staging.details.aiDecides')]);
     fireEvent.change(category, { target: { value: '' } });
     expect(within(effective()).getByText(t('staging.effective.noCategory'))).toBeInTheDocument();
   });
@@ -356,14 +360,12 @@ describe('tree operations', () => {
     expect(within(document.getElementById(weddings.getAttribute('aria-controls')!)!).getByRole('button', { name: /^Loose photo/ })).toBeInTheDocument();
   });
 
-  it('reorders items with Move up / Move down', async () => {
+  it('no Move up / Move down: item order has no meaning here', async () => {
     await renderWorkbench();
     expand('1950s');
-    expect(visibleLabels().indexOf('Ketubah')).toBeLessThan(visibleLabels().indexOf('Letter'));
     select('Ketubah');
-    expect(tool('staging.tree.up')).toBeDisabled();
-    fireEvent.click(tool('staging.tree.down'));
-    expect(visibleLabels().indexOf('Letter')).toBeLessThan(visibleLabels().indexOf('Ketubah'));
+    expect(within(pane('tree')).queryByRole('button', { name: /Move up|Move down/ })).toBeNull();
+    expect(within(pane('tree')).getByRole('group', { name: t('staging.tree.actions') }).textContent).not.toMatch(/up|down/i);
   });
 
   it('merges checked items, and splits a multi-page item (asking first when it has details)', async () => {
@@ -605,5 +607,226 @@ describe('layout and language', () => {
     expect(screen.getByRole('region', { name: HE['staging.pane.tree'] })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: HE['staging.publish.button'] })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: HE['staging.save'] })).toBeInTheDocument();
+  });
+});
+
+// ── PR #51: the three panes upgraded ─────────────────────────────────────────
+const HEB = { ...en, ...(he as Record<string, string>) };
+// Panes by their names in the catalogue on screen (Hebrew tests render Hebrew names).
+let ui: Record<string, string> = en;
+const paneIn = (key: 'tree' | 'preview' | 'details') => screen.getByRole('region', { name: ui[`staging.pane.${key}`] });
+const row = (name: string) => within(paneIn('tree')).getByRole('button', { name: new RegExp(`^${name}`) });
+const key = (target: Element, k: string) => fireEvent.keyDown(target, { key: k });
+
+describe('pane 1: folders and items by keyboard', () => {
+  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); ui = en; });
+
+  it.each([['ltr', 'ArrowLeft', 'ArrowRight'], ['rtl', 'ArrowRight', 'ArrowLeft']] as const)('%s: ↓ next, ↑ stops at a folder’s first item, toward the folder closes it, away opens it', async (dir, toward, away) => {
+    ui = dir === 'rtl' ? HEB : en;
+    await renderWorkbench(ui, dir);
+    const tr = (k: MessageKey, v?: Record<string, string>) => format((dir === 'rtl' ? HEB : en)[k], v);
+    fireEvent.click(within(paneIn('tree')).getByRole('button', { name: tr('staging.tree.expand', { name: '1950s' }) }));
+    row('Ketubah').focus();
+    fireEvent.click(row('Ketubah'));
+    // ↑ on the first item in 1950s: stays.
+    key(row('Ketubah'), 'ArrowUp');
+    expect(row('Ketubah')).toHaveFocus();
+    expect(row('Ketubah')).toHaveAttribute('aria-pressed', 'true');
+    // ↓: the next row is focused, selected, shown, and scrolled into view.
+    key(row('Ketubah'), 'ArrowDown');
+    await waitFor(() => expect(row('Letter')).toHaveFocus());
+    expect(row('Letter')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(paneIn('preview')).getByRole('heading', { level: 2 })).toHaveTextContent('Letter');
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    // Toward the folder: 1950s closes and its row is focused and selected.
+    key(row('Letter'), toward);
+    await waitFor(() => expect(row('1950s')).toHaveFocus());
+    expect(within(paneIn('tree')).getByRole('button', { name: tr('staging.tree.expand', { name: '1950s' }) })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(paneIn('tree')).queryByRole('button', { name: /^Letter/ })).toBeNull();
+    // Away from it: opens and goes straight to its first item.
+    key(row('1950s'), away);
+    await waitFor(() => expect(row('Ketubah')).toHaveFocus());
+    expect(row('Ketubah')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('on a folder row ↑ and ↓ move normally across folders; at the end ↓ stays', async () => {
+    await renderWorkbench();
+    row('1950s').focus();
+    key(row('1950s'), 'ArrowUp');
+    await waitFor(() => expect(row('Levi')).toHaveFocus());
+    row('Loose photo').focus();
+    key(row('Loose photo'), 'ArrowDown');
+    expect(row('Loose photo')).toHaveFocus();
+  });
+
+  it('never takes the arrow keys from a field: the note, a checkbox, the tag box', async () => {
+    await renderWorkbench();
+    expand('1950s');
+    select('Letter');
+    const note = within(pane('details')).getByRole('textbox', { name: t('staging.details.itemNote') });
+    key(note, 'ArrowDown'); key(note, 'ArrowUp');
+    const box = screen.getByRole('checkbox', { name: t('staging.tree.check', { name: 'Letter' }) });
+    key(box, 'ArrowDown');
+    const tags = within(pane('details')).getByRole('combobox', { name: t('staging.details.searchTags') });
+    key(tags, 'ArrowDown'); key(tags, 'ArrowLeft');
+    expect(row('Letter')).toHaveAttribute('aria-pressed', 'true');
+    expect(row('Ketubah')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('each pane is its own scrolling box on wide screens (sticky, viewport-high); one pane at a time below', async () => {
+    await renderWorkbench();
+    for (const which of ['tree', 'preview', 'details'] as const) {
+      const box = pane(which);
+      expect(box.className).toMatch(/lg:overflow-y-auto/);
+      expect(box.className).toMatch(/lg:sticky/);
+      expect(box.className).toMatch(/lg:max-h-\[calc\(100dvh-2rem\)\]/);
+    }
+    expect(pane('preview').className).toMatch(/hidden lg:block/);
+    expect(screen.getByText(t('staging.tree.keysHint'))).toBeInTheDocument();
+  });
+});
+
+describe('pane 2: an enlarged view of any page', () => {
+  it('an image: the Enlarge button opens a wide dialog; Escape closes it and focus returns', async () => {
+    await renderWorkbench();
+    expand('1950s');
+    select('Ketubah');
+    await within(pane('preview')).findByRole('img', { name: 'ketubah-1.jpg' });
+    const enlarge = within(pane('preview')).getByRole('button', { name: t('staging.preview.enlargeNamed', { name: 'ketubah-1.jpg' }) });
+    expect(enlarge).toHaveAttribute('title', t('staging.preview.enlarge'));
+    expect(enlarge.className).toMatch(/min-h-11/);
+    enlarge.focus();
+    fireEvent.click(enlarge);
+    const dialog = screen.getByRole('dialog', { name: 'ketubah-1.jpg' });
+    expect(dialog).toHaveAttribute('data-modal-size', 'wide');
+    expect(within(dialog).getByRole('img', { name: 'ketubah-1.jpg' }).className).toMatch(/max-h-\[80dvh\]/);
+    expect(within(dialog).getByRole('button', { name: t('staging.preview.closeLarge') })).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(enlarge).toHaveFocus());
+  });
+
+  it('a video: a double-click enlarges it with its controls; a single click does not', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    await renderWorkbench();
+    select('Loose photo');
+    const video = await waitFor(() => { const found = pane('preview').querySelector('video'); expect(found).not.toBeNull(); return found as HTMLVideoElement; });
+    expect(video).toHaveAttribute('controls');
+    fireEvent.click(video);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.doubleClick(video);
+    const dialog = screen.getByRole('dialog', { name: 'film.mp4' });
+    expect(dialog.querySelector('video[controls]')).not.toBeNull();
+    expect(pause).toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The button works for videos too (keyboard and touch).
+    fireEvent.click(within(pane('preview')).getByRole('button', { name: t('staging.preview.enlargeNamed', { name: 'film.mp4' }) }));
+    expect(screen.getByRole('dialog', { name: 'film.mp4' })).toBeInTheDocument();
+    pause.mockRestore();
+  });
+});
+
+describe('pane 3: category', () => {
+  it('the inherit choice names the parent’s category beside the “/”; “None (AI will decide)” is its own choice', async () => {
+    await renderWorkbench();
+    expand('1950s');
+    select('Letter');
+    const details = pane('details');
+    const category = within(details).getByRole('combobox', { name: t('staging.details.category') });
+    const options = within(category).getAllByRole('option').map((o) => o.textContent);
+    expect(options[0]).toBe(t('staging.details.inheritFrom', { category: t('category.documents') }));
+    expect(options[0]).not.toContain(t('staging.effective.noCategory'));
+    expect(options[1]).toBe(t('staging.details.aiDecides'));
+    expect(category).toHaveAccessibleDescription(t('staging.details.inheritFolder', { name: 'Levi' }));
+    fireEvent.change(category, { target: { value: 'ai_decides' } });
+    const shown = within(effective());
+    expect(shown.getByText(t('staging.details.aiDecides'))).toBeInTheDocument();
+    expect(shown.getByText(t('staging.effective.setHere'))).toBeInTheDocument();
+  });
+
+  it('in Hebrew: “ירושה מהתיקייה שמעל / <parent>” and a separate “ללא (ה-AI יחליט)”', async () => {
+    ui = HEB;
+    await renderWorkbench(HEB, 'rtl');
+    fireEvent.click(within(paneIn('tree')).getByRole('button', { name: format(HEB['staging.tree.expand'], { name: '1950s' }) }));
+    fireEvent.click(row('Letter'));
+    const category = within(paneIn('details')).getByRole('combobox', { name: HEB['staging.details.category'] });
+    ui = en;
+    const options = within(category).getAllByRole('option').map((o) => o.textContent);
+    expect(options[0]).toBe(`ירושה מהתיקייה שמעל / ${HEB['category.documents']}`);
+    expect(options[1]).toBe('ללא (ה-AI יחליט)');
+  });
+});
+
+describe('pane 3: tags in any words, with similar tags in Hebrew and English', () => {
+  afterEach(() => { ui = en; });
+  async function tagBox(catalogue: Record<string, string> = en, dir: 'ltr' | 'rtl' = 'ltr') {
+    ui = catalogue;
+    await renderWorkbench(catalogue, dir);
+    fireEvent.click(within(paneIn('tree')).getByRole('button', { name: format(catalogue['staging.tree.expand'], { name: '1950s' }) }));
+    fireEvent.click(row('Letter'));
+    return within(paneIn('details')).getByRole('combobox', { name: catalogue['staging.details.searchTags'] });
+  }
+  const chips = () => within(paneIn('details')).queryAllByRole('listitem').filter((li) => li.querySelector('button')).map((li) => li.textContent);
+
+  it('Hebrew: “חתונה” finds Wedding (shown in both languages) and the related Ketubah; a click adds it', async () => {
+    const box = await tagBox(HEB, 'rtl');
+    fireEvent.change(box, { target: { value: 'חתונה' } });
+    await screen.findByRole('option', { name: /Wedding/ });
+    const list = screen.getByRole('listbox', { name: HEB['staging.details.suggestions'] });
+    const names = within(list).getAllByRole('option').map((o) => o.textContent);
+    expect(names[0]).toBe('חתונה · Wedding');
+    expect(names.some((n) => n?.startsWith('כתובה · Ketubah'))).toBe(true);
+    expect(box).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(within(list).getAllByRole('option')[0]);
+    expect(chips()).toContain('Wedding');
+    expect(box).toHaveValue('');
+  });
+
+  it('English: “bride” brings the related Wedding and Ketubah; ↓ and Enter add the highlighted one', async () => {
+    const box = await tagBox();
+    fireEvent.change(box, { target: { value: 'bride' } });
+    await screen.findByRole('option', { name: /Wedding/ });
+    const list = screen.getByRole('listbox', { name: t('staging.details.suggestions') });
+    const offered = within(list).getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(offered.some((o) => o.includes('Wedding'))).toBe(true);
+    expect(offered.some((o) => o.includes('Ketubah'))).toBe(true);
+    key(box, 'ArrowDown');
+    const first = within(list).getAllByRole('option')[0];
+    expect(box).toHaveAttribute('aria-activedescendant', first.id);
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    key(box, 'Enter');
+    expect(chips()).toHaveLength(1);
+    // The arrow keys stayed in the field: the tree selection did not move.
+    expect(row('Letter')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a typo or another spelling still finds the term (“weding”, “Bombay” → Mumbai)', async () => {
+    const box = await tagBox();
+    fireEvent.change(box, { target: { value: 'weding' } });
+    expect(await screen.findByRole('option', { name: /Wedding/ })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'Bombay' } });
+    expect(await screen.findByRole('option', { name: /Mumbai/ })).toBeInTheDocument();
+  });
+
+  it('any free text: “Add … as a new tag”, Enter or the Add button', async () => {
+    const box = await tagBox();
+    fireEvent.change(box, { target: { value: 'Mehndi night' } });
+    expect(await screen.findByRole('option', { name: t('staging.details.addNew', { text: 'Mehndi night' }) })).toBeInTheDocument();
+    key(box, 'Enter');
+    expect(chips()).toEqual(['Mehndi night']);
+    fireEvent.change(box, { target: { value: 'Shabbat lamp' } });
+    fireEvent.click(within(paneIn('details')).getByRole('button', { name: t('staging.details.addTag') }));
+    expect(chips()).toEqual(['Mehndi night', 'Shabbat lamp']);
+    expect(within(paneIn('details')).getByText(t('staging.details.tagsHintStaff'))).toBeInTheDocument();
+  });
+
+  it('a term typed in full is added as that term, not as a new tag', async () => {
+    const box = await tagBox();
+    fireEvent.change(box, { target: { value: 'shul' } });
+    await screen.findByRole('option', { name: /Synagogue/ });
+    expect(screen.queryByRole('option', { name: /as a new tag/ })).toBeNull();
+    key(box, 'Enter');
+    expect(chips()).toEqual(['Synagogue']);
   });
 });

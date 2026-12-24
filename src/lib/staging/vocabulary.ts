@@ -1,13 +1,16 @@
 import { CATEGORIES } from '@/lib/types';
 import { resolveTerms, type VocabularyTerm } from '@/lib/vocabulary/thesaurus';
-import type { DraftTree } from './tree';
+import { AI_DECIDES, type DraftTree } from './tree';
 
 /**
  * Categories and tags in a draft follow the archive's own vocabulary, as the
  * review screens do: a category is one of the item categories, and a tag is a
- * term the vocabulary already holds (under any spelling; saved as the
- * preferred one). Unknown tags are refused, never created here: experts add
- * new terms through the vocabulary first (0047). Pure.
+ * term the vocabulary already holds is saved as its preferred spelling. A
+ * category must be one of the item categories, or AI_DECIDES ("None — the AI
+ * will decide"). Since PR #51 a tag the vocabulary does not hold is KEPT as
+ * typed (trimmed, once): it is reported in `unknownTags` but is not a problem.
+ * Publishing decides what becomes of it — a new vocabulary term when an expert
+ * publishes (as on /review), a suggestion for experts otherwise. Pure.
  */
 
 export interface VocabularyProblems {
@@ -22,13 +25,14 @@ export function checkVocabulary(tree: DraftTree, vocabulary: Pick<VocabularyTerm
     const out: string[] = [];
     for (const tag of tags) {
       const [term] = resolveTerms(vocabulary as VocabularyTerm[], [tag]);
-      if (!term) unknownTags.add(tag);
-      else if (!out.includes(term)) out.push(term);
+      const kept = term ?? tag.trim();
+      if (!term) unknownTags.add(kept);
+      if (kept && !out.some((o) => o.toLowerCase() === kept.toLowerCase())) out.push(kept);
     }
     return out;
   };
   const category = (value: string | null) => {
-    if (value && !(CATEGORIES as string[]).includes(value)) unknownCategories.add(value);
+    if (value && value !== AI_DECIDES && !(CATEGORIES as string[]).includes(value)) unknownCategories.add(value);
     return value;
   };
   const next: DraftTree = {
@@ -40,5 +44,6 @@ export function checkVocabulary(tree: DraftTree, vocabulary: Pick<VocabularyTerm
 }
 
 export function hasProblems(problems: VocabularyProblems): boolean {
-  return problems.unknownCategories.length > 0 || problems.unknownTags.length > 0;
+  // New tags are welcome (kept as typed); only a category outside the list is refused.
+  return problems.unknownCategories.length > 0;
 }
