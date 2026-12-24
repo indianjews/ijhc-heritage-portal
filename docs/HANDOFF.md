@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #49)
 ## Current status
 
 - **`master`:** PRs #18–#48 are merged. The next PR (`features/ai-relevance-score`: an advisory AI
-  relevance score for reviewers, from the existing reading; migration **0057**) is not opened yet.
+  relevance score for reviewers, from the existing reading; migration **0057**) is open as PR #49.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
   the deploy: without it readings save as before and no score shows.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
@@ -41,7 +41,7 @@ Updated: 24.12.2026 (PR #49)
 
 ## Last 5 PRs
 
-- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading** *(not opened yet)*
+- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading** *(open)*
   - Stored on **`ai_analyses`, not `items`** (owner's decision, `docs/decisions-relevance.md`: AGENTS rule 1, and
     anon reads every column of a published `items` row). `0057`: five `ai_relevance_*` columns + one CHECK (score
     0–100, decision = the score's band, 6 communities, reasons ≤ 160). Tested on scratch Postgres 16.
