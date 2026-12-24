@@ -24,7 +24,7 @@ const reader = (catalogue: Record<string, string>) => (key: MessageKey, vars?: R
 const m = vi.hoisted(() => ({ code: 'he', pathname: '/', signInError: null as null | { message: string } }));
 vi.mock('next/font/google', () => {
   const font = () => ({ variable: 'font', className: 'font' });
-  return { Heebo: font, IBM_Plex_Mono: font, Inter: font, Noto_Naskh_Arabic: font, Noto_Sans_Devanagari: font, Noto_Sans_Malayalam: font };
+  return { Frank_Ruhl_Libre: font, Heebo: font, IBM_Plex_Mono: font, Inter: font, Noto_Naskh_Arabic: font, Noto_Sans_Devanagari: font, Noto_Sans_Malayalam: font };
 });
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [] }), headers: async () => new Headers() }));
 vi.mock('next/navigation', () => ({

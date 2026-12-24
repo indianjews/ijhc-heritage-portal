@@ -82,13 +82,21 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const show = (over: Partial<MySharing> = {}, catalogue: Record<string, string> = en as Record<string, string>) =>
   render(<MessagesProvider catalogue={catalogue}><MySpace items={ITEMS} sharing={sharing(over)} /></MessagesProvider>);
-const bar = () => document.querySelector('[data-search-bar]') as HTMLElement | null;
+/** The search bar while it is open; null while it is collapsed (it stays in the page, inert). */
+const bar = () => (document.querySelector('[data-search-wrap="open"]') ? document.querySelector('[data-search-bar]') as HTMLElement : null);
+const wrap = () => document.querySelector('[data-search-wrap]') as HTMLElement;
 const tab = () => document.querySelector('[data-search-tab]') as HTMLButtonElement | null;
 
 describe('the side search tab', () => {
   it('closed on arrival: the items show, and only a magnifier tab waits at the writing-start edge', () => {
     show();
     expect(bar()).toBeNull();
+    // Collapsed, not removed: inert and hidden, so focus never lands inside.
+    expect(wrap().getAttribute('data-search-wrap')).toBe('closed');
+    expect(wrap().hasAttribute('inert')).toBe(true);
+    expect(wrap().getAttribute('aria-hidden')).toBe('true');
+    expect(wrap().className).toMatch(/grid-rows-\[0fr\]/);
+    expect(screen.queryByRole('search')).toBeNull();
     expect(screen.getAllByRole('article').length).toBeGreaterThan(0);
     const button = screen.getByRole('button', { name: 'Open search bar' });
     expect(button).toBe(tab());
@@ -120,8 +128,10 @@ describe('the side search tab', () => {
     expect(search.lastElementChild).toBe(close);
     expect(close.className).toMatch(/ms-auto/);
     expect(close.className).toMatch(/min-h-11 min-w-11/);
-    expect(search.className).toMatch(/rd-slide-from-start/);
     expect(search.className).toMatch(/rounded-e-2xl/);
+    expect(wrap().hasAttribute('inert')).toBe(false);
+    expect(wrap().className).toMatch(/grid-rows-\[1fr\]/);
+    expect(wrap().className).toMatch(/motion-reduce:transition-none/);
   });
 
   it('× or Escape tucks it back and the tab returns (with focus); a dot and its name say when filters are on', () => {
@@ -155,6 +165,40 @@ describe('the side search tab', () => {
     expect(screen.getByRole('button', { name: 'סגור שורת חיפוש' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'בחר הכל' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'שתף לפי תגית' })).toBeTruthy();
+  });
+});
+
+describe('the header flow above the items', () => {
+  it('"Your items" and its count sit together on one row, with the search bar directly above them and the gap halved', () => {
+    const { container } = show();
+    const header = container.querySelector('[data-items-header]') as HTMLElement;
+    expect(header.className).toMatch(/\bflex\b/);
+    expect(header.className).toMatch(/items-baseline/);
+    expect(header.className).toMatch(/gap-x-3/);
+    expect(header.className).not.toMatch(/justify-between/);
+    expect(within(header).getByRole('heading', { level: 2, name: 'Your items' })).toBeTruthy();
+    expect(within(header).getByRole('status').textContent).toBe('Showing 3 of 3');
+    // Banner → (search bar) → "Your items": the bar comes first in the section.
+    const section = header.closest('section')!;
+    expect(section.className).toMatch(/\bmt-5\b/);
+    expect(wrap().compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.firstElementChild!.contains(wrap())).toBe(true);
+  });
+
+  it('the magnifier opens on click only: hovering neither opens the bar nor scrolls the page', () => {
+    show();
+    const button = tab()!;
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    fireEvent.pointerOver(button, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(button);
+    fireEvent.mouseOver(button);
+    expect(bar()).toBeNull();
+    expect(scrolls).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-controls')).toBe(wrap().id);
+    fireEvent.click(button);
+    expect(bar()).not.toBeNull();
+    expect(scrolls).toHaveBeenCalledTimes(1);
   });
 });
 

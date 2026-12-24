@@ -26,9 +26,11 @@ import { ShareDialog, type ShareRequest } from './share-dialog';
  * published items always; pending items only with the administrators'
  * permission, as files only. A blocked account sees a notice instead.
  *
- * Layout (redesign): the search bar starts closed; a magnifier-only tab fixed
- * to the writing-start edge opens it (scrolling up to it) and is gone while it
- * is open; × at the far end or Escape tucks it back. The selection is a
+ * Layout: the search bar sits above "Your items" and starts closed (collapsed,
+ * `inert`); only a click on the magnifier tab fixed to the writing-start edge
+ * opens it — hovering does nothing — scrolling up to it, and the tab is gone
+ * while it is open; × at the far end or Escape tucks it back. Both ways are
+ * animated (grid rows 0fr ↔ 1fr), and not at all under reduced motion. The selection is a
  * framed panel below the list with its own scroll, reached from anywhere by a
  * tab on the far edge showing the count.
  */
@@ -147,13 +149,15 @@ export function MySpaceList({ items, sharing, onShared }: {
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`} className="mt-10">
-      <h2 id={`${id}-heading`} className="font-display text-2xl text-[var(--rd-indigo)]">{t('my.listHeading')}</h2>
-      <div ref={searchAreaRef} className="mt-4 scroll-mt-6">
-        {searchOpen && (
+    <section aria-labelledby={`${id}-heading`} className="mt-5">
+      {/* The search bar, above "Your items": always in the page, collapsed (and inert) until the tab is clicked. */}
+      <div ref={searchAreaRef} className="scroll-mt-24">
+        <div id={`${id}-search`} data-search-wrap={searchOpen ? 'open' : 'closed'} inert={!searchOpen} aria-hidden={!searchOpen}
+          className={`-ms-4 grid transition-[grid-template-rows,opacity,translate] duration-300 ease-out motion-reduce:transition-none sm:-ms-6 ${searchOpen ? 'grid-rows-[1fr] translate-x-0 opacity-100' : 'grid-rows-[0fr] -translate-x-3 opacity-0 rtl:translate-x-3'}`}>
+          <div className="min-h-0 overflow-hidden">
           <div role="search" aria-label={t('my.filters')} data-search-bar
             onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } }}
-            className="rd-slide-from-start -ms-4 flex flex-wrap items-end gap-3 rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-4 ps-4 pe-3 shadow-sm sm:-ms-6 sm:ps-6">
+            className="mb-4 flex flex-wrap items-end gap-3 rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-4 ps-4 pe-3 shadow-sm sm:ps-6">
             <div className="min-w-[14rem] flex-[2]">
               <label htmlFor={`${id}-q`} className="mb-1.5 block font-medium">{t('my.search')}</label>
               <span className="relative block">
@@ -196,11 +200,13 @@ export function MySpaceList({ items, sharing, onShared }: {
               <X size={20} aria-hidden />
             </button>
           </div>
-        )}
+          </div>
+        </div>
       </div>
       {!searchOpen && items.length > 0 && (
         <div className="rd-on-dark fixed start-0 top-1/3 z-30">
-          <button ref={searchTabRef} type="button" onClick={openSearch} data-search-tab
+          {/* Click (or Enter/Space) only: hovering never opens it or scrolls the page. */}
+          <button ref={searchTabRef} type="button" onClick={openSearch} data-search-tab aria-expanded={false} aria-controls={`${id}-search`}
             aria-label={filtersOn ? t('mysearch.openFiltered') : t('mysearch.open')} title={t('mysearch.open')}
             className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-e-full border border-s-0 border-[#C59B27] bg-[#1B2A4A] ps-3 pe-3.5 text-white shadow-md hover:bg-[#2A3F6E]">
             <Search size={20} aria-hidden />
@@ -218,7 +224,11 @@ export function MySpaceList({ items, sharing, onShared }: {
           </button>
         </div>
       )}
-      <p role="status" aria-live="polite" className="mt-3 text-[var(--rd-muted)]">{t('my.showing', { shown: shown.length, total: items.length })}</p>
+      {/* "Your items" and its count on one row, side by side. */}
+      <div data-items-header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id={`${id}-heading`} className="font-display text-2xl text-[var(--rd-indigo)]">{t('my.listHeading')}</h2>
+        <p role="status" aria-live="polite" className="text-[var(--rd-muted)]">{t('my.showing', { shown: shown.length, total: items.length })}</p>
+      </div>
       <p aria-live="polite" className="sr-only">{announce}</p>
 
       {sharing.available && sharing.sharingBlocked && (

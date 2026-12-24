@@ -24,13 +24,27 @@ export interface Scrim {
 /** A pool photograph with its measured scrim. */
 export interface PoolImage extends BannerImage { scrim: Scrim }
 
-/** What the banner shows: a photograph under its scrim, or the museum gradient. */
+/**
+ * What the banner shows: a photograph under its scrim, or the museum gradient.
+ * `file` is the stored choice it came from (a file name, or item:<uuid>);
+ * `src` is where the browser loads it (/images/… or the archive's own /api/files).
+ */
 export type BannerDisplay =
-  | { kind: 'image'; file: string; nameEn: string; nameHe: string; scrim: Scrim; automatic: boolean }
+  | { kind: 'image'; file: string; src: string; source: 'preset' | 'archive'; nameEn: string; nameHe: string; scrim: Scrim; automatic: boolean }
   | { kind: 'gradient' };
 
-/** The stored choice: null = automatic, 'none' = no photograph, else a file name. */
+/** The stored choice: null = automatic, 'none' = no photograph, a file name, or item:<uuid> (0055). */
 export type BannerChoice = string | null;
+
+/** A published archive photograph as a banner (0055), resolved and measured on the server. */
+export interface ArchiveBanner { itemId: string; title: string; src: string; scrim: Scrim }
+
+const ITEM_CHOICE = /^item:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** The item id of an item:<uuid> choice, or null. Exactly the shape 0055 allows. */
+export function archiveItemId(choice: BannerChoice): string | null {
+  return choice ? ITEM_CHOICE.exec(choice)?.[1] ?? null : null;
+}
 
 export const NO_IMAGE = 'none';
 export const SCRIM_COLORS = { indigo: '#1B2A4A', umber: '#2F1708' } as const;
@@ -101,17 +115,28 @@ export function automaticPick<T extends { file: string }>(userId: string, pool: 
 }
 
 /**
- * What to show for a stored choice. A file that is no longer in the pool, or
- * an empty pool, falls back to the gradient for an explicit choice and to the
- * automatic pick otherwise.
+ * What to show for a stored choice. A preset file no longer in the pool falls
+ * back to the gradient; an archive item (item:<uuid>) shows when `archive` is
+ * given — the server passes it only while the item is still published with a
+ * picture — and otherwise falls back to the automatic pick. An empty pool
+ * with nothing else to show is the gradient.
  */
-export function resolveBanner<T extends BannerImage & { scrim: Scrim }>(choice: BannerChoice, userId: string, pool: T[]): BannerDisplay {
+export function resolveBanner<T extends BannerImage & { scrim: Scrim }>(choice: BannerChoice, userId: string, pool: T[], archive: ArchiveBanner | null = null): BannerDisplay {
   if (choice === NO_IMAGE) return { kind: 'gradient' };
+  if (archiveItemId(choice)) {
+    if (archive && choice === `item:${archive.itemId}`) {
+      return { kind: 'image', file: choice!, src: archive.src, source: 'archive', nameEn: archive.title, nameHe: archive.title, scrim: archive.scrim, automatic: false };
+    }
+    return resolveBanner(null, userId, pool);
+  }
   const chosen = choice ? pool.find((image) => image.file === choice) : undefined;
   const image = chosen ?? (choice ? null : automaticPick(userId, pool));
   if (!image) return { kind: 'gradient' };
-  return { kind: 'image', file: image.file, nameEn: image.nameEn, nameHe: image.nameHe, scrim: image.scrim, automatic: !chosen };
+  return { kind: 'image', file: image.file, src: `/images/${image.file}`, source: 'preset', nameEn: image.nameEn, nameHe: image.nameHe, scrim: image.scrim, automatic: !chosen };
 }
+
+/** One published archive photograph offered in the picker. */
+export interface ArchiveImageResult { id: string; title: string; place: string | null; thumb: string }
 
 // ── contrast ───────────────────────────────────────────────────────────────
 

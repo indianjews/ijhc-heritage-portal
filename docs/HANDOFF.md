@@ -4,14 +4,15 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #37)
+Updated: 24.12.2026 (PR #38)
 
 ## Current status
 
-- **`master`:** PRs #18–#36 are merged. PR #37 (`features/my-space-redesign`: My Space
-  banner, side search tab, selection frame, link cards) is open.
-- **Latest migration:** `0054_my_space_banner.sql` (PR #37), not applied yet; safe either
-  side of the deploy (without it: automatic photograph, no picker, banner route 503).
+- **`master`:** PRs #18–#37 are merged. PR #38 (`features/polish-typography-archive-bar`:
+  My Space header flow, the Archive bar, Hebrew typography, archive banner photographs) is open.
+- **Latest migration:** `0055_banner_archive_items.sql` (PR #38), after `0054` (PR #37); neither
+  applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
+  picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
   Without it everything else works; `/share/*` answers the calm 404 and the sharing
   APIs and admin controls answer 503 `migration_required`.
@@ -36,7 +37,22 @@ Updated: 24.12.2026 (PR #37)
 
 ## Last 5 PRs
 
-- **PR #37 — My Space redesign: banner, side search, selection frame, link cards** *(open)*
+- **PR #38 — Polish: My Space header, Archive bar, Hebrew type, archive banners** *(open)*
+  - My Space: "Your items" and its count on one row, the gap under the banner halved, the
+    search bar moved above it, collapsed and `inert` until the magnifier tab is clicked
+    (never on hover), animated open and closed (grid rows 0fr↔1fr; none under reduced motion).
+  - Archive bar (`masthead-shell.tsx`): experts/admins only (a pending account's notice is
+    a plain strip now); no more 4-second show on arrival or opening on scroll/wheel/pull;
+    hover the tab to reveal (folds 300 ms after leaving), click to open and keep, pin,
+    × / Escape to close; inert while folded.
+  - Hebrew: Frank Ruhl Libre (headings, 500–600) + Heebo (text), Hebrew + Latin subsets,
+    only under `html:lang(he)`; no letter-spacing in Hebrew at all; body line-height 1.7.
+  - Banner picker: the search icon in its own slot (no overlap, long RTL text fine) with a
+    clear button; typing searches every published archive photograph
+    (`GET /api/my-space/banner-images`, debounced, ≤ 24); choosing one stores `item:<uuid>`
+    (`0055`), re-checked on every view (withdrawn → Automatic), scrim measured from the
+    stored file with the same ≥ 4.6:1 guarantee.
+- **PR #37 — My Space redesign: banner, side search, selection frame, link cards**
   - `0054`: `profiles.my_space_banner_image` (null automatic / `'none'` / a file name;
     path-like values refused by a constraint); `PATCH /api/my-space/banner` (own row only,
     checked against `public/images/`, 400 path-like/unknown, 401, 503 before 0054).
@@ -110,21 +126,6 @@ Updated: 24.12.2026 (PR #37)
   - Experts: crimson deletion strip + "Deletion requests (N)" filter in `/review`,
     banner at the top of `/review/[id]`, bulk approval skips them (client and
     server). "From item contributor" badge on comments and corrections.
-- **PR #33 — Museum design for everyone (PR 1 of 4) + upload names**
-  - The admin preview is gone: `POST /api/ui-preview`, `src/lib/ui-preview*.ts`,
-    the switch strip, `preview.*` strings, and the classic home and `/portal`
-    (`time-passage`, `front-door`, `item-card`, `portal-filters` and their tests).
-    `RedesignFrame` wraps every page; `routes.ts` (`isMuseumRoute`) themes `/`,
-    `/portal` and `/portal/[id]`; the work areas keep the working look and footer.
-  - `PrimaryNav` always starts with **Home / דף הבית** (`aria-current` on `/`).
-  - `/portal/[id]`: breadcrumb (Home / search / this record) with "Back to search",
-    white framed viewer, white metadata cards with gold hairlines, indigo category
-    badge → `/portal?category=`, tag chips that always link to `/portal?keyword=`;
-    every existing feature kept (tests).
-  - Names: **Quick Upload / העלאה מקוצרת** (was Bulk upload / העלאה מרוכזת) and
-    **Collection Upload / העלאת אוסף** (was Archive upload / העלאת ארכיון) in all
-    15 strings and the generated batch/item names; routes and code names unchanged.
-    36 dead strings removed from en/he/hi/mr/ml.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
@@ -134,6 +135,11 @@ Updated: 24.12.2026 (PR #37)
   admin audit table: the last change is on the account (`sharing_updated_by/_at`).
   A tags link scans all the owner's items on each view (fine at today's sizes).
   Not yet seen in a browser.
+- **Polish (PR #38):** the Archive bar no longer shows itself on arrival — experts open it
+  from its tab (decided with this PR; it replaces the 21.09/25.09 behaviour). A pending
+  account's "awaiting approval" notice moved to a strip under the bar on wide screens.
+  Archive banner scrims are measured once per server instance (first view downloads the
+  file). The archive search's tag match is exact (as typed). Not seen in a browser yet.
 - **My Space redesign (PR #37):** on screens wider than 1280 px the search bar is flush
   with the page's content edge, not the window edge (the window edge would need a
   full-bleed trick that can cause sideways scrolling). Adding a photograph to
@@ -195,7 +201,9 @@ Updated: 24.12.2026 (PR #37)
 
 ## Next planned tasks
 
-1. Apply `0053` and `0054`, deploy PR #37, and look at `/my-space` in English and
+1. Apply `0053`, `0054` and `0055`, deploy PR #38, check Hebrew pages for the new
+   type (headings Frank Ruhl Libre), try the Archive bar as an expert (hover, click, pin, ×), pick an
+   archive photograph as a banner; and look at `/my-space` in English and
    Hebrew, on a phone and with a keyboard only: the banner (pick each photograph, No
    image, Automatic), the side search tab, the selection frame and jump tab, and the
    link cards. Then add a few Indian landscapes to `public/images/` (RUNBOOK → "My Space

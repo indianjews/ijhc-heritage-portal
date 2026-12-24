@@ -4,9 +4,11 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { isMigrationMissing } from '@/lib/batches/errors';
+import { likeTerm } from '@/lib/items/queries';
+import { isPublished } from '@/lib/sharing/engine';
 import {
-  SAFE_SCRIM, bannerPool, resolveBanner, scrimFor,
-  type BannerChoice, type BannerDisplay, type PoolImage, type Rgb, type Scrim,
+  SAFE_SCRIM, archiveItemId, bannerPool, resolveBanner, scrimFor,
+  type ArchiveBanner, type ArchiveImageResult, type BannerChoice, type BannerDisplay, type PoolImage, type Rgb, type Scrim,
 } from './banner';
 
 export type { PoolImage } from './banner';
@@ -22,8 +24,8 @@ export const IMAGES_DIR = path.join(process.cwd(), 'public', 'images');
 
 const measured = new Map<string, { mtime: number; scrim: Scrim }>();
 
-async function samplePixels(file: string): Promise<Rgb[]> {
-  const { data, info } = await sharp(path.join(IMAGES_DIR, file))
+async function samplePixels(input: string | Buffer): Promise<Rgb[]> {
+  const { data, info } = await sharp(typeof input === 'string' ? path.join(IMAGES_DIR, input) : input)
     .resize(32, 32, { fit: 'inside' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const pixels: Rgb[] = [];
   for (let i = 0; i + 2 < data.length; i += info.channels) pixels.push([data[i], data[i + 1], data[i + 2]]);
@@ -57,6 +59,94 @@ export async function listBannerImages(): Promise<PoolImage[]> {
   return Promise.all(pool.map(async (image) => ({ ...image, scrim: await scrimOf(image.file) })));
 }
 
+// ── archive photographs (0055) ─────────────────────────────────────────────
+
+type FileRow = { id: string; mime_type: string; preview_path: string | null; storage_path: string; position: number };
+
+/** The first file of an item that can be drawn as a picture: an image, or anything with an image rendition. */
+function pictureOf(files: FileRow[] | null | undefined): FileRow | null {
+  return [...(files ?? [])].sort((a, b) => a.position - b.position)
+    .find((file) => file.mime_type.startsWith('image/') || Boolean(file.preview_path)) ?? null;
+}
+
+const pictureSrc = (file: Pick<FileRow, 'id' | 'preview_path'>) => (file.preview_path ? `/api/files/${file.id}?rendition` : `/api/files/${file.id}`);
+
+const archiveScrims = new Map<string, Scrim>();
+
+async function archiveScrim(file: FileRow): Promise<Scrim> {
+  const cached = archiveScrims.get(file.id);
+  if (cached) return cached;
+  try {
+    const { data, error } = await createAdminSupabase().storage.from('heritage').download(file.preview_path ?? file.storage_path);
+    if (error || !data) throw error ?? new Error('no data');
+    const scrim = scrimFor(await samplePixels(Buffer.from(await data.arrayBuffer())));
+    if (archiveScrims.size > 500) archiveScrims.clear();
+    archiveScrims.set(file.id, scrim);
+    return scrim;
+  } catch (error) {
+    // Unmeasurable: as dark as a white photograph needs, so the words stay legible.
+    console.error('[my-space] archive banner measure', file.id, error);
+    return SAFE_SCRIM;
+  }
+}
+
+/**
+ * A published archive item with a picture, as a banner — or null when it is
+ * not (any more): pending, rejected, restricted, uncatalogued, binned, gone,
+ * or with no picture. Checked every time; the browser is never trusted.
+ */
+export async function readArchiveBanner(itemId: string): Promise<ArchiveBanner | null> {
+  const { data, error } = await createAdminSupabase().from('items')
+    .select('id, title, status, access, category, deleted_at, item_files(id, mime_type, preview_path, storage_path, position)')
+    .eq('id', itemId).maybeSingle();
+  if (error) throw error;
+  if (!data || !isPublished(data as Parameters<typeof isPublished>[0])) return null;
+  const file = pictureOf((data as { item_files: FileRow[] }).item_files);
+  if (!file) return null;
+  return { itemId: data.id as string, title: data.title as string, src: pictureSrc(file), scrim: await archiveScrim(file) };
+}
+
+/** What a stored choice draws now: presets from the pool, archive items checked and measured. */
+export async function resolveChoice(choice: BannerChoice, userId: string, pool: PoolImage[]): Promise<BannerDisplay> {
+  const itemId = archiveItemId(choice);
+  const archive = itemId ? await readArchiveBanner(itemId).catch(() => null) : null;
+  return resolveBanner(choice, userId, pool, archive);
+}
+
+/**
+ * The public archive's photographs matching a search, for the banner picker:
+ * published items only (accepted, public, catalogued, not binned) with a
+ * picture, by title, place, description or an exact tag. At most `limit`.
+ */
+export async function searchArchiveImages(query: string, limit = 24): Promise<ArchiveImageResult[]> {
+  const words = query.replace(/[,()"*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (words.length < 2) return [];
+  const term = likeTerm(words);
+  const db = createAdminSupabase();
+  const columns = 'id, title, origin_place, created_at, item_files(id, mime_type, preview_path, storage_path, position)';
+  // Published, exactly as the portal means it.
+  const base = () => db.from('items').select(columns)
+    .eq('status', 'accepted').eq('access', 'public').not('category', 'is', null).is('deleted_at', null);
+  const [text, tagged] = await Promise.all([
+    base().or(`title.ilike.%${term}%,origin_place.ilike.%${term}%,description.ilike.%${term}%`)
+      .order('created_at', { ascending: false }).limit(limit * 3),
+    base().contains('keywords', [words]).order('created_at', { ascending: false }).limit(limit * 3),
+  ]);
+  if (text.error) throw text.error;
+  if (tagged.error) throw tagged.error;
+  const seen = new Set<string>();
+  const results: ArchiveImageResult[] = [];
+  for (const row of [...(tagged.data ?? []), ...(text.data ?? [])] as { id: string; title: string; origin_place: string | null; item_files: FileRow[] }[]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    const file = pictureOf(row.item_files);
+    if (!file) continue;
+    results.push({ id: row.id, title: row.title, place: row.origin_place, thumb: `${pictureSrc(file)}${file.preview_path ? '&' : '?'}thumb` });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
 export interface MyBanner {
   choice: BannerChoice;
   display: BannerDisplay;
@@ -70,15 +160,16 @@ export async function loadMyBanner(profile: { id: string; my_space_banner_image?
   const pool = await listBannerImages();
   const editable = profile.my_space_banner_image !== undefined;
   const choice = profile.my_space_banner_image ?? null;
-  return { choice, display: resolveBanner(choice, profile.id, pool), pool, editable };
+  return { choice, display: await resolveChoice(choice, profile.id, pool), pool, editable };
 }
 
-/** 'saved', or 'migration_required' before 0054. Only this column, only this row. */
+/** 'saved', or 'migration_required' before 0054 (or, for item:<uuid>, before 0055). Only this column, only this row. */
 export async function saveBannerChoice(profileId: string, choice: BannerChoice): Promise<'saved' | 'migration_required' | 'not_found'> {
   const { data, error } = await createAdminSupabase().from('profiles')
     .update({ my_space_banner_image: choice }).eq('id', profileId).select('id');
   if (error) {
-    if (isMigrationMissing(error)) return 'migration_required';
+    // 23514: an item:<uuid> refused by 0054's constraint, i.e. 0055 not applied yet.
+    if (isMigrationMissing(error) || (error as { code?: string }).code === '23514') return 'migration_required';
     throw error;
   }
   return data?.length ? 'saved' : 'not_found';
