@@ -1,3 +1,4 @@
+import { sealRelevance } from '@/lib/ai/relevance-seal';
 import { NextRequest, after } from 'next/server';
 import { liveReadingGate } from '@/lib/ai/live-gate';
 import { describeThrown, problemCode } from '@/lib/problems/code';
@@ -258,8 +259,17 @@ export async function POST(request: NextRequest) {
        */
       const derived = mediaFacetFrom(mimeType);
 
+      /*
+       * The relevance score (0057) is for reviewers only, and this answer goes
+       * to the contributor's browser. It leaves only as a sealed, path-bound
+       * string the browser cannot read or alter, which /api/items opens.
+       */
+      const { relevance, ...reading } = analysis;
+      const relevanceSeal = relevance ? sealRelevance(parsed.data.path, relevance) : null;
+
       return ok({
-        analysis: derived ? { ...analysis, fields: [...analysis.fields, derived] } : analysis,
+        analysis: derived ? { ...reading, fields: [...reading.fields, derived] } : reading,
+        relevanceSeal,
         simulated: provider.isSimulated,
         previewPath,
         previewUrl,

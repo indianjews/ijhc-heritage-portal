@@ -1,5 +1,7 @@
 'use client';
 import { SearchInput } from '@/components/search-input';
+import { RelevanceStrip } from '@/components/relevance-indicator';
+import { matchesRelevance, relevanceOf, type RelevanceFilter } from '@/lib/ai/relevance';
 import Link from 'next/link';
 import { AlertOctagon, AlertTriangle, Copy } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -32,6 +34,8 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
   const [text, setText] = useState('');
   const [community, setCommunity] = useState('');
   const [category, setCategory] = useState('');
+  // The AI relevance band (0057): triage borderline or off-topic submissions first.
+  const [relevanceBand, setRelevanceBand] = useState<RelevanceFilter>('');
   // Items whose contributor asked for deletion (0052): first in the queue, and one click to see only them.
   const [deletionsOnly, setDeletionsOnly] = useState(false);
   /*
@@ -83,10 +87,11 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
   function changeView(next: 'grid' | 'list') { setView(next); try { localStorage.setItem('ijhc.review.view', next); } catch {} }
   const flaggedIds = new Set(items.filter(item => item.contributor_delete_requested).map(item => item.id));
   const matched = filterQueue(items, { text, community, category }, value => t(communityKey(value as Community)))
+    .filter(item => matchesRelevance(relevanceOf(item.analysis), relevanceBand))
     .filter(item => !deletionsOnly || flaggedIds.has(item.id));
   const filtered = [...matched.filter(item => flaggedIds.has(item.id)), ...matched.filter(item => !flaggedIds.has(item.id))];
   const remaining = filtered.filter(item => !done.includes(item.id));
-  const filtering = Boolean(text.trim() || community || category || deletionsOnly);
+  const filtering = Boolean(text.trim() || community || category || relevanceBand || deletionsOnly);
   const pageCount = Math.max(1, Math.ceil(remaining.length / 50));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = remaining.slice(currentPage * 50, (currentPage + 1) * 50);
@@ -95,7 +100,7 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
   const allSelected = selectable.length > 0 && selectable.every(item => selected.includes(item.id));
   return <section className="min-w-0 space-y-5">
     <div role="search" aria-label={t('review3.filterLabel')}>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
         <label className="block min-w-0"><span className="mb-1.5 block font-medium">{t('review3.filterText')}</span>
           <SearchInput value={text} onChange={e => refine(() => setText(e.target.value))} placeholder={t('review3.filterTextHint')}
             className="min-h-11 w-full min-w-0 rounded-lg border border-control bg-paper px-3 py-2 text-start focus-visible:outline-2 focus-visible:outline-accent-strong" /></label>
@@ -112,11 +117,20 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
             {options.categories.map(value => <option key={value} value={value}>{t(categoryKey(value as ItemCategory))}</option>)}
             {options.uncategorised && <option value={NONE}>{t('review3.filterUncategorised')}</option>}
           </select></label>}
+        <label className="block min-w-0"><span className="mb-1.5 block font-medium">{t('review6.filter')}</span>
+          <select value={relevanceBand} onChange={e => refine(() => setRelevanceBand(e.target.value as RelevanceFilter))} data-relevance-filter
+            className="min-h-11 w-full min-w-0 rounded-lg border border-control bg-paper px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent-strong">
+            <option value="">{t('filters.all')}</option>
+            <option value="accept">{t('review6.filter.accept')}</option>
+            <option value="review">{t('review6.filter.review')}</option>
+            <option value="reject">{t('review6.filter.reject')}</option>
+            <option value="none">{t('review6.filter.none')}</option>
+          </select></label>
       </div>
       <p role="status" className="mt-2 text-sm text-muted">
         {filtering ? t('review3.filterShowing', { shown: remaining.length, total: items.filter(item => !done.includes(item.id)).length }) : null}
         {filtering && <button type="button" className="ms-3 inline-flex min-h-11 items-center underline underline-offset-2"
-          onClick={() => refine(() => { setText(''); setCommunity(''); setCategory(''); setDeletionsOnly(false); })}>{t('filters.clear')}</button>}
+          onClick={() => refine(() => { setText(''); setCommunity(''); setCategory(''); setRelevanceBand(''); setDeletionsOnly(false); })}>{t('filters.clear')}</button>}
       </p>
     </div>
     {flaggedIds.size > 0 && (
@@ -173,6 +187,8 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
         {item.aiReading && <p className="text-sm leading-snug text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
+        {/* The AI relevance score (0057): advisory, reviewers only; nothing when there is none. */}
+        <RelevanceStrip relevance={relevanceOf(item.analysis)} />
         <SummaryFrame item={item} />
         <SourceFrame item={item} />
         <p className="break-words text-sm leading-snug text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>

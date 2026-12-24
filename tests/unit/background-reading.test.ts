@@ -90,6 +90,18 @@ describe('reading an item that was sent on unread', () => {
     expect(calls.some((c) => c.table === 'items')).toBe(false); // rule 1
   });
 
+  it('stores the relevance score (0057) on the reading — never on items — and a reading without one clears an older one', async () => {
+    analyze.mockResolvedValue({ ...reading, relevance: { score: 54, decision: 'REVIEW', community: 'Baghdadi', reason: 'Iraq–India trade note', reasonHe: 'שטר מסחר עיראק–הודו' } });
+    await readInBackground(job);
+    const done = calls.find((c) => c.table === 'ai_analyses' && c.op === 'update');
+    expect(done?.payload).toMatchObject({ ai_relevance_score: 54, ai_relevance_decision: 'REVIEW', ai_relevance_community: 'Baghdadi', ai_relevance_reason: 'Iraq–India trade note', ai_relevance_reason_he: 'שטר מסחר עיראק–הודו' });
+    expect(calls.some((c) => c.table === 'items')).toBe(false);
+    calls.length = 0;
+    analyze.mockResolvedValue({ ...reading, relevance: null });
+    await readInBackground(job);
+    expect(calls.find((c) => c.table === 'ai_analyses' && c.op === 'update')?.payload).toMatchObject({ ai_relevance_score: null, ai_relevance_decision: null, ai_relevance_reason_he: null });
+  });
+
   it('measures the file from its bytes', async () => {
     analyze.mockResolvedValue(reading);
     await readInBackground(job);

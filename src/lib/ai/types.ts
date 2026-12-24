@@ -1,3 +1,4 @@
+import type { Relevance } from '@/lib/ai/relevance';
 import type { FieldSuggestion } from '@/lib/fields/suggestions';
 import type { Community, EvidenceLedger, ItemCategory } from '@/lib/types';
 
@@ -119,6 +120,13 @@ export interface AnalysisResult {
    * style, or guessed. This is what a reviewer actually judges - see ADR-012.
    */
   evidence: EvidenceLedger | null;
+  /**
+   * How plausibly this belongs to Indian Jewish heritage (0057), from the same
+   * reading — advisory, for reviewers only. Null when the reading gave none
+   * (or a simulated one: nothing is invented). Never in `raw`, never sent to a
+   * contributor's browser: /api/analyze seals it (relevance-seal.ts).
+   */
+  relevance?: Relevance | null;
   raw: unknown;
 }
 

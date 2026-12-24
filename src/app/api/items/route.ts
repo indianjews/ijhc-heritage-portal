@@ -1,3 +1,4 @@
+import { openRelevanceSeal } from '@/lib/ai/relevance-seal';
 import { ThumbnailClaimBody } from '@/lib/files/thumbnails';
 import { grantedThumbnail } from '@/lib/files/thumbnails-server';
 import { ownDuplicateRefusalBody } from '@/lib/files/own-duplicates';
@@ -144,6 +145,8 @@ const Body = z.object({
         previewPath: z.string().max(500).nullable().optional(),
         /** A browser-made poster of a video or PDF (0056); checked by grant, then read back. */
         thumbnail: ThumbnailClaimBody.optional(),
+        /** The live reading's relevance score (0057), sealed by /api/analyze for this path; opaque to the browser. */
+        relevanceSeal: z.string().max(2000).nullable().optional(),
         analysis: Analysis.nullable(),
         analysisError: z.string().max(500).nullable().optional(),
         /** Sent on before the reading finished; read in the background (0032). */
@@ -251,6 +254,8 @@ export async function POST(request: NextRequest) {
           durationMs: file.durationMs ?? null,
           previewPath: file.previewPath ?? null,
           thumbnailPath: grantedThumbnail(file.thumbnail),
+          // Only a seal /api/analyze made for this very file opens; anything else is no score.
+          relevance: file.analysis ? openRelevanceSeal(file.relevanceSeal, file.path) : null,
           analysis: file.analysis as never,
           analysisError: file.analysisError ?? null,
           analysisPending: !file.analysis && file.analysisPending === true,

@@ -4,16 +4,17 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #48)
+Updated: 24.12.2026 (PR #49)
 
 ## Current status
 
-- **`master`:** PRs #18–#47 are merged. The next PR (`features/review-card-image-first`: /review cards
-  — a much larger list preview, a narrower text column, Select pinned top, decisions anchored bottom; no
-  migration) is open as PR #48.
+- **`master`:** PRs #18–#48 are merged. The next PR (`features/ai-relevance-score`: an advisory AI
+  relevance score for reviewers, from the existing reading; migration **0057**) is open as PR #49.
+- **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
+  the deploy: without it readings save as before and no score shows.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
-- **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
+- **Latest migration:** `0057_item_relevance_score.sql` (PR #49), after `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -40,7 +41,20 @@ Updated: 24.12.2026 (PR #48)
 
 ## Last 5 PRs
 
-- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom** *(open)*
+- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading** *(open)*
+  - Stored on **`ai_analyses`, not `items`** (owner's decision, `docs/decisions-relevance.md`: AGENTS rule 1, and
+    anon reads every column of a published `items` row). `0057`: five `ai_relevance_*` columns + one CHECK (score
+    0–100, decision = the score's band, 6 communities, reasons ≤ 160). Tested on scratch Postgres 16.
+  - Same Gemini call: `RELEVANCE_RUBRIC` in the system instruction, an optional `relevance` object in the response
+    schema; `normalizeRelevance` clamps, derives the decision from the score, defaults the community to None,
+    and returns null (logged) when missing/malformed — the reading never fails for it; `raw` never holds it.
+  - Saved by `readInBackground` (queue, send-without-waiting, Read again; refreshed or cleared each reading) and by
+    `createItem` for the live `/upload` reading, which crosses the browser only sealed (`relevance-seal.ts`).
+    Before 0057 both drop the score and keep the reading; the queue query retries without the columns.
+  - UI: a strip on `/review` cards (score · band with icon — green/amber/crimson ≥ 7.9:1 — community, reason in the
+    reader's language), an "AI Relevance Assessment" card on `/review/[id]` (quiet note when none), and an
+    "AI relevance" filter (Suitable / Needs check / Low relevance / Not assessed yet). Never decides anything.
+- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom**
   - List view: the picture gets its own grid track — `15rem`/`18rem`/`20rem` at sm/md/lg (240/288/320 px,
     4:3, `shrink-0`), the words `minmax(0,1fr)`, the list capped at `max-w-4xl`. Measured at 1280 px
     (Hebrew): card 896×280, picture 320×240, words 448 px (was 144 px vs 780 px). Phones unchanged (390 px:
@@ -85,17 +99,6 @@ Updated: 24.12.2026 (PR #48)
   - `/review`: a "כפילות קובץ / Duplicate file" badge on each card in a live pair, linking to it, and a
     banner with the count. The lookup is a hint: if it fails, the queue shows without it.
   - Pure rules `src/lib/duplicates/file-pairs.ts`; read `listFilePairs`. No migration.
-- **PR #44 — /review cards: source frame, decision column, "Show all"; Hebrew search boxes**
-  - Outer `/review` cards (grid and list): the source/provenance in its own frame ("מקור", deep-blue
-    start edge; a dash read as "Not recorded" when empty) beside the summary's (ochre edge); the
-    decisions stacked in a `flex-col` column at the writing end (Approve, Bin, Reject; 44px; the
-    dialogs and the deletion-request lock unchanged).
-  - "הצג הכל / Show all" ↔ "הצג פחות / Show less" in the summary frame (`aria-expanded`,
-    `aria-controls`, 44px), shown only when the clamp really hides text (measured).
-  - New `SearchInput` for every search/filter box: no `dir` while empty (placeholder and caret on
-    the right in Hebrew), `dir="auto"` once typed, `text-start rtl:text-right`. The root cause was
-    `dir="auto"` on empty inputs (resolves to LTR); no `text-left`/`pl-`/`pr-` was found.
-  - Label guard now checks `<SearchInput>` call sites. Strings `review5.showAll/showLess`. No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

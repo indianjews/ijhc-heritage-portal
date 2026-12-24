@@ -8,6 +8,8 @@ import { ReviewCandidates } from '@/components/review-candidates';
 import { cloneElement, isValidElement, useId, useRef, useState } from 'react';
 import { ReviewServerActions } from '@/components/review-server-actions';
 import { GeneratePreview } from '@/components/generate-preview';
+import { RelevanceAssessment } from '@/components/relevance-indicator';
+import { relevanceOf } from '@/lib/ai/relevance';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from '@/components/review-decision-buttons';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
@@ -469,6 +471,8 @@ export function ReviewWorkbench({
         )}
 
         {simulated && <SimulatedNotice label={t('common.simulated')} className="mb-5" />}
+        {/* The AI relevance score (0057): advisory only, for this reviewer; it decides nothing. */}
+        <div className="mb-5"><RelevanceAssessment relevance={relevanceOf(analysis)} /></div>
         {analysis?.status === 'queued' && (
           <p role="status" className="mb-5 rounded-lg border-s-[3px] border-rule-strong bg-paper-2 px-3 py-2 text-xs text-muted">
             {t('wb.readingQueued')}

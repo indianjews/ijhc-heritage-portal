@@ -1,3 +1,4 @@
+import { RELEVANCE_RUBRIC } from '@/lib/ai/relevance';
 import { MODEL_FIELDS, FIELD_GROUPS, GROUP_ORDER, type FieldGroupKey } from '@/lib/fields/registry';
 import { SUGGESTION_THRESHOLD } from '@/lib/fields/suggestions';
 import type { VocabularyBranch } from '@/lib/vocabulary/thesaurus';
@@ -141,6 +142,8 @@ export function buildInstructions(
     'Under each heading write a paragraph of two to five sentences, about 200 to 350 words in all, in plain prose without bullet points or bold. Be specific to this item: a paragraph that would fit any Indian Jewish item should be cut, and if nothing specific can be said at all, leave `background` empty.',
     'You may search the web to write it. Search is for this description only: nothing you found by searching counts as having read anything, it never raises a confidence, and it never goes into `fields`, `keywords` or `summary`. If a search finds something that would fill a field, the field still rests only on what the file shows.',
     'Name places, communities and institutions freely here, but do not name a private person the item itself does not name. When the item gives a person only as initials, do not expand them into a full name unless a source you actually found states it.',
+    '',
+    RELEVANCE_RUBRIC,
     '',
     ...languageRules(language),
   ].join('\n');

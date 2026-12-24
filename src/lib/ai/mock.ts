@@ -39,6 +39,8 @@ export function createMockProvider(): AIProvider {
         // It looked at nothing, so it accuses nothing.
         offTopic: false,
         offTopicReason: null,
+        // A simulation invents nothing a reviewer might lean on.
+        relevance: null,
         suggestedPeriod: null,
         suggestedOrigin: null,
         reasoning: null,

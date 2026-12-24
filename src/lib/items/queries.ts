@@ -1,3 +1,5 @@
+import { RELEVANCE_COLUMNS } from '@/lib/ai/relevance';
+import { isMigrationMissing } from '@/lib/batches/errors';
 import 'server-only';
 import type { CorrectionChanges } from './public-input';
 import { cache } from 'react';
@@ -423,17 +425,22 @@ export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
   // Named columns, not `*`. The queue renders cards that use four fields, and
   // `ai_analyses(*)` was dragging `raw` — the entire model response — plus the
   // OCR of every manuscript in the queue into a list page.
-  const data = await readPages((from, to) => supabase
+  // The relevance score (0057) rides along for reviewers; before 0057 the list is read without it.
+  const readQueue = (analysisColumns: string) => readPages((from, to) => supabase
     .from('items')
-    .select(
-      '*, item_files(*), ai_analyses(id, file_id, provider, model, status, error, summary, keywords, confidence, off_topic, off_topic_reason, created_at)',
-    )
+    .select(`*, item_files(*), ai_analyses(${analysisColumns})`)
     .in('status', REVIEW_QUEUE_STATUSES)
     .is('deleted_at', null)
     .order('created_at', { ascending: true }).order('id').range(from, to));
+  const QUEUE_ANALYSIS = 'id, file_id, provider, model, status, error, summary, keywords, confidence, off_topic, off_topic_reason, created_at';
+  const data = await readQueue(`${QUEUE_ANALYSIS}, ${RELEVANCE_COLUMNS}`).catch((error: unknown) => {
+    if (isMigrationMissing(error)) return readQueue(QUEUE_ANALYSIS);
+    throw error;
+  });
 
 
-  const rows = data ?? [];
+  // Typed by hand: a select string built at run time is not inferred.
+  const rows = (data ?? []) as unknown as (Record<string, unknown> & { item_files: unknown; ai_analyses: unknown })[];
   const origins = await queueOrigins(supabase, rows as unknown as Item[]);
 
   return reviewOrder(rows.map(({ item_files, ai_analyses, ...item }) => {
@@ -445,7 +452,7 @@ export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
       .filter((f) => f.id !== file?.id)
       .map((f) => analyses.filter((a) => a.file_id === f.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.status ?? null)
       .filter((status): status is AiAnalysis['status'] => status !== null);
-    const row = item as Item;
+    const row = item as unknown as Item;
     return {
       ...row,
       file,

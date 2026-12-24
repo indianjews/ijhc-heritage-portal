@@ -9,6 +9,8 @@ import { tokenHash, verifyPublicToken } from './public-tokens';
 import { storedChecksum } from '@/lib/files/server-hash';
 import { checkStoredThumbnail, removeThumbnails } from '@/lib/files/thumbnails-server';
 import { wantsThumbnail } from '@/lib/files/thumbnails';
+import { relevanceColumns, type Relevance } from '@/lib/ai/relevance';
+import { isMigrationMissing } from '@/lib/batches/errors';
 import { retryOneReading } from './retry-reading';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -211,6 +213,11 @@ export interface CreateFileInput {
    * checked against its grant by the route. Read back here before it is kept.
    */
   thumbnailPath?: string | null;
+  /**
+   * The live reading's relevance score (0057), opened from its seal by the
+   * route — never anything a browser sent in the clear. Reviewers only.
+   */
+  relevance?: Relevance | null;
   /** What the model said about this file. One analysis per file. */
   analysis: AnalysisResult | null;
   analysisError: string | null;
@@ -323,6 +330,14 @@ export interface CreateItemInput {
  * text unchanged in the upload screen does not make it the record.
  */
 /** Every file is already in one of the uploader's own live records, and they did not ask to upload anyway. */
+/** `raw` as a browser sent it, less any `relevance` key: a score only ever comes through its seal. */
+function withoutRelevance(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const copy = { ...(raw as Record<string, unknown>) };
+  delete copy.relevance;
+  return copy;
+}
+
 export class OwnDuplicateRefused extends Error {
   constructor(readonly matches: OwnDuplicate[]) {
     super('own_duplicate');
@@ -487,17 +502,28 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
       evidence: file.analysis?.evidence ?? null,
       off_topic: file.analysis?.offTopic ?? false,
       off_topic_reason: file.analysis?.offTopicReason ?? null,
-      raw: file.contributorText
+      // A browser-sent `raw` never carries a relevance score (0057): only the seal does.
+      raw: withoutRelevance(file.contributorText
         ? { ...(file.analysis?.raw && typeof file.analysis.raw === 'object' ? file.analysis.raw : {}), contributorText: file.contributorText }
-        : file.analysis?.raw ?? null,
+        : file.analysis?.raw ?? null),
       // Only when answered, and only on a reading that exists to be rated.
       ...(input.aiRating && file.analysis ? { user_rating: input.aiRating } : {}),
+      // The relevance score (0057), only when the reading has one; omitted otherwise, so a database without 0057 takes the row.
+      ...(file.analysis && file.relevance ? relevanceColumns(file.relevance) : {}),
     };
   });
 
-  const { error: analysisError } = analyses.length
+  let { error: analysisError } = analyses.length
     ? await admin.from('ai_analyses').insert(analyses)
     : { error: null };
+  if (analysisError && isMigrationMissing(analysisError) && analyses.some((row) => 'ai_relevance_score' in row)) {
+    // Before 0057: keep the readings, drop the scores.
+    ({ error: analysisError } = await admin.from('ai_analyses').insert(analyses.map((row) => {
+      const copy: Record<string, unknown> = { ...row };
+      for (const key of Object.keys(copy)) if (key.startsWith('ai_relevance')) delete copy[key];
+      return copy;
+    })));
+  }
 
   if (analysisError && analyses.some((a) => a.status === 'queued')) {
     // A queued reading that was not saved is a record nobody will ever read.
