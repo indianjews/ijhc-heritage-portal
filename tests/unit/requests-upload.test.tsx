@@ -23,6 +23,8 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/uploads/sign') return { json: async () => ({ ok: true, data: { path: 'uploads/one.png', token: 'x', grant: 'proof', expiresAt: 100 } }) };
     if (url === '/api/items') return { json: async () => ({ ok: true, data: { id: 'saved', receipt: 'receipt' } }) };
+    // The own-duplicate check, as for a signed-out visitor: no warnings, never a reason to stop.
+    if (url === '/api/uploads/own-duplicates') return { ok: false, status: 401, json: async () => ({ ok: false, error: { code: 'unauthenticated' } }) };
     throw new Error(`Unexpected request: ${url}`);
   });
 });
@@ -38,10 +40,11 @@ it('sends without a foreground analysis, retains the community claim and request
   expect(screen.getByRole('button', { name: 'Send without waiting' })).toBeDisabled();
   fireEvent.change(container.querySelector('input[type="email"]')!, { target: { value: 'person@example.org' } });
   fireEvent.click(screen.getByText('Agree fixture'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send without waiting' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Send without waiting' }));
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/items')).toBe(true));
   expect(upload).toHaveBeenCalledTimes(1);
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/uploads/sign', '/api/items']);
+  expect(fetchMock.mock.calls.map(([url]) => url).filter((url) => url !== '/api/uploads/own-duplicates')).toEqual(['/api/uploads/sign', '/api/items']);
   const payload = JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/items')![1].body);
   const signPayload = JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/uploads/sign')![1].body);
   expect(signPayload.checksum).toMatch(/^[a-f0-9]{64}$/);
@@ -53,6 +56,8 @@ async function reachReading() {
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/uploads/sign') return { json: async () => ({ ok: true, data: { path: 'uploads/one.png', token: 'x', grant: 'proof', expiresAt: 9999999999 } }) };
     if (url === '/api/analyze') return { json: async () => ({ ok: true, data: { metadata: { mimeType: 'image/png', byteSize: 5 }, analysis: { summary: 'Machine description', keywords: [], fields: [], backgroundSources: [], ocrText: null, transcript: null } } }) };
+    // The own-duplicate check, as for a signed-out visitor: no warnings, never a reason to stop.
+    if (url === '/api/uploads/own-duplicates') return { ok: false, status: 401, json: async () => ({ ok: false, error: { code: 'unauthenticated' } }) };
     throw new Error(`Unexpected request: ${url}`);
   });
   const rendered = render(<UploadFlow vocabulary={[]} mark={null} languages={[]} siteLanguage="en" />);
@@ -60,6 +65,8 @@ async function reachReading() {
   fireEvent.click(screen.getByRole('button', { name: /Next/ }));
   fireEvent.change(rendered.container.querySelector('input[type="email"]')!, { target: { value: 'person@example.org' } });
   fireEvent.click(screen.getByText('Agree fixture'));
+  // The own-duplicate check runs first; reading waits for it.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Read it with AI' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Read it with AI' }));
   await screen.findByLabelText('Your description');
   if(process.env.PHASE1_FIXTURES==='1') fs.writeFileSync('.guide-tmp/phase1-2010/upload.html',`<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="fixture.css"><body><main class="mx-auto max-w-6xl px-6 py-6">${rendered.container.innerHTML}</main></body></html>`);

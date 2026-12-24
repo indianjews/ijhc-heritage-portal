@@ -113,6 +113,8 @@ export const BulkItemBody = z
     collectorName: z.string().trim().max(200).optional(),
     consentVersion: z.string().trim().min(1).max(40),
     files: z.array(BulkFile).max(25),
+    /** "Upload it anyway" for files already in the expert's own records. */
+    allowOwnDuplicates: z.boolean().optional(),
   })
   .superRefine((body, ctx) => {
     const errors = cardErrors({

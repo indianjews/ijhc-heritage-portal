@@ -1,4 +1,6 @@
 import 'server-only';
+import { findOwnDuplicates } from '@/lib/items/duplicate-queries';
+import type { OwnDuplicate } from '@/lib/files/own-duplicates';
 import { AllFilesDuplicate, findArchivedChecksums } from '@/lib/upload/duplicates';
 import { splitDuplicates } from '@/lib/upload/duplicate-split';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
@@ -282,6 +284,14 @@ export interface CreateItemInput {
    */
   skipDuplicateFiles?: boolean;
   /**
+   * The signed-in uploader, for the own-duplicate backstop (24.12.2026): if
+   * every file is already in one of their own live records and they did not
+   * choose `allowOwnDuplicates`, nothing is created (OwnDuplicateRefused) and
+   * the just-uploaded copies are removed from storage.
+   */
+  ownDuplicateOwner?: { id: string; role: string } | null;
+  allowOwnDuplicates?: boolean;
+  /**
    * Set only by publishing a staging draft (src/lib/staging/publish.ts): the
    * category and vocabulary terms an expert chose while organising it. The
    * record still enters as `pending` and goes through review; the AI never
@@ -305,6 +315,13 @@ export interface CreateItemInput {
  * words, in their own columns, for a reviewer to weigh. Accepting the machine's
  * text unchanged in the upload screen does not make it the record.
  */
+/** Every file is already in one of the uploader's own live records, and they did not ask to upload anyway. */
+export class OwnDuplicateRefused extends Error {
+  constructor(readonly matches: OwnDuplicate[]) {
+    super('own_duplicate');
+  }
+}
+
 export async function createItem(input: CreateItemInput): Promise<Item & { skippedDuplicates?: string[] }> {
   const admin = createAdminSupabase();
 
@@ -313,6 +330,18 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
   // Fail before creating the item if storage cannot supply authoritative bytes.
   let checksums: string[] = [];
   for (const file of input.files) checksums.push(await storedChecksum(file.storagePath));
+
+  // The uploader's own copies first (checked against the bytes in storage).
+  if (input.ownDuplicateOwner && !input.allowOwnDuplicates && input.files.length) {
+    const own = await findOwnDuplicates(checksums, input.ownDuplicateOwner);
+    const held = new Set(own.map((match) => match.checksum));
+    if (checksums.every((checksum) => held.has(checksum))) {
+      const paths = input.files.flatMap((file) => [file.storagePath, file.previewPath].filter((path): path is string => Boolean(path)));
+      // Best effort: they were uploaded for a record that will not exist.
+      await admin.storage.from('heritage').remove(paths).catch((error: unknown) => console.error('[items] own duplicate copies not removed', error));
+      throw new OwnDuplicateRefused(own);
+    }
+  }
 
   // Checked against the bytes in storage, not a checksum the browser sent.
   const skippedDuplicates: string[] = [];

@@ -1,9 +1,10 @@
-import { NextRequest } from 'next/server';
+import { ownDuplicateRefusalBody } from '@/lib/files/own-duplicates';
+import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
 import { getMessages } from '@/lib/i18n';
 import { fail, invalid, ok, readJson, unexpected } from '@/lib/api';
 import { verifyGrant } from '@/lib/files/grant';
-import { createItem } from '@/lib/items/mutations';
+import { createItem, OwnDuplicateRefused } from '@/lib/items/mutations';
 import { BulkItemBody, bulkItemValues, deriveTitle, isVideo } from '@/lib/items/bulk-upload';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 
@@ -46,6 +47,8 @@ export async function POST(request: NextRequest) {
     const values = bulkItemValues(body);
     const item = await createItem({
       uploadedBy: expert.id,
+      ownDuplicateOwner: { id: expert.id, role: expert.role },
+      allowOwnDuplicates: body.allowOwnDuplicates === true,
       contributorLanguage: language.code,
       title: deriveTitle({
         title: body.title,
@@ -83,6 +86,8 @@ export async function POST(request: NextRequest) {
 
     return ok({ id: item.id, title: item.title }, { status: 201 });
   } catch (error) {
+    // Every file is already one of the expert's own live records, and they did not choose to upload it anyway.
+    if (error instanceof OwnDuplicateRefused) return NextResponse.json(ownDuplicateRefusalBody(t('owndup.err.refused'), error.matches), { status: 409 });
     // 22P02: the enum does not hold `queued` yet — migration 0041 has not been applied.
     if ((error as { code?: string } | null)?.code === '22P02') {
       return fail(503, 'migration_required', t('bulk.err.migration'));

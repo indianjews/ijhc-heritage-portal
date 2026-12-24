@@ -1866,7 +1866,21 @@
     "myshare.links.renew": "0a17b7d80c909c59",
     "myshare.links.deactivatedNamed": "2dd45d9f8a2d5475",
     "myshare.links.deletedNamed": "06136d94a2ea2b85",
-    "myshare.links.renewedNamed": "38c9df6f8e346f77"
+    "myshare.links.renewedNamed": "38c9df6f8e346f77",
+    "owndup.err.signIn": "c5f2a7311bd23842",
+    "owndup.err.refused": "74a6e9311ba4f60b",
+    "owndup.checking": "e3a68f883987343a",
+    "owndup.heading": "e681c9ebee9011e5",
+    "owndup.intro": "b00828002cee1bfd",
+    "owndup.file": "af13b35e670331dd",
+    "owndup.state.approved": "d85c68572fa66f19",
+    "owndup.state.pending": "a61935d6be7b9f04",
+    "owndup.view": "90eb7554daf505ec",
+    "owndup.newTab": "708573ece3c27721",
+    "owndup.anyway": "937db689a3563902",
+    "owndup.willSkip": "727c80ddf6233745",
+    "owndup.willUpload": "ca9c8ed1d36a3f5e",
+    "owndup.cardSkipped": "4e17d30552cbf071"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

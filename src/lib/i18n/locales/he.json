@@ -1865,5 +1865,19 @@
   "myshare.links.renew": "חדש קישור",
   "myshare.links.deactivatedNamed": "בוטל זמנית: {name}. אפשר לחדש אותו מהרשימה.",
   "myshare.links.deletedNamed": "נמחק לצמיתות: {name}",
-  "myshare.links.renewedNamed": "חודש: {name}. הקישור עובד שוב באותה כתובת."
+  "myshare.links.renewedNamed": "חודש: {name}. הקישור עובד שוב באותה כתובת.",
+  "owndup.err.signIn": "יש להתחבר כדי לבדוק העלאות קודמות שלך.",
+  "owndup.err.refused": "כל הקבצים האלה כבר נמצאים ברשומות שלך, ולכן לא נוצר דבר חדש. כדי להוסיף אותם שוב בכוונה, יש לסמן „להעלות בכל זאת”.",
+  "owndup.checking": "בודקים אם כבר העלית את הקבצים האלה…",
+  "owndup.heading": "חלק מהקבצים האלה כבר העלית",
+  "owndup.intro": "הם כבר נמצאים ברשומות שלך. הם יידלגו, אלא אם תבחרו להעלות אותם בכל זאת.",
+  "owndup.file": "כבר העלית את {name}.",
+  "owndup.state.approved": "פורסם בארכיון",
+  "owndup.state.pending": "ממתין לבדיקה",
+  "owndup.view": "לצפייה",
+  "owndup.newTab": " (נפתח בכרטיסייה חדשה)",
+  "owndup.anyway": "להעלות בכל זאת",
+  "owndup.willSkip": "יידלג.",
+  "owndup.willUpload": "יועלה שוב.",
+  "owndup.cardSkipped": "כל הקבצים בכרטיס הזה כבר נמצאים ברשומות שלך, ולכן אין מה לשלוח. אפשר לסמן „להעלות בכל זאת” או להסיר את הכרטיס."
 }

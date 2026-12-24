@@ -7,8 +7,10 @@
  * only about their own double uploads:
  *
  *   batch     the same bytes (SHA-256) twice in this upload, found in the browser
- *   earlier   the same bytes in a record this signed-in user uploaded before
- *             (`items.uploaded_by`), found by /api/uploads/sign
+ *   earlier   the same bytes in a live record of this signed-in user's own
+ *             (owner = coalesce(attributed_user_id, uploaded_by), pending or
+ *             approved, not binned — src/lib/files/own-duplicates.ts), found
+ *             by /api/uploads/sign and /api/uploads/own-duplicates
  *
  * Anonymous uploads are never checked against the archive at all: there is no
  * "you" to match, and answering would let anyone ask whether a file is held.
@@ -19,11 +21,12 @@
 
 export interface ChecksumMatch {
   item_id: string;
-  items: { uploaded_by: string | null; status: string; access: string; category: string | null; deleted_at: string | null } | null;
+  items: { uploaded_by: string | null; attributed_user_id?: string | null; status: string; access: string; category: string | null; deleted_at: string | null } | null;
 }
 
+/** `href`: where the reader may open it (src/lib/files/own-duplicates.ts → ownDuplicateHref). */
 export type DuplicateHint =
-  | { kind: 'earlier'; itemId: string; published: boolean }
+  | { kind: 'earlier'; itemId: string; published: boolean; href?: string }
   | { kind: 'batch' }
   | null;
 
@@ -32,13 +35,16 @@ export function isPublicRecord(item: ChecksumMatch['items']): boolean {
 }
 
 /**
- * The uploader's own earlier record holding these bytes, if any. Rows that are
- * not theirs are ignored even if the query returned them — the filter is
- * applied in SQL and again here. Binned records do not count.
+ * The uploader's own earlier live record holding these bytes, if any: theirs
+ * by coalesce(attributed_user_id, uploaded_by), pending or approved, not
+ * binned. Rows that are not theirs are ignored even if the query returned
+ * them — the filter is applied in SQL and again here.
  */
 export function earlierUploadHint(matches: ChecksumMatch[], uploaderId: string | null | undefined): DuplicateHint {
   if (!uploaderId) return null;
-  const own = matches.filter((m) => m.items && m.items.uploaded_by === uploaderId && !m.items.deleted_at);
+  const own = matches.filter((m) => m.items && !m.items.deleted_at
+    && (m.items.attributed_user_id ?? m.items.uploaded_by) === uploaderId
+    && (m.items.status === 'pending' || m.items.status === 'accepted'));
   if (!own.length) return null;
   const published = own.find((m) => isPublicRecord(m.items));
   const chosen = published ?? own[0];
@@ -57,7 +63,11 @@ export function batchDuplicates(files: { id: string; checksum?: string | null }[
   return repeated;
 }
 
-/** Where the notice links: the public page if published, else the uploader's review page. */
+/**
+ * Where the notice links: the server's answer for this reader (public page,
+ * review screen for experts, My Space for everyone else). Without one: the
+ * public page if published, else My Space — never a screen they cannot open.
+ */
 export function earlierUploadHref(hint: Extract<DuplicateHint, { kind: 'earlier' }>): string {
-  return hint.published ? `/portal/${hint.itemId}` : `/review/${hint.itemId}`;
+  return hint.href ?? (hint.published ? `/portal/${hint.itemId}` : '/my-space');
 }

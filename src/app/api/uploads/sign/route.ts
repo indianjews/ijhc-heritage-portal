@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     // fails costs the hint, not the upload.
     const uploader = parsed.data.checksum ? await getCurrentProfile().catch(() => null) : null;
     const duplicate = uploader && parsed.data.checksum
-      ? await findOwnDuplicate(parsed.data.checksum, uploader.id).catch((lookupError) => {
+      ? await findOwnDuplicate(parsed.data.checksum, uploader).catch((lookupError) => {
         console.error('[uploads] duplicate lookup failed', lookupError);
         return null;
       })

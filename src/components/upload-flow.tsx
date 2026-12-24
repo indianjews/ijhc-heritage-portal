@@ -5,6 +5,8 @@ import { requestUploadSignature } from '@/lib/files/request-signature';
 import { uploadSignBody } from '@/lib/files/hash';
 import type { DuplicateHint } from '@/lib/files/duplicate-hint';
 import { DuplicateNotice, withBatchDuplicates } from '@/components/duplicate-notice';
+import { OwnDuplicatePanel, useOwnDuplicateCheck } from '@/components/own-duplicate-panel';
+import { filesToUpload } from '@/lib/files/own-duplicates';
 import { COMMUNITY_ORDER } from '@/lib/communities';
 import { communityKey } from '@/lib/i18n/labels';
 import { withContributorCommunity } from '@/lib/upload/community';
@@ -125,6 +127,16 @@ export function UploadFlow({
   const t = useMessages();
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [captured, setCaptured] = useState<CapturedLink | null>(null);
+  /*
+   * "You already uploaded this file" (24.12.2026): each picked file is hashed
+   * and checked against the person's own live records before anything is
+   * uploaded. A match is skipped unless they tick "Upload it anyway": skipped
+   * files are never signed or sent to storage. `uploadFiles` is what is sent.
+   */
+  const own = useOwnDuplicateCheck(captured ? [] : files);
+  const [uploadAnyway, setUploadAnyway] = useState<Set<string>>(new Set());
+  const checkedFiles = files.map((picked) => ({ ...picked, fileName: picked.file.name, checksum: own.checksums.get(picked.id) ?? null }));
+  const uploadFiles: PickedFile[] = filesToUpload(checkedFiles, own.matches, uploadAnyway);
   const [grouping, setGrouping] = useState<Grouping>('one');
   const [title, setTitle] = useState('');
   const [community, setCommunity] = useState('');
@@ -339,12 +351,12 @@ export function UploadFlow({
    * files as the contributor answered below (lib/upload/groups.ts). A captured
    * page is always one record, so it never reaches this.
    */
-  const groups = captured ? [files.map((f) => f.id)] : groupFiles(files, grouping);
+  const groups = captured ? [files.map((f) => f.id)] : groupFiles(uploadFiles, grouping);
   const oneRecord = Boolean(captured) || groups.length <= 1;
   // The "one item or several?" question is about ordinary files only.
-  const askGrouping = !captured && looseCount(files) > 1;
+  const askGrouping = !captured && looseCount(uploadFiles) > 1;
   const needsTitle = oneRecord;
-  const hasSomething = captured ? true : files.length > 0;
+  const hasSomething = captured ? true : uploadFiles.length > 0;
   /*
    * The address is the one thing the archive insists on now.
    *
@@ -355,10 +367,11 @@ export function UploadFlow({
    * caught when nobody replies.
    */
   const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
-  const canAnalyse = hasSomething && agreed && emailOk && (!collectorCreditRequired || Boolean(collectorName.trim())) && !busy;
+  const canAnalyse = hasSomething && agreed && emailOk && (!collectorCreditRequired || Boolean(collectorName.trim())) && !busy && !own.checking;
 
   function reset() {
     setFiles([]);
+    setUploadAnyway(new Set());
     setCaptured(null);
     setTitle('');
     setCommunity('');
@@ -561,7 +574,7 @@ export function UploadFlow({
 
     // A captured page is already in storage — the ingest route put it there —
     // so there is nothing to upload and only the reading is left.
-    const total = captured ? captured.files.length : files.length;
+    const total = captured ? captured.files.length : uploadFiles.length;
     setProgress({ done: 0, total });
 
     const results: Analysed[] = [];
@@ -590,7 +603,8 @@ export function UploadFlow({
           setProgress({ done: results.length, total });
         }
       } else {
-        for (const picked of files) {
+        // Own duplicates the person did not choose to upload are not in uploadFiles: never signed, never stored.
+        for (const picked of uploadFiles) {
           results.push(await processOne(picked));
           setProgress({ done: results.length, total });
         }
@@ -745,6 +759,7 @@ export function UploadFlow({
             collectorName: collectorName.trim() || null,
             collectorCreditRequired,
             contributorLanguage: siteLanguage,
+            allowOwnDuplicates: uploadAnyway.size > 0,
             sourceUrl: captured?.sourceUrl ?? null,
             contributorEmail: email.trim() || null,
             contributorFullName: fullName.trim() || null,
@@ -883,6 +898,7 @@ export function UploadFlow({
             collectorName: collectorName.trim() || null,
             collectorCreditRequired,
             contributorLanguage: siteLanguage,
+            allowOwnDuplicates: uploadAnyway.size > 0,
             // Written by the ingest route, never typed. It is the difference
             // between "I found this online" and a checkable address.
             sourceUrl: captured?.sourceUrl ?? null,
@@ -1108,6 +1124,12 @@ export function UploadFlow({
                   disabled={busy}
                 />
                 <PhoneScanner files={files} onChange={setFiles} disabled={busy} />
+                <OwnDuplicatePanel files={checkedFiles} matches={own.matches} checking={own.checking} uploadAnyway={uploadAnyway}
+                  onToggle={(fileId, upload) => setUploadAnyway((current) => {
+                    const next = new Set(current);
+                    if (upload) next.add(fileId); else next.delete(fileId);
+                    return next;
+                  })} />
               </div>
             )}
             {files.length === 0 && (
