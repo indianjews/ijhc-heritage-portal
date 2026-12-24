@@ -185,7 +185,11 @@ src/components/               presentational components; data arrives as props
                               new features are mounted as small components:
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
-  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table
+  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table; each card frames its content summary
+                              (SummaryFrame) and carries the decisions (24.12.2026)
+  review-decision-buttons.tsx  ApproveButton (text), BinIconButton and RejectIconButton (icon-only, named, 44px),
+                              DecisionDialog (role=dialog naming the item; Cancel focused, Escape closes) — shared
+                              by the queue cards and the workbench; Reject and the bin always ask first
   redesign/                   the museum design (PRs #30–#31 as an admin preview; everyone's since #33):
                               routes.ts (isMuseumRoute: /, /portal, /portal/[id]), redesign-frame.tsx (client;
                               usePathname → data-ui-theme="redesign" + the indigo footer on museum routes, the
@@ -194,7 +198,8 @@ src/components/               presentational components; data arrives as props
                               re-points the shared Tailwind tokens), redesign-footer.tsx, redesign-home.tsx
                               (hero + GET search to /portal?q=, category arch cards, newest records, three
                               featured categories), category-slider.tsx (RTL-aware Previous/Next, below the cards, each disabled at its edge; the home's
-                              recently added is six compact cards, one row of six from lg), home-model.ts
+                              recently added is six compact cards, one row of six from lg; since 24.12.2026 the hero, the gates (w-36/sm:w-44)
+                              and the featured cards (16:9, p-3.5) are scaled to that row), home-model.ts
                               (pure: pickCover, featuredCategories, mediaKind), hero-image.tsx (the optional
                               public/images/hero-synagogue.jpg, object-cover, fades in, gone if missing)
     portal/                   /portal: portal-model.ts (pure: the URL is the state; the original
@@ -420,6 +425,7 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |
 | `POST /api/uploads/own-duplicates` | `{checksums}` (1–200 SHA-256, strict) → the caller's **own** live matches `{checksum, itemId, state, href}`; `href` is `/portal/[id]` when published, else `/review/[id]` for experts and `/my-space` for everyone else (`src/lib/files/own-duplicates.ts`, `findOwnDuplicates` in `src/lib/items/duplicate-queries.ts`); `private, no-store`; 60 per 10 minutes. Called by Standard and Quick Upload before uploading (`src/components/own-duplicate-panel.tsx`): matches are skipped unless "Upload it anyway" is ticked (`docs/decisions-own-duplicates.md`) | signed in (401 otherwise) |
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for **any signed-in account** (since 24.12.2026; expert-only: vocabulary writes and the archive-wide duplicate skip). Own-duplicate backstop: when every stored file is already one of the caller's own live records and `allowOwnDuplicates` is not set, `createItem` throws `OwnDuplicateRefused`, removes the uploaded copies and the route answers `409 own_duplicate` with own matches only | public, Zod |
+| `POST /api/items/[id]/reject` | reject from a /review queue card after the confirmation dialog: reads the stored record (`getItemDetail`) and passes it unchanged to `reviewItem` with status `rejected` (`rejectStoredRecord` in `src/lib/items/review-handler.ts`); the body is ignored; 401/403 as the review route, 409 on a refused transition | approved expert (`getCurrentVolunteer` + `reviewGuard` + RLS) |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler, `reviewRecord`); publishing needs a category. Bulk takes `adoptAiCategory` / `adoptAiOtherFields` (default false): the route re-reads each record and fills only **empty** fields (null or whitespace; tags only when none chosen) from its primary reading when it `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`): category; then description, community, language, period, origin, tags already in the vocabulary (never new terms), and the AI's catalogue rows. What was filled is recorded as `item_events.changes.ai_filled`. The screen asks for an explicit confirmation checkbox, then offers two equal buttons (fill / don't fill other fields); `GET` gives each row's usable `suggestedCategory` | expert; accepted records need the 0036 rule |
 | `PUT/DELETE /api/items/[id]/draft` | review drafts | expert, own |
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
@@ -477,6 +483,7 @@ npm run test:e2e          # Playwright permission suite (needs test accounts)
 - Field **values**, keyword names without a translation and `source` are shown in the original language even when the interface is translated.
 - Uncatalogued items (category NULL) are invisible to the public even when `status = accepted`; they wait on `/review` under "Published without a category".
 - The review queue is oldest-first, with items whose AI reading failed or is still running placed after the readable ones.
+- Deciding from a queue card (24.12.2026): Approve opens the one-item approval table (category confirmed, never a card whose contributor asked for deletion); the red X and the bin icon open a dialog first. Reject from a card goes to `POST /api/items/[id]/reject`, which rejects the record **as stored** (the card never sends a record, so nothing it did not show can be rewritten or dropped).
 - A comment appears immediately; a correction never changes the live record until an expert accepts it.
 - Screenshots cannot be blocked on the web. Public media (`/`, `/portal`, `/portal/*`) only blocks right-click, drag, selection and the players' download buttons.
 - Rate limits are per server instance (in memory); good against casual abuse, not against a determined attacker.

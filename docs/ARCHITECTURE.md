@@ -97,7 +97,7 @@ itself refuses them). Manage:
 The Archive row under the masthead is for content experts and administrators only, and opens only when asked (hover or click its tab; never on arrival or scroll). Hebrew pages set Rubik for page and section headings and Assistant for everything else — text, labels, numerals, card titles (`html:lang(he)` in `globals.css`), with no letter-spacing.
 
 **API groups** (`src/app/api/`): `uploads/sign` (signed URLs, rate-limited per
-role), `uploads/own-duplicates` (the caller's own live matches, signed in), `analyze` (live reading, gated), `items/*` (create, review, bulk-review,
+role), `uploads/own-duplicates` (the caller's own live matches, signed in), `analyze` (live reading, gated), `items/*` (create, review, reject-as-stored, bulk-review,
 drafts, duplicates, reread, `archive-upload*`, `bulk-upload-item`),
 `archive-batches/*` (create, PATCH pause/hours, DELETE admin cancel,
 `[id]/retry`), `duplicates/*`, `manage/*`, `records/[id]/feedback`,

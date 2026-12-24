@@ -56,9 +56,11 @@ export function CategorySlider({ cards }: { cards: CategoryCard[] }) {
   const arrow = 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--rd-indigo)] bg-[var(--rd-card)] text-[var(--rd-indigo)] transition-colors hover:bg-[var(--rd-tint)] disabled:opacity-40';
   return (
     <div>
-      <ul id={`${id}-row`} ref={row} className="rd-slider -mx-2 flex snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-3">
+      {/* Proportions (24.12.2026), matched to the compact recent cards: w-60/sm:w-64 → w-36/sm:w-44
+          (240/256px → 144/176px wide, 3:4 tall), gap-5 → gap-3, label text-xl → text-base, padding p-5 → p-3. */}
+      <ul id={`${id}-row`} ref={row} data-category-row className="rd-slider -mx-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-2 pb-3">
         {cards.map((card) => (
-          <li key={card.category} className="w-60 shrink-0 snap-start sm:w-64">
+          <li key={card.category} data-category-gate className="w-36 shrink-0 snap-start sm:w-44">
             <Link href={card.href} className="group block rounded-t-full rounded-b-2xl focus-visible:outline-offset-4">
               <span className="relative block aspect-[3/4] overflow-hidden rounded-t-full rounded-b-2xl border border-[var(--rd-gold)] bg-[var(--rd-tint)] shadow-sm transition-shadow duration-300 group-hover:shadow-md">
                 {card.cover ? (
@@ -68,15 +70,15 @@ export function CategorySlider({ cards }: { cards: CategoryCard[] }) {
                 ) : (
                   <span aria-hidden className="absolute inset-0 flex items-center justify-center">
                     <span className="flex h-2/3 w-2/3 items-center justify-center rounded-t-full border border-[var(--rd-gold)] bg-[var(--rd-bg)]">
-                      <Landmark size={40} className="text-[var(--rd-indigo-2)]" />
+                      <Landmark size={28} className="text-[var(--rd-indigo-2)]" />
                     </span>
                   </span>
                 )}
                 {/* Indigo under the label, solid where the words sit: white type at 14:1. */}
                 <span aria-hidden className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[var(--rd-indigo)] from-35% via-[var(--rd-indigo)]/70 to-transparent" />
-                <span className="absolute inset-x-0 bottom-0 p-5 text-center">
-                  <span className="block text-xl font-medium text-white">{card.label}</span>
-                  <span className="mt-1 block text-sm text-[var(--rd-on-dark)]">{card.countLabel}</span>
+                <span className="absolute inset-x-0 bottom-0 p-3 text-center">
+                  <span className="block text-base leading-snug font-medium break-words text-white">{card.label}</span>
+                  <span className="mt-0.5 block text-xs text-[var(--rd-on-dark)]">{card.countLabel}</span>
                 </span>
               </span>
             </Link>

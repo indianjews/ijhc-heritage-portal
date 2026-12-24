@@ -45,18 +45,21 @@ export async function RedesignHome() {
   return (
     <div className="pb-6">
       {/* ── hero ─────────────────────────────────────────────────────────── */}
-      <section aria-labelledby="rd-hero-title" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
-        <div className="rd-hero rd-on-dark relative isolate overflow-hidden rounded-[2rem] px-6 py-20 text-center shadow-lg sm:py-28">
+      {/* Proportions (24.12.2026), scaled to the compact recent row: padding py-20/sm:py-28 → py-10/sm:py-14,
+          headline text-4xl/sm:text-6xl → text-3xl/sm:text-5xl, gaps mt-4/mt-5/mt-9 → mt-2/mt-3/mt-6.
+          About 600px → 340px tall on a laptop, so the categories show above the fold. */}
+      <section aria-labelledby="rd-hero-title" data-home-section="hero" className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+        <div data-hero-panel className="rd-hero rd-on-dark relative isolate overflow-hidden rounded-[1.5rem] px-6 py-10 text-center shadow-lg sm:py-14">
           <HeroImage />
           <span aria-hidden className="rd-hero-scrim absolute inset-0" />
           {/* A quiet arch, drawn in gold, behind the words. */}
-          <span aria-hidden className="pointer-events-none absolute inset-x-[12%] top-8 bottom-0 rounded-t-full border border-b-0 border-[var(--rd-gold)]/50" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-[12%] top-5 bottom-0 rounded-t-full border border-b-0 border-[var(--rd-gold)]/50" />
           <div className="relative mx-auto max-w-3xl">
-            <p className="text-sm font-medium tracking-[0.18em] text-[var(--rd-on-dark)] uppercase">{t('site.name')}</p>
-            <h1 id="rd-hero-title" className="mt-4 font-display text-4xl leading-tight font-medium text-white sm:text-6xl">{t('rd.hero.title')}</h1>
-            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--rd-on-dark)]">{t('rd.hero.subtitle')}</p>
+            <p className="text-xs font-medium tracking-[0.18em] text-[var(--rd-on-dark)] uppercase sm:text-sm">{t('site.name')}</p>
+            <h1 id="rd-hero-title" className="mt-2 font-display text-3xl leading-tight font-medium text-white sm:text-5xl">{t('rd.hero.title')}</h1>
+            <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-[var(--rd-on-dark)] sm:text-lg">{t('rd.hero.subtitle')}</p>
             {/* A plain GET form: works without JavaScript, lands on the archive's own search. */}
-            <form action="/portal" method="get" role="search" aria-label={t('rd.hero.searchLabel')} className="mx-auto mt-9 flex max-w-xl items-center gap-2 rounded-full bg-[var(--rd-card)] p-1.5 shadow-md">
+            <form action="/portal" method="get" role="search" aria-label={t('rd.hero.searchLabel')} className="mx-auto mt-6 flex max-w-xl items-center gap-2 rounded-full bg-[var(--rd-card)] p-1.5 shadow-md">
               <label htmlFor="rd-hero-q" className="sr-only">{t('rd.hero.searchLabel')}</label>
               <Search size={18} className="ms-3 shrink-0 text-[var(--rd-muted)]" aria-hidden />
               <input id="rd-hero-q" name="q" type="search" dir="auto" required placeholder={t('rd.hero.searchHint')}
@@ -122,23 +125,25 @@ export async function RedesignHome() {
       )}
 
       {/* ── featured categories ──────────────────────────────────────────── */}
-      {/* Spacing: recently added → here mt-5 (was mt-16). */}
+      {/* Spacing: recently added → here mt-5 (was mt-16). Proportions (24.12.2026): rule mt-2 mb-8 → mt-1 mb-3;
+          cards p-5 rounded-3xl → p-3.5 rounded-2xl, picture 4:3 → 16:9, title text-2xl → text-lg,
+          words → text-sm, CTA mt-6 → mt-3; grid gap-6 → gap-4, two columns from sm. */}
       <section aria-labelledby="rd-featured" data-home-section="featured" className="mx-auto mt-5 max-w-7xl px-4 sm:px-6">
         <h2 id="rd-featured" className="font-display text-3xl text-[var(--rd-indigo)]">{t('rd.featured.heading')}</h2>
-        <span aria-hidden className="mt-2 mb-8 block h-px w-24 bg-[var(--rd-gold)]" />
-        <ul className="grid gap-6 md:grid-cols-3">
+        <span aria-hidden className="mt-1 mb-3 block h-px w-24 bg-[var(--rd-gold)]" />
+        <ul data-featured-grid className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {featured.map((entry) => {
             const cover = pickCover(entry.items);
             return (
-              <li key={entry.category} className="rd-on-dark flex flex-col rounded-3xl bg-[var(--rd-indigo)] p-5 shadow-md">
-                <span className="block aspect-[4/3] overflow-hidden rounded-2xl border border-[var(--rd-gold)] bg-[var(--rd-indigo-2)]">
+              <li key={entry.category} data-featured-card className="rd-on-dark flex min-w-0 flex-col rounded-2xl bg-[var(--rd-indigo)] p-3.5 shadow-md">
+                <span className="block aspect-[16/9] overflow-hidden rounded-xl border border-[var(--rd-gold)] bg-[var(--rd-indigo-2)]">
                   {cover?.file ? <FilePreview file={cover.file} alt="" still /> : (
-                    <span aria-hidden className="flex h-full items-center justify-center text-[var(--rd-on-dark-muted)]"><ImageIcon size={36} /></span>
+                    <span aria-hidden className="flex h-full items-center justify-center text-[var(--rd-on-dark-muted)]"><ImageIcon size={28} /></span>
                   )}
                 </span>
-                <h3 className="mt-5 text-2xl font-medium text-white">{label(entry.category)}</h3>
-                <p className="mt-2 flex-1 leading-relaxed text-[var(--rd-on-dark-muted)]">{t(`rd.category.${entry.category}` as MessageKey)}</p>
-                <Link href={categoryHref(entry.category)} className="rd-cta mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full px-5 font-medium">
+                <h3 className="mt-3 text-lg font-medium break-words text-white">{label(entry.category)}</h3>
+                <p className="mt-1 flex-1 text-sm leading-relaxed break-words text-[var(--rd-on-dark-muted)]">{t(`rd.category.${entry.category}` as MessageKey)}</p>
+                <Link href={categoryHref(entry.category)} className="rd-cta mt-3 inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full px-4 text-sm font-medium">
                   {t('rd.featured.cta', { category: label(entry.category) })}<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />
                 </Link>
               </li>

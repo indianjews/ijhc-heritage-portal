@@ -7,10 +7,11 @@ import { ReviewDraftControls } from '@/components/review-draft-controls';
 import { ReviewCandidates } from '@/components/review-candidates';
 import { cloneElement, isValidElement, useId, useState } from 'react';
 import { ReviewServerActions } from '@/components/review-server-actions';
+import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from '@/components/review-decision-buttons';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
 import { communityKey } from '@/lib/i18n/labels';
-import { Check, EyeOff, FolderTree, Loader2, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, EyeOff, FolderTree, Loader2, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import { BackgroundNote } from '@/components/background-note';
 import { ReadingBadge, readingKindKey, readingReasonKey } from '@/components/reading-status';
 import { classifyReading, type ReadingStatus } from '@/lib/ai/reading-status';
@@ -134,8 +135,9 @@ export function ReviewWorkbench({
   const offered = vocabulary;
   const offeredFamilies = community ? families.filter((f) => f.community === community) : [];
 
-  async function decide(status: ItemStatus) {
-    if (needsCategory(status, category)) { setError(t('wb.categoryRequired')); return; }
+  /** Returns the error it showed, or null once the decision is saved (the screen then moves on). */
+  async function decide(status: ItemStatus): Promise<string | null> {
+    if (needsCategory(status, category)) { setError(t('wb.categoryRequired')); return t('wb.categoryRequired'); }
     setBusy(status);
     setError(null);
 
@@ -166,14 +168,29 @@ export function ReviewWorkbench({
 
       router.push('/review');
       router.refresh();
+      return null;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('error.decisionNotSaved'));
+      const message = e instanceof Error ? e.message : t('error.decisionNotSaved');
+      setError(message);
       setBusy(null);
+      return message;
     }
   }
 
-  async function remove() {
-    if (!confirm(t('wb.moveToBinConfirm', { title: item.title }))) return;
+  /*
+   * Reject and Move to bin ask first, in a dialog naming the item
+   * (24.12.2026; the bin used the browser's confirm()). A failure stays in
+   * the dialog, announced, so the reviewer can try again or cancel.
+   */
+  const [asking, setAsking] = useState<'reject' | 'bin' | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
+  async function confirmAsked() {
+    setAskError(null);
+    const failed = asking === 'reject' ? await decide('rejected') : await remove();
+    if (failed) setAskError(failed);
+  }
+
+  async function remove(): Promise<string | null> {
     setBusy('delete');
     setError(null);
 
@@ -184,9 +201,12 @@ export function ReviewWorkbench({
 
       router.push('/review');
       router.refresh();
+      return null;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('error.notDeleted'));
+      const message = e instanceof Error ? e.message : t('error.notDeleted');
+      setError(message);
       setBusy(null);
+      return message;
     }
   }
 
@@ -645,15 +665,13 @@ export function ReviewWorkbench({
         <div id="review-decision" tabIndex={-1} className="mt-8 flex scroll-mt-6 flex-wrap gap-3 border-t border-rule pt-6">
           {!category && <p className="w-full text-caution" role="status">{t('wb.categoryRequired')}</p>}
           {(transitions.includes('accepted') || item.status === 'accepted') && (
-            <Decision
-              onClick={() => decide('accepted')}
+            <ApproveButton
+              onClick={() => void decide('accepted')}
               busy={busy === 'accepted'}
               disabled={busy !== null || tagsBusy || !title.trim() || !category}
-              tone="accept"
-              icon={<Check size={15} />}
             >
-              {t(item.status === 'accepted' ? 'wb.saveCatalogue' : 'wb.publish')}
-            </Decision>
+              {t(item.status === 'accepted' ? 'wb.saveCatalogue' : 'review4.approve')}
+            </ApproveButton>
           )}
           {transitions.includes('shadow_gallery') && (
             <Decision
@@ -664,17 +682,6 @@ export function ReviewWorkbench({
               icon={<EyeOff size={15} />}
             >
               {t('wb.shadowGallery')}
-            </Decision>
-          )}
-          {transitions.includes('rejected') && (
-            <Decision
-              onClick={() => decide('rejected')}
-              busy={busy === 'rejected'}
-              disabled={busy !== null || tagsBusy}
-              tone="reject"
-              icon={<X size={15} />}
-            >
-              {t('wb.reject')}
             </Decision>
           )}
           {transitions.includes('pending') && (
@@ -688,15 +695,20 @@ export function ReviewWorkbench({
               {t('wb.returnToQueue')}
             </Decision>
           )}
-          <button
-            onClick={remove}
-            disabled={busy !== null || tagsBusy}
-            className="ms-auto flex items-center gap-1.5 px-3 py-2.5 text-sm text-critical hover:underline disabled:opacity-50"
-          >
-            {busy === 'delete' ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
-            {t('wb.moveToBin')}
-          </button>
+          {/* Reject and the bin: icon buttons at the writing end, each asking first. */}
+          <div className="ms-auto flex items-center gap-2">
+            {transitions.includes('rejected') && (
+              <RejectIconButton label={t('review4.reject')} hint={t('review4.reject')} busy={busy === 'rejected'}
+                disabled={busy !== null || tagsBusy} onClick={() => { setAskError(null); setAsking('reject'); }} />
+            )}
+            <BinIconButton label={t('review4.bin')} hint={t('review4.bin')} busy={busy === 'delete'}
+              disabled={busy !== null || tagsBusy} onClick={() => { setAskError(null); setAsking('bin'); }} />
+          </div>
         </div>
+        {asking && (
+          <DecisionDialog kind={asking} itemTitle={title.trim() || item.title} busy={busy === 'rejected' || busy === 'delete'} error={askError}
+            onConfirm={() => void confirmAsked()} onClose={() => setAsking(null)} />
+        )}
 
         <p className="mt-4 text-xs leading-relaxed text-muted">
           {t('wb.decisionNote')}

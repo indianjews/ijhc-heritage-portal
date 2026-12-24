@@ -19,6 +19,7 @@ import { CATEGORIES, COMMUNITIES } from '@/lib/types';
 
 import { getMessages } from '@/lib/i18n';
 import { needsCategory } from '@/lib/items/review-order';
+import { getItemDetail } from '@/lib/items/queries';
 
 const STATUSES = ['pending', 'accepted', 'rejected', 'shadow_gallery'] as const;
 
@@ -267,5 +268,55 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     return ok({ id });
   } catch (error) {
     return unexpected(error, '/api/items/[id]/review');
+  }
+}
+
+/**
+ * Reject straight from a /review queue card (24.12.2026).
+ *
+ * A card does not hold the whole record, so it never sends one: the server
+ * reads the stored record and passes it to the same decision unchanged, with
+ * only the status set to `rejected`. Nothing the reviewer has not seen can be
+ * rewritten or dropped (a missing `fields` would clear the tree fields). Same
+ * gates as the workbench: an approved expert, `reviewGuard`, RLS, and the
+ * transition rules in `review_item`.
+ */
+export async function rejectStoredRecord(id: string) {
+  try {
+    const approver = await getCurrentVolunteer();
+    if (!approver) return fail(401, 'unauthenticated', 'Sign in as an approved volunteer to review submissions.');
+    const denied = await reviewGuard(id);
+    if (denied) return denied;
+    const { t } = await getMessages();
+    const item = await getItemDetail(id);
+    if (!item) return fail(404, 'not_found', t('review3.missing'));
+
+    const result = await reviewItem({
+      itemId: id,
+      status: 'rejected',
+      title: item.title,
+      category: item.category,
+      description: item.description,
+      community: item.community,
+      provenance: item.provenance,
+      keywords: item.keywords,
+      language: item.language,
+      period: item.period,
+      originPlace: item.origin_place,
+      access: item.access,
+      // The stored tree fields, as they are (the column-backed ones travel in their columns above).
+      fields: item.fields.filter((f) => !fieldDef(f.field_key)?.column).map((f) => ({ key: f.field_key, value: f.value })),
+    });
+    if (!result.ok) {
+      const status = result.code === 'not_found' ? 404 : result.code === 'forbidden' ? 403 : 409;
+      return fail(status, result.code, result.code === 'forbidden' ? t('review3.readOnly') : result.message);
+    }
+
+    revalidatePath('/review');
+    revalidatePath('/portal');
+    revalidatePath(`/portal/${id}`);
+    return ok({ id: result.item.id, status: result.item.status });
+  } catch (error) {
+    return unexpected(error, '/api/items/[id]/reject');
   }
 }

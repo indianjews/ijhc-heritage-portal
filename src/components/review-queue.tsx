@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { AlertOctagon, AlertTriangle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
 import { FilePreview } from './file-preview';
 import { ReadingBadge, readingKindKey, readingReasonKey } from './reading-status';
 import { ReviewBulkTable } from './review-bulk-table';
@@ -27,6 +28,44 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const [category, setCategory] = useState('');
   // Items whose contributor asked for deletion (0052): first in the queue, and one click to see only them.
   const [deletionsOnly, setDeletionsOnly] = useState(false);
+  /*
+   * Deciding from a card (24.12.2026). Approve opens the one-item approval
+   * table (the same checks as "Approve selected": category confirmed, never
+   * a flagged item); Reject and Move to bin ask first in a dialog naming the
+   * item. Reject goes to /api/items/[id]/reject, which rejects the record as
+   * stored; the bin to the existing DELETE. A decided card leaves the list,
+   * the outcome is announced, and focus moves to that announcement.
+   */
+  const [asking, setAsking] = useState<{ kind: 'reject' | 'bin'; item: QueueItem } | null>(null);
+  const [asked, setAsked] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const outcomeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!outcome) return;
+    // After the dialog has gone and returned focus to a button that no longer exists.
+    let second = 0;
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => outcomeRef.current?.focus()); });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [outcome]);
+  async function confirmAsked() {
+    if (!asking) return;
+    setAsked({ busy: true, error: null });
+    try {
+      const { kind, item } = asking;
+      const response = kind === 'reject'
+        ? await fetch(`/api/items/${item.id}/reject`, { method: 'POST' })
+        : await fetch(`/api/items/${item.id}/review`, { method: 'DELETE' });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) throw new Error(body?.error?.message ?? t(kind === 'reject' ? 'error.decisionNotSaved' : 'error.notDeleted'));
+      setDone(previous => [...new Set([...previous, item.id])]);
+      setSelected(previous => previous.filter(id => id !== item.id));
+      setAsking(null);
+      setAsked({ busy: false, error: null });
+      setOutcome(t(kind === 'reject' ? 'review4.rejected' : 'review4.binned', { title: item.title }));
+    } catch (error) {
+      setAsked({ busy: false, error: error instanceof Error ? error.message : t('error.decisionNotSaved') });
+    }
+  }
   const options = queueOptions(items);
   // A changed filter starts from page one with nothing selected, so an
   // approval can never include a card the expert can no longer see.
@@ -89,6 +128,9 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
       <label className="flex min-h-11 cursor-pointer items-center gap-3"><input className="h-5 w-5 accent-[var(--color-accent-strong)]" type="checkbox" checked={allSelected} disabled={!selectable.length || Boolean(batch)} onChange={() => setSelected(allSelected ? [] : selectable.map(item => item.id))} />{t('review3.selectPage')}</label>
       <button type="button" className={button} disabled={!selected.length || Boolean(batch)} onClick={() => setBatch([...selected])}>{t('review3.approveSelected', { count: selected.length })}</button>
     </div>
+    <p ref={outcomeRef} tabIndex={-1} role="status" className={outcome ? 'rounded-lg border-s-[3px] border-positive bg-paper-2 px-4 py-2.5 font-medium' : 'sr-only'}>{outcome}</p>
+    {asking && <DecisionDialog kind={asking.kind} itemTitle={asking.item.title} busy={asked.busy} error={asked.error}
+      onConfirm={() => void confirmAsked()} onClose={() => { setAsking(null); setAsked({ busy: false, error: null }); }} />}
     {batch && <ReviewBulkTable ids={batch} close={() => setBatch(null)} completed={ids => { setDone(previous => [...new Set([...previous, ...ids])]); setSelected(previous => previous.filter(id => !ids.includes(id))); }} />}
     <ul className={view === 'grid' ? 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-3'}>{visible.map(item => <li key={item.id} className={`card min-w-0 overflow-hidden ${view === 'list' ? 'grid gap-3 p-4 sm:grid-cols-[7rem_1fr_auto]' : ''}`}>
       <div className={view === 'list' ? 'aspect-[4/3] w-28 overflow-hidden rounded-lg bg-paper-2' : 'aspect-[4/3] overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
@@ -109,11 +151,24 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
         {item.aiReading && <p className="text-sm text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
+        <SummaryFrame item={item} lines={view === 'list' ? 2 : 3} />
         {view === 'list' && <QueueDetails item={item} />}
         <p className="break-words text-sm text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
         {item.contributor_delete_requested && item.contributor_delete_note && <DeletionRequestStrip note={item.contributor_delete_note} t={t} />}
       </div>
-      <label className={`flex min-h-11 cursor-pointer items-center gap-3 ${view === 'grid' ? 'px-4 pb-4' : 'self-start'}`}><input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} />{t('review3.select')}{flaggedIds.has(item.id) && <span id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</span>}</label>
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${view === 'grid' ? 'border-t border-rule px-4 pt-3 pb-4' : 'self-start sm:flex-col sm:items-end'}`}>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} />{t('review3.select')}{flaggedIds.has(item.id) && <span id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</span>}</label>
+        <div role="group" aria-label={t('review4.decisions', { title: item.title })} className="flex items-center gap-2 sm:ms-auto">
+          <ApproveButton onClick={() => setBatch([item.id])} disabled={Boolean(batch) || Boolean(asking) || flaggedIds.has(item.id)}
+            describedBy={flaggedIds.has(item.id) ? `del-${item.id}` : undefined}>
+            {t('review4.approve')}<span className="sr-only">: {item.title}</span>
+          </ApproveButton>
+          <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
+            onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
+          <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
+            onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
+        </div>
+      </div>
     </li>)}</ul>
     {pageCount > 1 && <nav aria-label={t('review3.pages')} className="flex flex-wrap items-center gap-3">
       <button type="button" className={button} disabled={currentPage === 0 || Boolean(batch)} onClick={() => { setPage(currentPage - 1); setSelected([]); }}>{t('review3.previous')}</button>
@@ -131,13 +186,28 @@ function QueueConfidence({ item }: { item: QueueItem }) {
   return <>{' · '}<span className="inline-flex items-center rounded-full border border-control bg-paper px-2 font-medium text-ink">{t('queue.aiConfidence', { percent })}</span></>;
 }
 
-/** List view only: a two-line glimpse of the content and one line of where it came from. */
-function QueueDetails({ item }: { item: QueueItem }) {
+/**
+ * The content summary, framed (24.12.2026): a lighter paper panel inside the
+ * card, a warm edge and an ochre rule at the writing start, and its own small
+ * label, so a reviewer scanning the queue tells the item's content apart from
+ * its title, badges, details and buttons at a glance. Ink on paper 11.8:1,
+ * the label in muted 7.8:1.
+ */
+function SummaryFrame({ item, lines }: { item: QueueItem; lines: 2 | 3 }) {
   const t = useMessages();
   const snippet = queueSnippet(item);
+  if (!snippet) return null;
+  return <div data-summary-frame className="rounded-xl border border-rule-strong border-s-[3px] border-s-accent/70 bg-paper px-3 py-2.5">
+    <p className="text-xs font-medium text-muted">{t('review4.summary')}</p>
+    <p className={`mt-0.5 break-words text-sm leading-relaxed text-ink ${lines === 2 ? 'line-clamp-2' : 'line-clamp-3'}`} dir="auto">{snippet}</p>
+  </div>;
+}
+
+/** List view only: one line of where it came from. */
+function QueueDetails({ item }: { item: QueueItem }) {
+  const t = useMessages();
   const sources = sourceParts(item);
   return <>
-    {snippet && <p className="line-clamp-2 break-words text-sm text-ink" dir="auto">{snippet}</p>}
     {sources.length > 0 && <p className="break-words text-sm text-muted">
       <span className="font-medium text-ink">{t('queue.source')}:</span>{' '}
       {sources.map((part, index) => <span key={part}>{index > 0 && ' · '}<bdi dir="auto">{part}</bdi></span>)}
