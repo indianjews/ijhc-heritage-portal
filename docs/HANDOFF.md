@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #46)
 ## Current status
 
 - **`master`:** PRs #18–#45 are merged. The next PR (`features/media-previews`: browser-made posters for
-  videos and PDFs, "Generate preview", museum cover cards; migration **0056**) is not opened yet.
+  videos and PDFs, "Generate preview", museum cover cards; migration **0056**) is open as PR #46.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
 - **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
@@ -39,7 +39,7 @@ Updated: 24.12.2026 (PR #46)
 
 ## Last 5 PRs
 
-- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards** *(not opened yet)*
+- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards** *(open)*
   - `0056`: `item_files.thumbnail_path` (nullable, CHECK: `thumbnails/…(.jpg|.webp)`, no `..`); `cancel_archive_batch`
     also returns posters. Tested on scratch Postgres 16 (apply, 9 bad paths refused, cancel, undo, re-apply).
   - Browser-only maker `src/lib/files/make-thumbnail.ts` (lazy `import()`): video frame at min(1 s, 15%), 5 s
