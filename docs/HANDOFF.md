@@ -46,6 +46,10 @@ Updated: 24.12.2026 (PR #39)
   - "Upload item" (→ `/upload`) for everyone and, for whoever `/archive-upload` admits
     (`getArchiveUploader`), "Collection upload" beside it; while the search is closed "Your
     items" shares their row (sm+), and glides below the bar when it opens.
+  - Search across every stored language: My Space's search also matches each item's
+    `item_translations` (title, description, period, place; never transcripts) and its tags'
+    `keyword_translations`; the banner picker's archive search does the same and returns
+    titles in the reader's language. (`/portal` search already did — `searchItemIds`.)
 - **PR #38 — Polish: My Space header, Archive bar, Hebrew type, archive banners**
   - My Space: "Your items" and its count on one row, the gap under the banner halved, the
     search bar moved above it, collapsed and `inert` until the magnifier tab is clicked

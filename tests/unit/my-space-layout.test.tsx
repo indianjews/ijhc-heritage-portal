@@ -277,6 +277,23 @@ describe('the header flow above the items', () => {
   });
 });
 
+describe('searching in every stored language', () => {
+  it('typing Hebrew finds an item titled in English (by its Hebrew translation), and English finds one titled in Hebrew', () => {
+    const items = [
+      mine({ id: 'en', title: 'Silver Hanukkah lamp', searchText: ['חנוכייה מכסף'] }),
+      mine({ id: 'he', title: 'מכתב מסבתא', searchText: ['A letter from grandmother'] }),
+    ];
+    render(<MessagesProvider catalogue={HE}><MySpace items={items} sharing={sharing()} /></MessagesProvider>);
+    fireEvent.click(tab()!);
+    const box = screen.getByRole('searchbox', { name: 'חיפוש בפריטים שלך' });
+    const titles = () => screen.getAllByRole('article').map((a) => within(a).getByRole('heading', { level: 3 }).textContent);
+    fireEvent.change(box, { target: { value: 'חנוכייה' } });
+    expect(titles()).toEqual(['Silver Hanukkah lamp']);
+    fireEvent.change(box, { target: { value: 'grandmother' } });
+    expect(titles()).toEqual(['מכתב מסבתא']);
+  });
+});
+
 describe('the selection frame and its jump tab', () => {
   it('below the list, its own scroll, kept across searches; the far-edge tab shows the count and jumps there', () => {
     show();

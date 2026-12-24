@@ -116,9 +116,14 @@ export async function resolveChoice(choice: BannerChoice, userId: string, pool: 
 /**
  * The public archive's photographs matching a search, for the banner picker:
  * published items only (accepted, public, catalogued, not binned) with a
- * picture, by title, place, description or an exact tag. At most `limit`.
+ * picture. The words are matched in every stored language — the record's own
+ * title, place and description, their translations (item_translations, never
+ * transcripts), an exact tag, and tags whose translated label matches
+ * (keyword_translations) — so a Hebrew search finds an item titled in English
+ * and the other way round. Each title comes back in `lang` when a translation
+ * exists. At most `limit`.
  */
-export async function searchArchiveImages(query: string, limit = 24): Promise<ArchiveImageResult[]> {
+export async function searchArchiveImages(query: string, limit = 24, lang = 'en'): Promise<ArchiveImageResult[]> {
   const words = query.replace(/[,()"*\\]/g, ' ').replace(/\s+/g, ' ').trim();
   if (words.length < 2) return [];
   const term = likeTerm(words);
@@ -127,16 +132,31 @@ export async function searchArchiveImages(query: string, limit = 24): Promise<Ar
   // Published, exactly as the portal means it.
   const base = () => db.from('items').select(columns)
     .eq('status', 'accepted').eq('access', 'public').not('category', 'is', null).is('deleted_at', null);
-  const [text, tagged] = await Promise.all([
+
+  const [translated, labelled] = await Promise.all([
+    db.from('item_translations').select('item_id').in('field', ['title', 'description', 'origin_place', 'period'])
+      .ilike('value', `%${term}%`).limit(500),
+    db.from('keyword_translations').select('keywords(term)').ilike('label', `%${term}%`).limit(200),
+  ]);
+  if (translated.error) throw translated.error;
+  if (labelled.error) throw labelled.error;
+  const translatedIds = [...new Set((translated.data ?? []).map((row) => row.item_id as string))].slice(0, 200);
+  const translatedTerms = [...new Set(((labelled.data ?? []) as unknown as { keywords: { term: string } | null }[])
+    .map((row) => row.keywords?.term).filter((t): t is string => Boolean(t)))].slice(0, 100);
+
+  const queries = [
+    base().contains('keywords', [words]).order('created_at', { ascending: false }).limit(limit * 3),
     base().or(`title.ilike.%${term}%,origin_place.ilike.%${term}%,description.ilike.%${term}%`)
       .order('created_at', { ascending: false }).limit(limit * 3),
-    base().contains('keywords', [words]).order('created_at', { ascending: false }).limit(limit * 3),
-  ]);
-  if (text.error) throw text.error;
-  if (tagged.error) throw tagged.error;
+    ...(translatedIds.length ? [base().in('id', translatedIds).order('created_at', { ascending: false }).limit(limit * 3)] : []),
+    ...(translatedTerms.length ? [base().overlaps('keywords', translatedTerms).order('created_at', { ascending: false }).limit(limit * 3)] : []),
+  ];
+  const answers = await Promise.all(queries);
+  for (const answer of answers) if (answer.error) throw answer.error;
+
   const seen = new Set<string>();
   const results: ArchiveImageResult[] = [];
-  for (const row of [...(tagged.data ?? []), ...(text.data ?? [])] as { id: string; title: string; origin_place: string | null; item_files: FileRow[] }[]) {
+  for (const row of answers.flatMap((answer) => answer.data ?? []) as { id: string; title: string; origin_place: string | null; item_files: FileRow[] }[]) {
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     const file = pictureOf(row.item_files);
@@ -144,7 +164,28 @@ export async function searchArchiveImages(query: string, limit = 24): Promise<Ar
     results.push({ id: row.id, title: row.title, place: row.origin_place, thumb: `${pictureSrc(file)}${file.preview_path ? '&' : '?'}thumb` });
     if (results.length >= limit) break;
   }
-  return results;
+  return localiseTitles(results, lang);
+}
+
+/** The reader's language for each result's title and place, where a translation exists (else the record's own). */
+async function localiseTitles(results: ArchiveImageResult[], lang: string): Promise<ArchiveImageResult[]> {
+  if (!results.length || lang === 'en') return results;
+  try {
+    const { data, error } = await createAdminSupabase().from('item_translations').select('item_id, field, value')
+      .eq('lang', lang).in('field', ['title', 'origin_place']).in('item_id', results.map((result) => result.id));
+    if (error) throw error;
+    const byItem = new Map<string, Record<string, string>>();
+    for (const row of (data ?? []) as { item_id: string; field: string; value: string }[]) {
+      byItem.set(row.item_id, { ...byItem.get(row.item_id), [row.field]: row.value });
+    }
+    return results.map((result) => {
+      const local = byItem.get(result.id);
+      return local ? { ...result, title: local.title || result.title, place: local.origin_place || result.place } : result;
+    });
+  } catch (error) {
+    console.error('[my-space] localise titles', error);
+    return results;
+  }
 }
 
 export interface MyBanner {

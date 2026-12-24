@@ -277,7 +277,8 @@ src/lib/
                               loadMyBanner (editable only once 0054 exists), saveBannerChoice (23514 → 503: 0055
                               missing), readArchiveBanner (0055: published + a picture, scrim measured from the
                               stored file, cached per file), resolveChoice, searchArchiveImages (published items
-                              with a picture by title/place/description or exact tag, ≤ 24)
+                              with a picture, matched in every stored language: the record, item_translations
+                              (not transcripts), exact tag, translated tag labels; titles in the reader's language; ≤ 24)
   sharing/client.ts           SharePreview, MyShareLink (previews), MySharing, createShare / revokeShare (fetch), shareUrl
   users/queries.ts            searchUsers / getUserSummaries / userExists (service role; id, name, e-mail only)
   items/my-items.ts           MyItemPatch (strict: edit | deleteRequest | cancelDeleteRequest), itemOwner, myItemState
