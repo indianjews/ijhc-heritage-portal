@@ -98,7 +98,11 @@ src/app/                      pages and API routes (App Router)
                               from /review and from the Archive menu (site-nav.tsx, experts/admins only)
   review/corrections/         private problem reports (0042: resolve/dismiss) and public corrections
                               awaiting a decision (from → to diff); linked from /review and the Archive menu
-  review/duplicates/          duplicate texts (0046): a known file sent again with different text. Card: the
+  review/duplicates/          two sections (24.12.2026). "Identical files": every open item_duplicates pair (0034,
+                              reason same_content) whose two records are live (pending/accepted, not binned), with or
+                              without text — FileDuplicatePair: original and copy side by side, "identical file only" or
+                              "new text to compare", bin the copy / reject the copy (both ask first) / keep both
+                              (resolves not_duplicate). Then duplicate texts (0046): a known file sent again with different text. Card: the
                               record's media on top; its text at inline-start; the new text, "what's new",
                               and an editable draft at inline-end; Scan & Merge (AI), Merge & Enrich from
                               Web (AI + Search grounding), Approve & update item (→ items.description,
@@ -339,7 +343,8 @@ src/lib/
                               folders with webkitGetAsEntry so relativePath matches <input webkitdirectory>)
   duplicates/                 duplicate texts (0046): record.ts (the three stages, service role), background.ts
                               (the cron's check: claim, one compare call, auto_dismissed or pending_review),
-                              queries.ts / mutations.ts (the review screen, as the expert), guard.ts
+                              queries.ts / mutations.ts (the review screen, as the expert), guard.ts; file-pairs.ts (pure:
+                              live identical-file pairs, original = older, text kind, card marks) read by listFilePairs
   gdrive/                     Google Drive import (0050): url.ts (parseDriveFolderUrl: only drive.google.com
                               folder links, only the id kept), client.ts (Drive API v3 on www.googleapis.com
                               with GOOGLE_DRIVE_API_KEY; nothing pasted is fetched), walk.ts (walkDriveFolder:
@@ -390,7 +395,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `keywords`, `keyword_translations`, `keyword_candidates` (`source` ai/contributor, `item_id`) | vocabulary; `preferred_id` makes a row a variant (spelling) of another (0021) | public reads keywords; experts add, place (`branch_key`) and merge/split (`preferred_id`) — only those two columns (0047); merging goes through `merge_keyword()`, which moves every record's spelling in one transaction (published ones too) and logs an `edited` event each; **delete is administrators only**; experts judge candidates |
 | `families`, `item_families`, `contributors`, `item_contributors` | people | contributors are experts-only |
 | `item_translations` | machine translations of record text | public reads for public items |
-| `item_duplicates` | suspected duplicate pairs, resolution | experts |
+| `item_duplicates` | suspected duplicate pairs, resolution; written by `flag_item_duplicates` from `createItem` on every upload path. Identical-checksum pairs (`same_content`) of two live records show on /review/duplicates and as a "Duplicate file" badge on /review cards | experts |
 | `review_drafts` | an expert's unsaved review work | own rows only |
 | `record_comments` (+ view `public_record_comments` without email) | public comments | public reads the view; writes only via route |
 | `record_corrections` | proposed corrections, objections | experts only; writes only via route |

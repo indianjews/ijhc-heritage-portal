@@ -2,8 +2,9 @@ import { ReviewQueue } from '@/components/review-queue';
 import { canEditRecord } from '@/lib/items/edit-permission';
 import { listReviewDrafts } from '@/lib/items/queries';
 import Link from 'next/link';
-import { Clock, CopyCheck } from 'lucide-react';
-import { countPendingEnrichments } from '@/lib/duplicates/queries';
+import { Clock, Copy, CopyCheck } from 'lucide-react';
+import { countPendingEnrichments, listFilePairs } from '@/lib/duplicates/queries';
+import { duplicateMarks } from '@/lib/duplicates/file-pairs';
 import type { Metadata } from 'next';
 import { FilePreview } from '@/components/file-preview';
 import { EmptyState, StatusPill, buttonClass } from '@/components/primitives';
@@ -46,6 +47,9 @@ export default async function ReviewPage() {
   const items = queue.filter((item) => !awaitingBackgroundReading(item));
   const awaiting = queue.length - items.length;
   const duplicates = volunteer ? await countPendingEnrichments() : 0;
+  // Identical files (24.12.2026): each card whose record shares a file with another live record gets a badge.
+  const filePairs = volunteer ? await listFilePairs({ itemIds: items.map((item) => item.id) }) : [];
+  const duplicateFiles = Object.fromEntries(duplicateMarks(filePairs));
 
 
   return (
@@ -88,6 +92,15 @@ export default async function ReviewPage() {
           </p>
         </div>
       )}
+      {filePairs.length > 0 && (
+        <div role="status" data-file-duplicates-banner className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-rule border-s-4 border-s-primary-strong bg-primary-wash px-5 py-4">
+          <Copy size={20} className="shrink-0 text-primary-strong" aria-hidden />
+          <p className="min-w-0 flex-1">
+            {t('dup.files.banner', { count: filePairs.length })}{' '}
+            <Link href="/review/duplicates#dup-files" className="font-medium text-primary-strong underline underline-offset-2">{t('dup.files.bannerLink')}</Link>
+          </p>
+        </div>
+      )}
       {awaiting > 0 && (
         <div role="status" className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-rule border-s-4 border-s-primary-strong bg-primary-wash px-5 py-4">
           <Clock size={20} className="shrink-0 text-primary-strong" aria-hidden />
@@ -104,7 +117,7 @@ export default async function ReviewPage() {
         <h2 className="font-display text-2xl">{t('review3.myDrafts')}</h2>
         {drafts.length ? <ul className="mt-3 divide-y divide-rule">{drafts.map(draft => <li key={draft.item_id}><Link className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-3 focus-visible:outline-2" href={'/review/' + draft.item_id}><span dir="auto">{draft.items.title}</span><time className="text-sm text-muted" dateTime={draft.updated_at}>{formatDate(draft.updated_at)}</time></Link></li>)}</ul> : <p className="mt-3 text-muted">{t('review3.noDrafts')}</p>}
       </section>
-      {items.length === 0 ? <EmptyState title={t('queue.clear')} body={t('queue.emptyBody')} action={{ href: '/portal', label: t('queue.openPortal') }} /> : <ReviewQueue items={items} />}
+      {items.length === 0 ? <EmptyState title={t('queue.clear')} body={t('queue.emptyBody')} action={{ href: '/portal', label: t('queue.openPortal') }} /> : <ReviewQueue items={items} duplicateFiles={duplicateFiles} />}
       {uncatalogued.length > 0 && <section className="mt-10 border-t border-rule pt-6">
         <h2 className="mb-4 font-display text-2xl">{t('queue.uncatalogued')}</h2>
         <QueueGrid items={uncatalogued.filter(item => canEditRecord(volunteer, item))} />
