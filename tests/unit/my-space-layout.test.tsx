@@ -185,6 +185,29 @@ describe('the header flow above the items', () => {
     expect(section.firstElementChild!.contains(wrap())).toBe(true);
   });
 
+  it('the open bar is one compact row: the search says what it is inside the box, the tag select by its first option; labels stay for screen readers', () => {
+    show();
+    fireEvent.click(tab()!);
+    const search = bar()!;
+    expect(search.className).toMatch(/items-center/);
+    expect(search.className).toMatch(/xl:flex-nowrap/);
+    const input = within(search).getByRole('searchbox', { name: 'Search your items' }) as HTMLInputElement;
+    expect(input.placeholder).toBe('Search your items');
+    const select = within(search).getByRole('combobox', { name: 'Tag' }) as HTMLSelectElement;
+    expect(select.options[0].textContent).toBe('All tags');
+    for (const label of search.querySelectorAll('label[for]')) expect(label.className).toMatch(/\bsr-only\b/);
+  });
+
+  it('in Hebrew: "חיפוש בפריטים שלך" inside the box, "כל התגיות" first in the select, no visible "תגית"', () => {
+    show({}, HE);
+    fireEvent.click(tab()!);
+    const search = bar()!;
+    expect((within(search).getByRole('searchbox', { name: 'חיפוש בפריטים שלך' }) as HTMLInputElement).placeholder).toBe('חיפוש בפריטים שלך');
+    const select = within(search).getByRole('combobox', { name: 'תגית' }) as HTMLSelectElement;
+    expect(select.options[0].textContent).toBe('כל התגיות');
+    expect(search.querySelector('label[for="' + select.id + '"]')!.className).toMatch(/\bsr-only\b/);
+  });
+
   it('the magnifier opens on click only: hovering neither opens the bar nor scrolls the page', () => {
     show();
     const button = tab()!;

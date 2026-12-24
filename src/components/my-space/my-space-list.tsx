@@ -157,16 +157,17 @@ export function MySpaceList({ items, sharing, onShared }: {
           <div className="min-h-0 overflow-hidden">
           <div role="search" aria-label={t('my.filters')} data-search-bar
             onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } }}
-            className="mb-4 flex flex-wrap items-end gap-3 rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-4 ps-4 pe-3 shadow-sm sm:ps-6">
-            <div className="min-w-[14rem] flex-[2]">
-              <label htmlFor={`${id}-q`} className="mb-1.5 block font-medium">{t('my.search')}</label>
+            className="mb-4 flex flex-wrap items-center gap-3 xl:flex-nowrap rounded-e-2xl border-y border-e border-s-4 border-[var(--rd-gold)]/50 border-s-[#1B2A4A] bg-[var(--rd-tint)] py-2.5 ps-4 pe-2 shadow-sm sm:ps-6">
+            <div className="min-w-[12rem] flex-[2]">
+              {/* One row: the label is for screen readers; the placeholder says it on screen. */}
+              <label htmlFor={`${id}-q`} className="sr-only">{t('my.search')}</label>
               <span className="relative block">
                 <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
-                <input id={`${id}-q`} ref={searchInputRef} type="search" dir="auto" value={text} onChange={(e) => setText(e.target.value)}
+                <input id={`${id}-q`} ref={searchInputRef} type="search" dir="auto" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('my.search')}
                   className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-9 pe-3" />
               </span>
             </div>
-            <div role="group" aria-label={t('my.statusFilter')} className="flex flex-wrap gap-2">
+            <div role="group" aria-label={t('my.statusFilter')} className="flex flex-wrap gap-2 xl:flex-nowrap">
               {STATUSES.map((value) => (
                 <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}
                   className={`min-h-11 rounded-full border px-4 font-medium ${status === value ? 'border-[var(--rd-indigo)] bg-[var(--rd-indigo)] text-white' : 'border-[var(--color-control)] bg-[var(--rd-card)] text-[var(--rd-text)]'}`}>
@@ -174,8 +175,9 @@ export function MySpaceList({ items, sharing, onShared }: {
                 </button>
               ))}
             </div>
-            <div className="min-w-[10rem] flex-1">
-              <label htmlFor={`${id}-tag`} className="mb-1.5 block font-medium">{t('my.tagFilter')}</label>
+            <div className="min-w-[9rem] flex-1">
+              {/* Its first option ("All tags") says what it is; the label stays for screen readers. */}
+              <label htmlFor={`${id}-tag`} className="sr-only">{t('my.tagFilter')}</label>
               <select id={`${id}-tag`} value={tag} onChange={(e) => setTag(e.target.value)}
                 className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] px-3">
                 <option value="">{t('my.allTags')}</option>
@@ -183,7 +185,7 @@ export function MySpaceList({ items, sharing, onShared }: {
               </select>
             </div>
             {canShare && items.length > 0 && (
-              <div role="group" aria-label={t('myshare.toolbar')} className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label={t('myshare.toolbar')} className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
                 <button ref={selectAllRef} type="button" onClick={selectAllInView} disabled={!shareableInView.length}
                   className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--color-control)] bg-[var(--rd-card)] px-4 font-medium text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]/70 disabled:opacity-50">
                   {allInViewSelected ? <Square size={16} aria-hidden /> : <CheckSquare size={16} aria-hidden />}
@@ -196,7 +198,7 @@ export function MySpaceList({ items, sharing, onShared }: {
               </div>
             )}
             <button type="button" onClick={closeSearch} aria-label={t('mysearch.close')} title={t('mysearch.close')}
-              className="ms-auto inline-flex min-h-11 min-w-11 items-center justify-center self-start rounded-full text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]">
+              className="ms-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--rd-indigo)] hover:bg-[var(--rd-card)]">
               <X size={20} aria-hidden />
             </button>
           </div>

@@ -41,6 +41,8 @@ Updated: 24.12.2026 (PR #38)
   - My Space: "Your items" and its count on one row, the gap under the banner halved, the
     search bar moved above it, collapsed and `inert` until the magnifier tab is clicked
     (never on hover), animated open and closed (grid rows 0fr↔1fr; none under reduced motion).
+    The open bar is one compact row (no wrap from `xl`): the search box says "Search your items"
+    as its placeholder and the tag select starts with "All tags"; both labels are `sr-only`.
   - Archive bar (`masthead-shell.tsx`): experts/admins only (a pending account's notice is
     a plain strip now); no more 4-second show on arrival or opening on scroll/wheel/pull;
     hover the tab to reveal (folds 300 ms after leaving), click to open and keep, pin,
