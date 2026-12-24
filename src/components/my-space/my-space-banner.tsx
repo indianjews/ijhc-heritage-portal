@@ -1,12 +1,12 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
-import { Check, ImageOff, Loader2, Pencil, Search, Sparkles } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Check, ImageOff, Loader2, Pencil, Search, Sparkles, X } from 'lucide-react';
 import { Modal } from '@/components/staging/modal';
 import { useMessages } from '@/lib/i18n/provider';
 import {
   NO_IMAGE, automaticPick, matchesImageSearch,
-  type BannerChoice, type BannerDisplay, type PoolImage, type Scrim,
+  type ArchiveImageResult, type BannerChoice, type BannerDisplay, type PoolImage, type Scrim,
 } from '@/lib/my-space/banner';
 
 /**
@@ -14,8 +14,11 @@ import {
  * museum-palette scrim computed for that photograph (every word ≥ 4.5:1), or
  * the indigo gradient. The person's name at the writing-start side; at the far
  * corners, unframed counts (top) and a pencil-only button (bottom) that opens
- * the picker: search by name, every photograph, "Automatic" and "No image".
+ * the picker: the curated photographs (filtered by name), "Automatic", "No
+ * image", and — as you type — every published photograph of the archive
+ * (GET /api/my-space/banner-images, debounced), stored as item:<uuid> (0055).
  */
+const DEBOUNCE_MS = 300;
 const SHADOW = '[text-shadow:0_1px_3px_rgba(0,0,0,0.55)]';
 
 function scrimStyle(scrim: Scrim) {
@@ -51,7 +54,7 @@ export function MySpaceBanner({ name, approved, pending, userId, lang, initialCh
         <>
           {/* Decorative: the landscape behind the name. Its name is in the picker. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/images/${photo.file}`} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" />
+          <img src={photo.src} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" />
           <div aria-hidden data-scrim-layer className="absolute inset-0 -z-10" style={scrimStyle(photo.scrim)} />
         </>
       ) : (
@@ -129,6 +132,26 @@ function BannerPicker({ id, pool, choice, userId, label, onClose, onSaved }: {
   const [error, setError] = useState<string | null>(null);
   const shown = pool.filter((image) => matchesImageSearch(image, query));
   const auto = automaticPick(userId, pool);
+  const [archive, setArchive] = useState<{ query: string; results: ArchiveImageResult[]; failed?: boolean } | null>(null);
+  const wanted = query.trim();
+  const searching = wanted.length >= 2 && archive?.query !== wanted;
+
+  // The archive's photographs, a moment after typing stops. Stale answers are dropped.
+  useEffect(() => {
+    if (wanted.length < 2) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/my-space/banner-images?q=${encodeURIComponent(wanted)}`, { signal: controller.signal });
+        const body = await response.json().catch(() => null);
+        setArchive({ query: wanted, results: response.ok && body?.ok ? body.data.results : [], failed: !response.ok || !body?.ok });
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') setArchive({ query: wanted, results: [], failed: true });
+      }
+    }, DEBOUNCE_MS);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [wanted]);
+  const archiveResults = wanted.length >= 2 && archive?.query === wanted ? archive : null;
 
   async function choose(next: BannerChoice) {
     setBusy(next ?? 'auto');
@@ -153,11 +176,20 @@ function BannerPicker({ id, pool, choice, userId, label, onClose, onSaved }: {
       <div className="space-y-4">
         <div>
           <label htmlFor={`${id}-search`} className="mb-1.5 block font-medium">{t('banner.search')}</label>
-          <span className="relative block">
-            <Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--rd-muted)]" aria-hidden />
+          {/* The icon in its own slot, never over the text; the text scrolls inside the field however long it is. */}
+          <div data-search-field className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-3">
+            <Search size={16} className="shrink-0 text-[var(--rd-muted)]" aria-hidden />
             <input id={`${id}-search`} ref={searchRef} type="search" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-[var(--color-control)] bg-[var(--rd-card)] ps-9 pe-3" />
-          </span>
+              aria-describedby={`${id}-search-hint`}
+              className="min-h-11 w-full min-w-0 flex-1 rounded-md border-0 bg-transparent px-1 text-[var(--rd-text)] [&::-webkit-search-cancel-button]:hidden" />
+            {query && (
+              <button type="button" onClick={() => { setQuery(''); searchRef.current?.focus(); }} aria-label={t('banner.clearSearch')}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-[var(--rd-muted)] hover:text-[var(--rd-text)]">
+                <X size={16} aria-hidden />
+              </button>
+            )}
+          </div>
+          <p id={`${id}-search-hint`} className="mt-1 text-sm text-[var(--rd-muted)]">{t('banner.searchHint')}</p>
         </div>
 
         <div role="group" aria-label={t('banner.options')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -190,7 +222,38 @@ function BannerPicker({ id, pool, choice, userId, label, onClose, onSaved }: {
             );
           })}
         </div>
-        {!shown.length && <p role="status" className="text-[var(--rd-muted)]">{pool.length ? t('banner.noMatch') : t('banner.emptyPool')}</p>}
+        {!shown.length && <p className="text-[var(--rd-muted)]">{pool.length ? t('banner.noMatch') : t('banner.emptyPool')}</p>}
+
+        {wanted.length >= 2 && (
+          <section aria-labelledby={`${id}-archive`} data-archive-results className="space-y-2 border-t border-[var(--color-rule)] pt-3">
+            <h3 id={`${id}-archive`} className="font-medium text-[var(--rd-indigo)]">{t('banner.fromArchive')}</h3>
+            <p role="status" aria-live="polite" className="text-sm text-[var(--rd-muted)]">
+              {searching ? t('banner.searching')
+                : archiveResults?.failed ? t('banner.archiveFailed')
+                  : archiveResults?.results.length ? t('banner.archiveCount', { count: archiveResults.results.length })
+                    : t('banner.archiveNone')}
+            </p>
+            {archiveResults && archiveResults.results.length > 0 && (
+              <div role="group" aria-label={t('banner.fromArchive')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {archiveResults.results.map((result) => {
+                  const value = `item:${result.id}`;
+                  const current = choice === value;
+                  return (
+                    <button key={result.id} type="button" aria-pressed={current} disabled={busy !== null} onClick={() => choose(value)} className={option(current)} data-archive-option={result.id}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={result.thumb} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
+                      <span className="flex items-center gap-1.5 px-2 pt-1.5 font-medium text-[var(--rd-text)]">
+                        {busy === value && <Loader2 size={14} className="animate-spin" aria-hidden />}<bdi dir="auto" className="line-clamp-2">{result.title}</bdi>
+                      </span>
+                      {result.place && <span className="px-2 pb-2 text-xs text-[var(--rd-muted)]"><bdi dir="auto">{result.place}</bdi></span>}
+                      {current && currentBadge}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
         {error && <p role="alert" className="font-medium text-critical">{error}</p>}
         <div className="flex justify-end border-t border-[var(--color-rule)] pt-4">
           <button type="button" onClick={onClose} disabled={busy !== null}

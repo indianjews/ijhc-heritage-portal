@@ -23,17 +23,49 @@ const m = vi.hoisted(() => ({
   profile: null as null | Record<string, unknown>,
   update: vi.fn(),
   answer: { data: [{ id: 'x' }], error: null } as { data: unknown; error: unknown },
+  items: [] as Record<string, unknown>[],
+  downloads: [] as string[],
 }));
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: (k: MessageKey, v?: Record<string, string | number>) => format(en[k], v), language: { code: 'en' } }) }));
 vi.mock('@/lib/supabase/server', () => ({ getCurrentProfile: async () => m.profile }));
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminSupabase: () => ({
-    from: () => ({ update: (patch: unknown) => { m.update(patch); return { eq: (_c: string, id: string) => ({ select: async () => ({ ...m.answer, _id: id }) }) }; } }),
-  }),
-}));
+/** Profiles take the banner update; items answer the archive reads; Storage serves a real JPEG to measure. */
+vi.mock('@/lib/supabase/admin', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const jpeg = fs.readFileSync(path.join(process.cwd(), 'public/images/hero-synagogue.jpg'));
+  return {
+    createAdminSupabase: () => ({
+      from: (table: string) => {
+        if (table === 'profiles') {
+          return { update: (patch: unknown) => { m.update(patch); return { eq: (_c: string, id: string) => ({ select: async () => ({ ...m.answer, _id: id }) }) }; } };
+        }
+        let rows = [...m.items];
+        const builder = {
+          select: () => builder,
+          eq: (col: string, value: unknown) => { rows = rows.filter((r) => r[col] === value); return builder; },
+          not: (col: string, _op: string, _v: unknown) => { rows = rows.filter((r) => r[col] !== null && r[col] !== undefined); return builder; },
+          is: (col: string, value: unknown) => { rows = rows.filter((r) => (r[col] ?? null) === value); return builder; },
+          or: (filter: string) => {
+            const parts = filter.split(',').map((part) => /^(\w+)\.ilike\.%(.*)%$/.exec(part)!);
+            rows = rows.filter((r) => parts.some(([, col, term]) => String(r[col] ?? '').toLocaleLowerCase().includes(term.replace(/\\(.)/g, '$1').toLocaleLowerCase())));
+            return builder;
+          },
+          contains: (col: string, values: string[]) => { rows = rows.filter((r) => values.every((v) => (r[col] as string[] | undefined)?.includes(v))); return builder; },
+          order: () => builder,
+          limit: (n: number) => { rows = rows.slice(0, n); return builder; },
+          maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+          then: (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null }),
+        };
+        return builder;
+      },
+      storage: { from: () => ({ download: async (key: string) => { m.downloads.push(key); return { data: new Blob([jpeg]), error: null }; } }) },
+    }),
+  };
+});
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 const { PATCH } = await import('@/app/api/my-space/banner/route');
+const images = await import('@/app/api/my-space/banner-images/route');
 const { listBannerImages, loadMyBanner } = await import('@/lib/my-space/banner-server');
 const { MySpaceBanner } = await import('@/components/my-space/my-space-banner');
 
@@ -43,7 +75,25 @@ const patch = (body: unknown) => PATCH(new NextRequest('https://a.example/api/my
 }));
 const code = async (response: Response) => ((await response.json()) as { error?: { code: string } }).error?.code;
 
+const ITEM = '7f8c1b2e-0d4a-4b6e-9a51-2f3c4d5e6f70';
+const PENDING_ITEM = '7f8c1b2e-0d4a-4b6e-9a51-000000000002';
+const archiveItem = (id: string, over: Record<string, unknown> = {}) => ({
+  id, title: 'Wedding at Magen David, Byculla', status: 'accepted', access: 'public', category: 'documents', deleted_at: null,
+  origin_place: 'Bombay', description: 'A courtyard in summer', keywords: ['Wedding'], created_at: '2026-12-01',
+  item_files: [{ id: `f-${id.slice(-4)}`, mime_type: 'image/jpeg', preview_path: null, storage_path: `items/${id}/photo.jpg`, position: 0 }], ...over,
+});
+
 beforeEach(() => {
+  m.items = [
+    archiveItem(ITEM),
+    archiveItem(PENDING_ITEM, { status: 'pending', category: null, title: 'Wedding letter, unreviewed' }),
+    archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000003', { status: 'rejected', title: 'Wedding, rejected' }),
+    archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000004', { deleted_at: '2026-12-02', title: 'Wedding, binned' }),
+    archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000005', { access: 'restricted', title: 'Wedding, restricted' }),
+    archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000006', { title: 'Wedding recording', item_files: [{ id: 'f-audio', mime_type: 'audio/mpeg', preview_path: null, storage_path: 'a.mp3', position: 0 }] }),
+    archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000007', { title: 'Synagogue plan', description: 'An architect’s drawing', keywords: ['wedding-hall'], item_files: [{ id: 'f-pdf', mime_type: 'application/pdf', preview_path: 'r/plan.webp', storage_path: 'plan.pdf', position: 0 }] }),
+  ];
+  m.downloads = [];
   m.profile = { id: ME, role: 'pending', email: 'me@example.org', my_space_banner_image: null };
   m.update.mockReset();
   m.answer = { data: [{ id: ME }], error: null };
@@ -99,6 +149,27 @@ describe('PATCH /api/my-space/banner', () => {
     expect(m.update).not.toHaveBeenCalled();
   });
 
+  it('accepts a published archive photograph as item:<uuid>, measured for its own scrim; refuses any other item', async () => {
+    const response = await patch({ image: `item:${ITEM}` });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.display).toMatchObject({ kind: 'image', source: 'archive', file: `item:${ITEM}`, src: `/api/files/f-${ITEM.slice(-4)}`, nameEn: 'Wedding at Magen David, Byculla', automatic: false });
+    expect(body.data.display.scrim.family).toBe('indigo');
+    expect(m.downloads).toEqual([`items/${ITEM}/photo.jpg`]);
+    expect(m.update).toHaveBeenLastCalledWith({ my_space_banner_image: `item:${ITEM}` });
+    for (const id of [PENDING_ITEM, '7f8c1b2e-0d4a-4b6e-9a51-000000000003', '7f8c1b2e-0d4a-4b6e-9a51-000000000004', '7f8c1b2e-0d4a-4b6e-9a51-000000000005', '7f8c1b2e-0d4a-4b6e-9a51-000000000006', '7f8c1b2e-0d4a-4b6e-9a51-0000000000ff']) {
+      expect(await code(await patch({ image: `item:${id}` }))).toBe('unknown_image');
+    }
+    expect(await code(await patch({ image: `item:${ITEM.toUpperCase()}` }))).toBe('unknown_image');
+    expect(await code(await patch({ image: 'item:../x' }))).toBe('invalid_image');
+    expect(m.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('503, not 500, when 0055 is missing and the old constraint refuses item:<uuid>', async () => {
+    m.answer = { data: null, error: { code: '23514', message: 'violates check constraint' } };
+    expect(await code(await patch({ image: `item:${ITEM}` }))).toBe('migration_required');
+  });
+
   it('a clean 503 before 0054 is applied', async () => {
     m.answer = { data: null, error: { code: 'PGRST204', message: 'column not found' } };
     const response = await patch({ image: 'none' });
@@ -152,6 +223,16 @@ describe('the automatic pick', () => {
     expect(resolveBanner(null, ME, [])).toEqual({ kind: 'gradient' });
   });
 
+  it('an archive banner withdrawn later falls back to the automatic curated photograph', async () => {
+    expect((await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` })).display).toMatchObject({ kind: 'image', source: 'archive' });
+    m.items[0] = { ...m.items[0], status: 'pending' };
+    const after = await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` });
+    expect(after.choice).toBe(`item:${ITEM}`);
+    expect(after.display).toMatchObject({ kind: 'image', source: 'preset', automatic: true, src: '/images/hero-synagogue.jpg' });
+    m.items = [];
+    expect((await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` })).display).toMatchObject({ source: 'preset', automatic: true });
+  });
+
   it('before 0054 the column is absent: automatic, and no picker', async () => {
     const banner = await loadMyBanner({ id: ME });
     expect(banner.editable).toBe(false);
@@ -199,7 +280,7 @@ describe('the banner', () => {
   const show = (over: Partial<Parameters<typeof MySpaceBanner>[0]> = {}, catalogue: Record<string, string> = en as Record<string, string>) => render(
     <MessagesProvider catalogue={catalogue}>
       <MySpaceBanner name="Ruth Levi" approved={3} pending={2} userId={ME} lang={catalogue === HE ? 'he' : 'en'}
-        initialChoice="hero-synagogue.jpg" initialDisplay={{ kind: 'image', ...POOL[0], automatic: false }} pool={POOL} editable {...over} />
+        initialChoice="hero-synagogue.jpg" initialDisplay={{ kind: 'image', ...POOL[0], src: '/images/hero-synagogue.jpg', source: 'preset', automatic: false }} pool={POOL} editable {...over} />
     </MessagesProvider>,
   );
 
@@ -247,7 +328,7 @@ describe('the banner', () => {
     expect(within(options).queryByRole('button', { name: /Synagogue/ })).toBeNull();
     expect(within(options).getByRole('button', { name: 'Goa beach' })).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('Find an image by name'), { target: { value: 'zzz' } });
-    expect(within(dialog).getByRole('status').textContent).toBe(en['banner.noMatch']);
+    expect(within(dialog).getByText(en['banner.noMatch'])).toBeTruthy();
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { choice: 'none', display: { kind: 'gradient' } } }), { status: 200 }));
     fireEvent.click(within(options).getByRole('button', { name: 'No image' }));
@@ -265,7 +346,7 @@ describe('the banner', () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: { message: 'That image is not available.' } }), { status: 400 }));
     fireEvent.click(screen.getByRole('button', { name: 'Goa beach' }));
     expect((await screen.findByRole('alert')).textContent).toBe('That image is not available.');
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { choice: 'goa-beach.jpg', display: { kind: 'image', ...POOL[1], automatic: false } } }), { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { choice: 'goa-beach.jpg', display: { kind: 'image', ...POOL[1], src: '/images/goa-beach.jpg', source: 'preset', automatic: false } } }), { status: 200 }));
     fireEvent.click(screen.getByRole('button', { name: 'Goa beach' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(container.querySelector('[data-my-space-banner]')!.getAttribute('data-scrim')).toBe('umber');
@@ -284,5 +365,104 @@ describe('the banner', () => {
     fireEvent.change(within(dialog).getByLabelText('חיפוש תמונה לפי שם'), { target: { value: 'בית' } });
     expect(within(dialog).queryByRole('button', { name: 'Goa beach' })).toBeNull();
     expect(dialog.querySelector('[data-banner-option="hero-synagogue.jpg"]')).not.toBeNull();
+  });
+});
+
+describe('GET /api/my-space/banner-images', () => {
+  const search = (q: string) => images.GET(new NextRequest(`https://a.example/api/my-space/banner-images?q=${encodeURIComponent(q)}`, { headers: { 'x-forwarded-for': `10.5.${ip++ % 250}.3` } }));
+  const titles = async (q: string) => ((await (await search(q)).json()).data.results as { title: string }[]).map((r) => r.title);
+
+  it('401 signed out; nothing for fewer than two characters; never cached', async () => {
+    m.profile = null;
+    expect((await search('wedding')).status).toBe(401);
+    m.profile = { id: ME, role: 'pending' };
+    expect(await titles('w')).toEqual([]);
+    expect((await search('wedding')).headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it('published photographs only — never pending, rejected, binned, restricted, or items without a picture', async () => {
+    expect(await titles('wedding')).toEqual(['Wedding at Magen David, Byculla']);
+    expect(await titles('byculla')).toEqual(['Wedding at Magen David, Byculla']);
+    expect(await titles('courtyard')).toEqual(['Wedding at Magen David, Byculla']);
+    // A PDF with an image rendition is a picture; its thumbnail goes through the rendition.
+    const plan = (await (await search('wedding-hall')).json()).data.results;
+    expect(plan).toEqual([{ id: '7f8c1b2e-0d4a-4b6e-9a51-000000000007', title: 'Synagogue plan', place: 'Bombay', thumb: '/api/files/f-pdf?rendition&thumb' }]);
+  });
+
+  it('LIKE wildcards in the query are literal', async () => {
+    expect(await titles('%%')).toEqual([]);
+    expect(await titles('_d')).toEqual([]);
+  });
+});
+
+describe('the picker: search field and the whole archive', () => {
+  const POOL: PoolImage[] = [{ file: 'hero-synagogue.jpg', nameEn: 'Synagogue', nameHe: 'בית הכנסת', scrim: { family: 'indigo', color: '#1B2A4A', alpha: 0.78 } }];
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); });
+  afterEach(() => vi.useRealTimers());
+  const open = (catalogue: Record<string, string> = en as Record<string, string>) => {
+    render(
+      <MessagesProvider catalogue={catalogue}>
+        <MySpaceBanner name="Ruth" approved={1} pending={0} userId={ME} lang={catalogue === HE ? 'he' : 'en'} initialChoice={null}
+          initialDisplay={{ kind: 'image', ...POOL[0], src: '/images/hero-synagogue.jpg', source: 'preset', automatic: true }} pool={POOL} editable />
+      </MessagesProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: catalogue === HE ? 'החלפת תמונת הרקע' : 'Change the banner image' }));
+    return screen.getByRole('dialog');
+  };
+
+  it('the icon sits in its own slot beside a full-width input (no overlap), with a clear button once there is text — in RTL too', () => {
+    const dialog = open(HE);
+    const field = dialog.querySelector('[data-search-field]') as HTMLElement;
+    expect(field.className).toMatch(/\bflex\b/);
+    const [icon, input] = [field.children[0] as HTMLElement, field.querySelector('input')!];
+    expect(icon.getAttribute('class')).toMatch(/shrink-0/);
+    expect(icon.getAttribute('class')).not.toMatch(/absolute/);
+    expect(input.className).toMatch(/flex-1/);
+    expect(input.className).toMatch(/min-w-0/);
+    expect(input.className).toMatch(/w-full/);
+    expect(input.className).not.toMatch(/\bps-9\b/);
+    expect(input.getAttribute('dir')).toBe('auto');
+    expect(within(dialog).queryByRole('button', { name: 'ניקוי החיפוש' })).toBeNull();
+    const long = 'בית הכנסת מגן דוד בביקולה בבומביי בשנות החמישים — חתונה גדולה עם כל המשפחה המורחבת'.repeat(2);
+    fireEvent.change(input, { target: { value: long } });
+    expect(input.value).toBe(long);
+    const clear = within(dialog).getByRole('button', { name: 'ניקוי החיפוש' });
+    expect(clear.className).toMatch(/min-h-11 min-w-11/);
+    fireEvent.click(clear);
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('presets show while empty; typing searches the archive (debounced) and an archive photograph can be chosen', async () => {
+    vi.useFakeTimers();
+    const dialog = open();
+    expect(within(dialog).getByRole('button', { name: 'Synagogue' })).toBeTruthy();
+    expect(dialog.querySelector('[data-archive-results]')).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('Find an image by name'), { target: { value: 'wedd' } });
+    expect(within(dialog).getByText(en['banner.searching'])).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { results: [{ id: ITEM, title: 'Wedding at Magen David, Byculla', place: 'Bombay', thumb: '/api/files/f1?thumb' }] } }), { status: 200 }));
+    await vi.advanceTimersByTimeAsync(350);
+    vi.useRealTimers();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/my-space/banner-images?q=wedd');
+    const results = await within(dialog).findByRole('group', { name: 'From the archive' });
+    expect(within(dialog).getByText('1 photographs from the archive')).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { choice: `item:${ITEM}`, display: { kind: 'image', file: `item:${ITEM}`, src: '/api/files/f1', source: 'archive', nameEn: 'Wedding at Magen David, Byculla', nameHe: 'Wedding at Magen David, Byculla', scrim: { family: 'umber', color: '#2F1708', alpha: 0.81 }, automatic: false } } }), { status: 200 }));
+    fireEvent.click(within(results).getByRole('button', { name: /Wedding at Magen David/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(JSON.parse(fetchMock.mock.calls[1][1]!.body as string)).toEqual({ image: `item:${ITEM}` });
+    const banner = document.querySelector('[data-my-space-banner]')!;
+    expect(banner.querySelector('img')!.getAttribute('src')).toBe('/api/files/f1');
+    expect(banner.getAttribute('data-scrim')).toBe('umber');
+    expect((banner.querySelector('[data-scrim-layer]') as HTMLElement).style.backgroundColor).toBe('rgba(47, 23, 8, 0.81)');
+  });
+
+  it('an archive search that fails says so calmly; the presets still work', async () => {
+    const dialog = open();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false }), { status: 500 }));
+    fireEvent.change(within(dialog).getByLabelText('Find an image by name'), { target: { value: 'syn' } });
+    expect(await within(dialog).findByText(en['banner.archiveFailed'])).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Synagogue' })).toBeTruthy();
   });
 });

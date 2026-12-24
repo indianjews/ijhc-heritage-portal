@@ -21,31 +21,28 @@ import { AccountNav, ArchiveNav, PendingNotice, PrimaryNav } from '@/components/
  * groups as the bar (see `site-nav.tsx`), so the phone and the desktop cannot
  * offer different things.
  *
- * An approved content expert gets a second, quieter row for the archive's own
- * tools, so they never compete with the three things everyone else came for.
- * It shows for four seconds after a page opens and then folds away, and comes
- * back when the reader scrolls or pulls upward - the way the folded strip used
- * to behave (Inon, 21.09.2026). It floats over the page rather than sitting in
- * the flow, so folding it never moves a line of the page beneath.
+ * An approved content expert or an administrator — nobody else — gets a
+ * second, quieter row for the archive's own tools, so they never compete with
+ * the three things everyone else came for. It floats over the page rather than
+ * sitting in the flow, so opening it never moves a line of the page beneath.
  *
- * A click on the row pins it open; another click lets it fold after four
- * seconds again (Inon, 25.09.2026). A mouse resting over the header no longer
- * holds it - that made "four seconds" mean "until the mouse leaves", and the
- * pin is the deliberate way to keep it. Keyboard focus inside the row still
- * holds it, because a folded row takes the focused link out of reach. Clicking
- * one of its links navigates and leaves the pin as it was.
+ * It opens only when asked (24.12.2026, replacing the 21.09 and 25.09 rules):
+ * hovering the "Archive" tab under the bar reveals it, and it folds again a
+ * moment after the pointer leaves; clicking the tab (or Enter/Space on it)
+ * opens it and keeps it open; the pin keeps it open too, and × or Escape
+ * closes it. Nothing opens it by itself — not arriving on a page, not
+ * scrolling, not pulling up at the top — because experts found themselves
+ * fighting it. Keyboard focus inside the row holds it open, and a folded row
+ * is `inert`, so focus never lands on a link nobody can see.
  *
- * "Pulling up" turned out to mean more than one gesture: a wheel or trackpad
- * at the top of the page, where there is nothing to scroll and no scroll event
- * fires; a finger on a touch screen; the mouse travelling up to the menu. All
- * three open it, and while it is folded a small tab under the bar says it is
- * there and opens it with a click - a gesture nobody can see is not a way in.
+ * A pending account has no tools; on wide screens its "awaiting approval"
+ * notice sits in a plain strip under the bar instead.
  *
  * Logical properties throughout - `start`/`end`, `ms`/`me` - because in Hebrew
  * the whole bar mirrors.
  */
-/** How long the tools row stays open when nobody has pinned it (Inon, 25.09.2026). */
-export const ROW_FOLD_MS = 4000;
+/** How long after the pointer leaves the tab and the row before a hover-opened row folds. */
+export const HOVER_CLOSE_MS = 300;
 
 export function MastheadShell({
   home,
@@ -77,70 +74,47 @@ export function MastheadShell({
   const header = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const approved = profile?.role === 'volunteer' || profile?.role === 'admin';
-  const hasRow = approved || profile?.role === 'pending';
+  const hasRow = approved;
+  const tab = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
 
-  // The tools row: open on arrival, folded after ROW_FOLD_MS unless pinned.
-  // Folded means folded on this page; a new page shows it again, with no
-  // effect needed to reset it. The pin outlives navigation - it is a choice
-  // about the row, not about one page.
-  const [foldedOn, setFoldedOn] = useState<string | null>(null);
+  // The tools row: closed until asked. Pinned outlives navigation (a choice
+  // about the row, not one page); hover and focus are momentary.
   const [pinned, setPinned] = useState(false);
-  const rowOpen = pinned || foldedOn !== pathname;
+  const [hovered, setHovered] = useState(false);
   const [holding, setHolding] = useState(false);
-  const [shownAt, setShownAt] = useState(0);
-  const reveal = useCallback(() => {
-    setFoldedOn(null);
-    setShownAt((n) => n + 1);
+  const rowOpen = pinned || hovered || holding;
+  const leaveTimer = useRef<number | null>(null);
+
+  const cancelLeave = useCallback(() => {
+    if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
   }, []);
+  const onEnter = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    cancelLeave();
+    setHovered(true);
+  }, [cancelLeave]);
+  const onLeave = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    cancelLeave();
+    leaveTimer.current = window.setTimeout(() => setHovered(false), HOVER_CLOSE_MS);
+  }, [cancelLeave]);
+  useEffect(() => cancelLeave, [cancelLeave]);
 
-  useEffect(() => {
-    if (!hasRow || !rowOpen || holding || pinned) return;
-    const timer = window.setTimeout(() => setFoldedOn(pathname), ROW_FOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, [hasRow, rowOpen, holding, pinned, shownAt, pathname]);
-
-  // Pinned, or unpinned and folding four seconds from now.
-  const togglePin = useCallback(() => {
-    setPinned((was) => !was);
-    setFoldedOn(null);
-    setShownAt((n) => n + 1);
+  const openRow = useCallback((byKeyboard: boolean) => {
+    setPinned(true);
+    // From the keyboard, focus goes to the first tool so the row is usable at once.
+    if (byKeyboard) requestAnimationFrame(() => rowRef.current?.querySelector<HTMLElement>('a[href]')?.focus());
   }, []);
-
-  // Scrolling up, or pulling up at the very top where there is nothing left to
-  // scroll, brings it back.
-  useEffect(() => {
-    if (!hasRow) return;
-    let last = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y < last - 4) reveal();
-      last = y;
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY < 0 && window.scrollY <= 0) reveal();
-    };
-    // A finger dragging the page down at the top, where the page cannot scroll.
-    let touchY: number | null = null;
-    const onTouchStart = (e: TouchEvent) => {
-      touchY = window.scrollY <= 0 ? e.touches[0].clientY : null;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (touchY !== null && Math.abs(e.touches[0].clientY - touchY) > 30) {
-        touchY = null;
-        reveal();
-      }
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('wheel', onWheel, { passive: true });
-    window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', onWheel);
-      window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchmove', onTouchMove);
-    };
-  }, [hasRow, reveal]);
+  const togglePin = useCallback(() => setPinned((was) => !was), []);
+  const closeRow = useCallback(() => {
+    cancelLeave();
+    setPinned(false);
+    setHovered(false);
+    setHolding(false);
+    requestAnimationFrame(() => tab.current?.focus());
+  }, [cancelLeave]);
 
   // Escape or a tap outside closes the phone menu too.
   useEffect(() => {
@@ -167,12 +141,6 @@ export function MastheadShell({
     <header
       ref={header}
       className="sticky top-0 z-40 bg-paper/92 backdrop-blur-md"
-      onPointerEnter={(e) => {
-        // The mouse travelling up to the menu still opens the row; it no
-        // longer holds it. The pin does that.
-        if (e.pointerType !== 'mouse' || !hasRow || rowOpen) return;
-        reveal();
-      }}
     >
       {/*
         Three columns from `lg:` up: the mark at the start, the navigation in
@@ -209,16 +177,19 @@ export function MastheadShell({
       {rule}
 
       {hasRow && (
-        <div className="relative hidden lg:block">
-          {/* The tab that says the row is there while it is folded. */}
+        <div className="relative hidden lg:block" onPointerEnter={onEnter} onPointerLeave={onLeave}>
+          {/* The tab: hover to look, click to open and keep open. */}
           <button
+            ref={tab}
             type="button"
-            onClick={reveal}
-            aria-label={t('nav.archiveAdmin')}
+            data-archive-tab
+            onClick={(e) => openRow(e.detail === 0)}
             aria-expanded={rowOpen}
+            aria-controls="archive-tools-row"
+            aria-label={t('nav.openArchiveBar')}
             tabIndex={rowOpen ? -1 : 0}
             className={[
-              'absolute start-1/2 top-0 flex h-7 -translate-x-1/2 items-center gap-1 rounded-b-xl border border-t-0 border-rule bg-paper/95 px-3 text-xs font-medium text-muted shadow-lift backdrop-blur-md transition-opacity duration-300 hover:text-ink rtl:translate-x-1/2',
+              'absolute start-1/2 top-0 flex h-11 min-w-11 -translate-x-1/2 items-center gap-1 rounded-b-xl border border-t-0 border-rule bg-paper/95 px-4 text-sm font-medium text-muted shadow-lift backdrop-blur-md transition-opacity duration-300 hover:text-ink motion-reduce:transition-none rtl:translate-x-1/2',
               rowOpen ? 'pointer-events-none opacity-0' : 'opacity-100',
             ].join(' ')}
           >
@@ -226,20 +197,24 @@ export function MastheadShell({
             <ChevronDown size={14} aria-hidden />
           </button>
           <div
+            id="archive-tools-row"
+            ref={rowRef}
+            data-archive-row={rowOpen ? 'open' : 'closed'}
+            inert={!rowOpen}
             onClick={(e) => {
               // A link or a button inside does its own job; the row itself is the pin.
               if ((e.target as HTMLElement).closest('a,button,input,select,textarea')) return;
               togglePin();
             }}
-            onFocus={() => {
-              setHolding(true);
-              setFoldedOn(null);
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { e.preventDefault(); closeRow(); }
             }}
+            onFocus={() => setHolding(true)}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) setHolding(false);
             }}
             className={[
-              'absolute inset-x-0 top-0 grid cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+              'absolute inset-x-0 top-0 grid cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
               rowOpen
                 ? 'grid-rows-[1fr] border-b border-rule bg-paper/95 opacity-100 shadow-lift backdrop-blur-md'
                 : 'pointer-events-none grid-rows-[0fr] opacity-0',
@@ -248,7 +223,6 @@ export function MastheadShell({
             <div className="min-h-0 overflow-hidden">
               <div className="mx-auto flex min-h-12 max-w-6xl items-center justify-center gap-4 px-6 py-1.5">
                 <ArchiveNav profile={profile} queueCount={queueCount} duplicatesCount={duplicatesCount} layout="bar" />
-                <PendingNotice profile={profile} />
                 <button
                   type="button"
                   onClick={togglePin}
@@ -262,8 +236,25 @@ export function MastheadShell({
                 >
                   {pinned ? <Pin size={15} aria-hidden /> : <PinOff size={15} aria-hidden />}
                 </button>
+                <button
+                  type="button"
+                  onClick={closeRow}
+                  aria-label={t('nav.closeArchiveBar')}
+                  title={t('nav.closeArchiveBar')}
+                  className="flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+                >
+                  <X size={16} aria-hidden />
+                </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {profile?.role === 'pending' && (
+        <div className="hidden border-b border-rule lg:block" data-pending-strip>
+          <div className="mx-auto flex max-w-6xl justify-center px-6 py-2">
+            <PendingNotice profile={profile} />
           </div>
         </div>
       )}

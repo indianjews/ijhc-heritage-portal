@@ -442,6 +442,44 @@
     letter-spacing: normal;
   }
 
+  /*
+   * Hebrew, museum-grade (24.12.2026). Body and interface in Heebo; headings
+   * and display type in Frank Ruhl Libre, a Hebrew book face, at 500–600 with
+   * room between the lines. English is untouched: these apply only where the
+   * reader's language is Hebrew (lang="he" on <html>).
+   *
+   * No tracking of any kind in Hebrew — not `tracking-tight`, and not the
+   * wide tracking used on Latin uppercase eyebrows (Hebrew has no capitals):
+   * it crowds or scatters the letters.
+   */
+  html:lang(he) {
+    --font-sans: var(--font-heebo), var(--font-inter), system-ui, sans-serif;
+    --font-display: var(--font-frank-ruhl), var(--font-heebo), Georgia, serif;
+    --font-scripts-sans: var(--font-heebo);
+  }
+
+  :lang(he) [class*="tracking-"],
+  :lang(he) .eyebrow,
+  :lang(he) .wordmark {
+    letter-spacing: normal;
+  }
+
+  :lang(he) :is(h1, h2, .font-display) {
+    font-family: var(--font-display);
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  :lang(he) h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  :lang(he) body {
+    line-height: 1.7;
+  }
+
   [data-reveal] {
     opacity: 0;
     transform: translateY(18px);
@@ -1033,7 +1071,3 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-turning { animation: none; }
 }
-
-/* My Space's search bar (used, scoped, in components/redesign/redesign.css). */
-@keyframes rd-slide-from-left { from { opacity: 0; transform: translateX(-1.5rem); } to { opacity: 1; transform: none; } }
-@keyframes rd-slide-from-right { from { opacity: 0; transform: translateX(1.5rem); } to { opacity: 1; transform: none; } }

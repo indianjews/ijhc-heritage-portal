@@ -89,11 +89,12 @@ redirects to `/archive-upload#drive-import`. Windowed/expert: `/archive-upload` 
 experts/admins, then local files, one batch form; pairing
 `name__N.ext`, `name.txt` = description and AI context; experts/admins also
 see their shared staging drafts and "Organize in Advanced Upload").
-Any signed-in account: `/my-space` (My Personal Space, 0052; since PR #36 also where family share links are made — one item, a basket kept across filters, or tags with a live count — and listed, copied and revoked). My Space's banner (0054) is a landscape from `public/images/` the person chooses (`PATCH /api/my-space/banner`, own row only), with a scrim computed per photograph so its text is always ≥ 4.5:1. Anyone holding a link: `/share/[token]` (family share viewer, `noindex`, 0053). Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
+Any signed-in account: `/my-space` (My Personal Space, 0052; since PR #36 also where family share links are made — one item, a basket kept across filters, or tags with a live count — and listed, copied and revoked). My Space's banner (0054, 0055) is a landscape from `public/images/` or any published archive photograph the person chooses (`PATCH /api/my-space/banner`, own row only; an archive choice is re-checked on every view and falls back to Automatic), with a scrim computed per photograph so its text is always ≥ 4.5:1. Anyone holding a link: `/share/[token]` (family share viewer, `noindex`, 0053). Expert only: `/archive-upload/workbench/[id]` (the 3-pane staging workbench;
 the proxy lets windowed pending accounts into `/archive-upload/*`, so the page
 itself refuses them). Manage:
 `/manage/accounts`, `/manage/bin`, `/manage/families`, `/manage/vocabulary`
 (experts place/merge/split; admins also delete), `/manage/problems` (admin).
+The Archive row under the masthead is for content experts and administrators only, and opens only when asked (hover or click its tab; never on arrival or scroll). Hebrew pages set Frank Ruhl Libre for headings and Heebo for text (`html:lang(he)` in `globals.css`), with no letter-spacing.
 
 **API groups** (`src/app/api/`): `uploads/sign` (signed URLs, rate-limited per
 role), `analyze` (live reading, gated), `items/*` (create, review, bulk-review,

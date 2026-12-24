@@ -718,8 +718,8 @@
     "problems.find": "822b2ae4542bc74b",
     "problems.notFound": "d0851205fbe55ea4",
     "problems.none": "393bbc2d18f8e595",
-    "nav.pinRow": "2b2783854d6f8a11",
-    "nav.unpinRow": "5567d6571696808e",
+    "nav.pinRow": "8132c14e8f3fbd70",
+    "nav.unpinRow": "e6953cd37f1b4cee",
     "flow.slow.title": "c55e499f2c8e54a6",
     "flow.slow.body": "c560db0a2a6d2e72",
     "flow.slow.wait": "b9ad2e4e8954b13e",
@@ -1850,7 +1850,16 @@
     "mysearch.openFiltered": "12c781e6f42fe948",
     "mysearch.close": "34b5c7022592974d",
     "myshare.jump": "4ea88ee5183928c8",
-    "myshare.basket.scroll": "fb29df05ab2cfe68"
+    "myshare.basket.scroll": "fb29df05ab2cfe68",
+    "banner.clearSearch": "155b1af205f464f5",
+    "banner.searchHint": "c4d259ba3c28f388",
+    "banner.fromArchive": "f545cf3b97ddd08c",
+    "banner.searching": "0f77775d7388b1a8",
+    "banner.archiveFailed": "729b5894a2720578",
+    "banner.archiveCount": "37274c8d98655865",
+    "banner.archiveNone": "72071d1ba5a1eb6b",
+    "nav.openArchiveBar": "a240bfaeefec2d08",
+    "nav.closeArchiveBar": "dcafb5d746867132"
   },
   "hi": {
     "site.name": "e5dadf70da927c9f",

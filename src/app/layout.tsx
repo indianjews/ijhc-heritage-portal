@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import {
+  Frank_Ruhl_Libre,
   Heebo,
   IBM_Plex_Mono,
   Inter,
@@ -52,10 +53,24 @@ const inter = Inter({
   display: 'swap',
 });
 
+/*
+ * Hebrew, museum-grade (24.12.2026): Heebo for body and interface text,
+ * Frank Ruhl Libre — a Hebrew book face — for headings. Both carry Latin too,
+ * so a Latin word inside Hebrew matches. They are applied only under
+ * :lang(he) (globals.css); English keeps Inter. 300 stays for the Latin-era
+ * light weights still used in a few places.
+ */
 const heebo = Heebo({
-  subsets: ['hebrew'],
-  weight: ['300', '400', '500', '600'],
+  subsets: ['hebrew', 'latin'],
+  weight: ['300', '400', '500', '600', '700'],
   variable: '--font-heebo',
+  display: 'swap',
+});
+
+const frankRuhl = Frank_Ruhl_Libre({
+  subsets: ['hebrew', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-frank-ruhl',
   display: 'swap',
 });
 
@@ -204,6 +219,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={language.code} dir={dir} className={[
         inter.variable,
         heebo.variable,
+        frankRuhl.variable,
         plexMono.variable,
         sansDevanagari.variable,
         sansMalayalam.variable,

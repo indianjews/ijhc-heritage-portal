@@ -217,13 +217,15 @@ src/components/               presentational components; data arrives as props
   record-feedback.tsx         public comments + correction form
   record-edit-link.tsx        server component: shows "Edit" only to who may edit
   my-space/                   my-space-banner.tsx (0054: photograph + computed scrim or gradient; name at the start;
-                              unframed Items/Approved/Pending; pencil-only → picker: search, Automatic, No image);
+                              unframed Items/Approved/Pending; pencil-only → picker: a flex search field with a clear
+                              button, presets, Automatic, No image, and (0055) debounced archive results);
                               my-space.tsx (client container: holds the links so new ones appear on top, revoked
                               ones change in place); my-space-list.tsx (filters + cards; sharing on top: Select to
                               share / Share per card, pending disabled with a hint unless permitted, blocked notice,
                               files-only reminder, "Select all in view", "Share by tags"; the selection is a list of
-                              ids kept across filters, ≤ 200; search bar closed by default behind a fixed magnifier tab
-                              at the writing-start edge, × / Escape to close; a far-edge jump tab with the count);
+                              ids kept across filters, ≤ 200; search bar above "Your items" (heading + count on one row),
+                              collapsed and inert by default, opened only by clicking the fixed magnifier tab at the
+                              writing-start edge (never on hover), animated grid rows 0fr↔1fr, × / Escape to close; a far-edge jump tab with the count);
                               share-basket.tsx (framed panel below the list, own scroll region; remove ×, Clear,
                               "Share selected (N)"); share-dialog.tsx (single /
                               selection / tags: title, what the family will see, tag chips + AND/OR from 2 tags +
@@ -249,6 +251,10 @@ src/components/               presentational components; data arrives as props
   related-value.tsx           a record's field value, linked to /portal when another record shares it
   site-nav.tsx                PrimaryNav (Home, explicit on every page, current on /; Explore, Contribute,
                               Guides), ArchiveNav (experts: Quick Upload, Collection Upload, …), AccountNav
+  masthead-shell.tsx          the bar; for experts/admins only, the Archive row under it: closed until asked
+                              (no timer, scroll, wheel or pull opens it), hover the tab to reveal (folds
+                              HOVER_CLOSE_MS after leaving), click the tab to open and keep, pin, × / Escape to
+                              close; inert while folded. A pending account gets its notice in a plain strip.
 
 src/lib/
   sharing/engine.ts           pure: canCreateShareLinks, canShareUnapprovedItems, unapprovedSharingState, matchesTags
@@ -266,7 +272,10 @@ src/lib/
                               automaticPick (FNV-1a of the account), resolveBanner, contrast maths, scrimFor
                               (family by temperature, opacity solved for ≥ 4.6:1 over every pixel), SAFE_SCRIM
   my-space/banner-server.ts   listBannerImages (reads public/images/, sharp 32 px sample, cached per mtime),
-                              loadMyBanner (editable only once 0054 exists), saveBannerChoice
+                              loadMyBanner (editable only once 0054 exists), saveBannerChoice (23514 → 503: 0055
+                              missing), readArchiveBanner (0055: published + a picture, scrim measured from the
+                              stored file, cached per file), resolveChoice, searchArchiveImages (published items
+                              with a picture by title/place/description or exact tag, ≤ 24)
   sharing/client.ts           SharePreview, MyShareLink (previews), MySharing, createShare / revokeShare (fetch), shareUrl
   users/queries.ts            searchUsers / getUserSummaries / userExists (service role; id, name, e-mail only)
   items/my-items.ts           MyItemPatch (strict: edit | deleteRequest | cancelDeleteRequest), itemOwner, myItemState
@@ -380,7 +389,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | `gdrive_import_items` | one row per Drive file of a Drive import (0050): `batch_id`, `item_key`/`item_name`/`role` (media or text) /`position` (the archive item it becomes), `drive_file_id`, `folder_path`, `file_name`, `mime_type`, `size_bytes`, `md5_checksum`, `status` pending/processing/imported/failed, `attempts` (≤ 3), `error_reason` (a `gdrive.reason.*` key), `item_id`, `result` created/duplicate, `claimed_at` (lease). The batch keeps `skipped_files` and `import_settings` | experts read; written by the start route and the worker as the service role |
 | `ai_daily_spend` | one row per Israel date: input/output tokens, `estimated_usd`, `cap_alert_sent_at` (0045); added to only by `increment_ai_daily_spend()` | administrators read; service role writes; **never** anon, pending or experts |
 | `item_archive_paths` | an archive item's sanitised folder path ("1954/Bombay/Wedding") (0044). Not a column of `items` on purpose: every `items` column of a published row is readable by `anon` through PostgREST | experts read (workbench, status screen); written by the service role; **never** public |
-| `profiles` | `my_space_banner_image` (0054: null automatic / 'none' / a file in public/images/; written only by PATCH /api/my-space/banner); `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043); `sharing_blocked`, `unapproved_sharing_mode` disabled/temporary/permanent + `unapproved_sharing_expires_at` (temporary ⇔ a date), `sharing_updated_by`/`_at` (0053) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
+| `profiles` | `my_space_banner_image` (0054: null automatic / 'none' / a file in public/images/; 0055: or item:<uuid> of a published archive photograph; written only by PATCH /api/my-space/banner); `role` pending/volunteer(=content expert)/admin; notify prefs; `archive_upload_from`/`archive_upload_until` (dates, both or neither, Israel calendar, inclusive; 0043); `sharing_blocked`, `unapproved_sharing_mode` disabled/temporary/permanent + `unapproved_sharing_expires_at` (temporary ⇔ a date), `sharing_updated_by`/`_at` (0053) | only admins update (`profiles_admin_update`); `can_archive_upload()` reads the window |
 | `share_links` / `share_link_items` | family share links (0053): `token` (43-character base64url, unique), `owner_id`, `title`, `mode` single/selection/tags, `tag_filters` (tags only, 1–20), `tag_match_mode` and/or, `revoked_at`; items with `sort_order` | anon: nothing; owners read their own; written only by the server (service role) |
 | `problems` | error log with codes (E-XXXXXX) | admins |
 
@@ -395,7 +404,8 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 | `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
 | `GET /api/users/search?q=` | registered accounts by name or e-mail (≥ 2 characters, ≤ 10, `id`/`name`/`email` only) for the attribution picker (0052) | experts and admins: 401 signed out, 403 others |
 | `PATCH /api/my-items/[id]` | the owner's pending item: `edit` (title, notes, period, place, community, tag suggestions), `deleteRequest {note}`, `cancelDeleteRequest`; anything else in the body is 400 | owner (`coalesce(attributed_user_id, uploaded_by)`): 401/403/404; 409 once reviewed (checked again in the UPDATE) |
-| `PATCH /api/my-space/banner` `{image: null \| 'none' \| file}` | the caller's own My Space banner (0054); the file must be in `public/images/` now | signed in (401); path-like or unknown 400; before 0054 503 |
+| `PATCH /api/my-space/banner` `{image: null \| 'none' \| file \| 'item:<uuid>'}` | the caller's own My Space banner (0054, 0055); a file in `public/images/` now, or a published archive item with a picture | signed in (401); path-like or unknown 400; before 0054 (or 0055 for an item) 503 |
+| `GET /api/my-space/banner-images?q=` | published archive photographs for the banner picker (≥ 2 characters, ≤ 24, `private, no-store`) | signed in (401) |
 | `GET /api/my-shares` / `POST /api/my-shares` `{mode: single\|selection\|tags, …}` | the caller's sharing capability and links; a new link (every item theirs: 404/403; only pending items without the permission: 403 `unapproved_needs_permission`) | signed in (401); creating: any registered account not blocked (403 `sharing_blocked`) |
 | `DELETE /api/my-shares/[id]` | revoke one's own link at once | signed in; 404 unknown, 403 not theirs |
 | `GET /api/shares/[token]/files/[fileId]` | 302 to a 2-minute signed URL (`?rendition` = the preview), after resolving the link again | anyone with the token; every refusal the same 404, `no-store`, `noindex` |
