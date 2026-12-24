@@ -10,7 +10,7 @@ Updated: 24.12.2026 (PR #47)
 
 - **`master`:** PRs #18–#46 are merged. The next PR (`features/review-card-proportions`: /review card
   layout — Select at the top-end corner, Reject → recycle bin → Approve, a larger preview; no migration)
-  is not opened yet.
+  is open as PR #47.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
 - **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
@@ -40,7 +40,7 @@ Updated: 24.12.2026 (PR #47)
 
 ## Last 5 PRs
 
-- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview** *(not opened yet)*
+- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview** *(open)*
   - Each card: the picture first and never squeezed (`shrink-0`, 4:3; list 112 px on phones, 144 px from `sm`;
     grid full width on top), a compact middle (`space-y-1.5`, frames `px-2.5 py-1.5`, summary two lines in
     both views, "Show all" unchanged) and a slim rail at the writing end: Select (44×44, named "Select:
