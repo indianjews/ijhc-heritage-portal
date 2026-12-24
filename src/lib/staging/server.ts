@@ -262,10 +262,25 @@ export interface DraftSummary {
   updatedAt: string; driveSkippedCount: number;
 }
 
-export async function listDrafts(): Promise<DraftSummary[]> {
+/**
+ * Drafts with counts, as the caller's session sees them (RLS: staff every
+ * draft, a permitted uploader only their own — 0058). `createdBy` narrows to
+ * one person's drafts (My Space shows the caller's own, staff included).
+ */
+/** Who created a draft (service role), for routes that act before loading it; null when there is no such draft. */
+export async function draftCreator(draftId: string): Promise<Pick<DraftRow, 'created_by'> | null> {
+  const { data, error } = await createAdminSupabase().from('staging_drafts').select('created_by').eq('id', draftId).maybeSingle();
+  if (error) throw error;
+  return (data as Pick<DraftRow, 'created_by'> | null) ?? null;
+}
+
+export async function listDrafts(options: { createdBy?: string } = {}): Promise<DraftSummary[]> {
   const db = await createServerSupabase();
-  const drafts = (await readPages((from, to) => db.from('staging_drafts').select('*')
-    .order('updated_at', { ascending: false }).order('id').range(from, to))) as DraftRow[];
+  const drafts = (await readPages((from, to) => {
+    let query = db.from('staging_drafts').select('*');
+    if (options.createdBy) query = query.eq('created_by', options.createdBy);
+    return query.order('updated_at', { ascending: false }).order('id').range(from, to);
+  })) as DraftRow[];
   if (!drafts.length) return [];
   const ids = drafts.map((d) => d.id);
   const counts = new Map(ids.map((id) => [id, { folders: 0, items: 0, ready: 0, pending: 0, failed: 0 }]));

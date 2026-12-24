@@ -4,17 +4,19 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #49)
+Updated: 24.12.2026 (PR #50)
 
 ## Current status
 
-- **`master`:** PRs #18–#48 are merged. The next PR (`features/ai-relevance-score`: an advisory AI
-  relevance score for reviewers, from the existing reading; migration **0057**) is open as PR #49.
+- **`master`:** PRs #18–#49 are merged. The next PR (`features/archive-upload-layout`: a tidier
+  Collection Upload and staging drafts split by role; migration **0058**) is not opened yet.
+- **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
+  without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
   the deploy: without it readings save as before and no score shows.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
-- **Latest migration:** `0057_item_relevance_score.sql` (PR #49), after `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
+- **Latest migration:** `0058_own_staging_drafts.sql` (PR #50), after `0057_item_relevance_score.sql` (PR #49) and `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -41,7 +43,20 @@ Updated: 24.12.2026 (PR #49)
 
 ## Last 5 PRs
 
-- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading** *(open)*
+- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)** *(not opened yet)*
+  - `/archive-upload`: no intro under the h1; ONE "Add files" window (experts: two pressed buttons —
+    this device / a Google Drive link — both panels mounted, `#drive-import` opens Drive); the year and
+    "Date unknown" on one row; the compact attribution beside the consent (2 columns from md); the
+    filename-grouping rules moved out of the intro and the panels into a closed `<details>` at the bottom.
+    The grouping itself is untouched.
+  - Drafts split by role (owner's decision, `docs/decisions-own-drafts.md`; **0058**): staff see every draft
+    on `/archive-upload/drafts` ("Draft uploads / העלאות טיוטה", archive menu); anyone who may use
+    Collection Upload sees their own in My Space (`#my-drafts`). A pending account inside its window may
+    now organise ITS OWN drafts (local files only; no attribution; no Drive), and publish them into
+    `/review` as pending. Anyone else's draft is 404 on every route and in the workbench page; the staff
+    page redirects them to My Space. RLS (owner policies, no grants), routes (`stagingActor`, `mayUseDraft`,
+    `draftCreator` before service-role work) and pages agree. Tested on scratch Postgres 16.
+- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading**
   - Stored on **`ai_analyses`, not `items`** (owner's decision, `docs/decisions-relevance.md`: AGENTS rule 1, and
     anon reads every column of a published `items` row). `0057`: five `ai_relevance_*` columns + one CHECK (score
     0–100, decision = the score's band, 6 communities, reasons ≤ 160). Tested on scratch Postgres 16.
@@ -87,18 +102,6 @@ Updated: 24.12.2026 (PR #49)
   - Cards: poster + "Video"/"PDF" badge; else `MediaCover` (parchment, gold frame, indigo medal, "Audio
     recording / הקלטת שמע", "Video / סרטון", "PDF document / מסמך PDF", "Document / מסמך"); portal, home cover
     pick and share pages use posters too.
-- **PR #45 — Identical files on /review/duplicates; "Duplicate file" badge on /review**
-  - Cause: every upload path already pairs identical files (`createItem` → `flag_item_duplicates`,
-    0034, `same_content`), but `/review/duplicates` read only the 0046 text enrichments, so the same
-    file sent twice with no words (e.g. "Upload it anyway") showed only inside one workbench.
-  - `/review/duplicates` now has "Identical files" first: every open pair whose two records are live
-    (pending/accepted, not binned; rejected and shadow-gallery records raise nothing), original = the
-    older, "identical file only" or "new text to compare" (the copy's words shown). Actions: bin the
-    copy (reason "Duplicate of <id>") or reject it (#43's reject-as-stored), each after a dialog; or
-    keep both (resolves `not_duplicate`). Then the text section as before (headings one level down).
-  - `/review`: a "כפילות קובץ / Duplicate file" badge on each card in a live pair, linking to it, and a
-    banner with the count. The lookup is a hint: if it fails, the queue shows without it.
-  - Pure rules `src/lib/duplicates/file-pairs.ts`; read `listFilePairs`. No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

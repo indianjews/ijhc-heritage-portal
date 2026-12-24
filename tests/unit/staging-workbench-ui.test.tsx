@@ -19,7 +19,9 @@ const m = vi.hoisted(() => ({
   redirect: vi.fn((to: string) => { throw Object.assign(new Error('NEXT_REDIRECT'), { to }); }),
   notFound: vi.fn(() => { throw Object.assign(new Error('NEXT_NOT_FOUND'), { notFound: true }); }),
   volunteer: null as null | { id: string },
-  profile: null as null | { email: string },
+  profile: null as null | { id?: string; email: string },
+  uploader: null as null | { access: 'window' },
+  creator: null as null | string,
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: m.push, refresh: vi.fn() }), usePathname: () => '/archive-upload/workbench/x',
@@ -28,6 +30,9 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: (key: MessageKey, vars?: Record<string, string | number>) => format(en[key], vars), language: { code: 'en' } }) }));
 vi.mock('@/lib/supabase/server', () => ({ getCurrentProfile: async () => m.profile, getCurrentVolunteer: async () => m.volunteer }));
 vi.mock('@/components/awaiting-approval', () => ({ AwaitingApproval: () => <p>awaiting approval</p> }));
+vi.mock('@/components/archive-no-access', () => ({ ArchiveNoAccess: () => <p>no access</p> }));
+vi.mock('@/lib/upload/archive-access-server', () => ({ getArchiveUploader: async () => (m.uploader && m.profile ? { ...m.uploader, profile: m.profile } : null) }));
+vi.mock('@/lib/staging/server', () => ({ draftCreator: async () => (m.creator === null ? null : { created_by: m.creator }) }));
 
 const { StagingWorkbench } = await import('@/components/staging/workbench');
 const { default: WorkbenchPage } = await import('@/app/archive-upload/workbench/[id]/page');
@@ -129,21 +134,40 @@ function expand(name: string) { fireEvent.click(within(pane('tree')).getByRole('
 const effective = () => within(pane('details')).getByRole('region', { name: /publish|inherit/ });
 const visibleLabels = () => Array.from(pane('tree').querySelectorAll('button[aria-pressed] span[dir="auto"]')).map((el) => el.textContent);
 
-beforeEach(() => { m.push.mockReset(); m.redirect.mockClear(); m.notFound.mockClear(); m.volunteer = null; m.profile = null; stubServer(); });
+beforeEach(() => { m.push.mockReset(); m.redirect.mockClear(); m.notFound.mockClear(); m.volunteer = null; m.profile = null; m.uploader = null; m.creator = null; stubServer(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('the page guard', () => {
-  it('signed out → sign in; pending (even inside an upload window) → awaiting approval; a bad id → not found', async () => {
+  it('signed out → sign in; no permission → no access; a bad id → not found', async () => {
     const params = (id: string) => ({ params: Promise.resolve({ id }) });
-    await expect(WorkbenchPage(params(ID))).rejects.toMatchObject({ to: '/login' });
-    m.profile = { email: 'p@example.org' };
+    await expect(WorkbenchPage(params(ID))).rejects.toMatchObject({ to: `/login?next=/archive-upload/workbench/${ID}` });
+    m.profile = { id: 'p', email: 'p@example.org' };
     render(<>{await WorkbenchPage(params(ID))}</>);
-    expect(screen.getByText('awaiting approval')).toBeInTheDocument();
+    expect(screen.getByText('no access')).toBeInTheDocument();
+    cleanup();
     m.volunteer = { id: 'v' };
     await expect(WorkbenchPage(params('not-a-uuid'))).rejects.toMatchObject({ notFound: true });
     cleanup();
     render(<MessagesProvider catalogue={en}>{await WorkbenchPage(params(ID))}</MessagesProvider>);
     expect(await screen.findByRole('textbox', { name: t('staging.workbench.draftTitle') })).toHaveValue('Levi family papers');
+    // Staff come back to "Draft uploads".
+    expect(screen.getByRole('link', { name: t('staging.workbench.back') })).toHaveAttribute('href', '/archive-upload/drafts');
+  });
+
+  it('a permitted uploader (0058) opens only a draft they created; anyone else’s is “not found”', async () => {
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    m.profile = { id: 'p', email: 'p@example.org' };
+    m.uploader = { access: 'window' };
+    m.creator = 'someone-else';
+    await expect(WorkbenchPage(params(ID))).rejects.toMatchObject({ notFound: true });
+    m.creator = null; // no such draft
+    await expect(WorkbenchPage(params(ID))).rejects.toMatchObject({ notFound: true });
+    m.creator = 'p';
+    render(<MessagesProvider catalogue={en}>{await WorkbenchPage(params(ID))}</MessagesProvider>);
+    expect(await screen.findByRole('textbox', { name: t('staging.workbench.draftTitle') })).toHaveValue('Levi family papers');
+    // They come back to My Space, and never get a link into /review.
+    expect(screen.getByRole('link', { name: t('staging.workbench.backMine') })).toHaveAttribute('href', '/my-space#my-drafts');
+    expect(screen.queryByRole('link', { name: t('nav.uploadStatus') })).toBeNull();
   });
 });
 
@@ -156,7 +180,7 @@ describe('loading', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ code: 'not_found', message: 'x' }, 404)));
     render(<MessagesProvider catalogue={en}><StagingWorkbench draftId={ID} consentVersion="v1" /></MessagesProvider>);
     expect(await screen.findByText(t('staging.err.notFound'))).toHaveAttribute('role', 'alert');
-    expect(screen.getByRole('link', { name: t('staging.workbench.back') })).toHaveAttribute('href', '/archive-upload');
+    expect(screen.getByRole('link', { name: t('staging.workbench.back') })).toHaveAttribute('href', '/archive-upload/drafts');
   });
 });
 
@@ -551,13 +575,13 @@ describe('publishing', () => {
 });
 
 describe('deleting the draft', () => {
-  it('asks first, deletes, and returns to /archive-upload', async () => {
+  it('asks first, deletes, and returns to Draft uploads', async () => {
     await renderWorkbench();
     fireEvent.click(screen.getByRole('button', { name: t('staging.drafts.delete') }));
     const dialog = screen.getByRole('alertdialog', { name: t('staging.delete.title', { title: 'Levi family papers' }) });
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: t('staging.delete.confirm') })); });
     expect(calls((_url, method) => method === 'DELETE')).toHaveLength(1);
-    await waitFor(() => expect(m.push).toHaveBeenCalledWith('/archive-upload'));
+    await waitFor(() => expect(m.push).toHaveBeenCalledWith('/archive-upload/drafts'));
   });
 });
 

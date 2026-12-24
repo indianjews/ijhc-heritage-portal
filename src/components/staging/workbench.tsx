@@ -8,8 +8,7 @@ import { buttonClass } from '@/components/primitives';
 import { useMessages } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages';
 import {
-  call, coalesce, draftUrl, publishRequest, saveDraftRequest, type ApiAnswer, type ConflictInfo, type DraftPayload, type DraftStatus,
-} from '@/lib/staging/client';
+  call, coalesce, draftUrl, publishRequest, saveDraftRequest, type ApiAnswer, type ConflictInfo, type DraftPayload, type DraftStatus, DRAFTS_PAGE, MY_DRAFTS } from '@/lib/staging/client';
 import { metadataErrors, type DraftMetadata } from '@/lib/staging/schema';
 import { StagingError, applyOperation, type DraftTree, type TreeOperation } from '@/lib/staging/tree';
 import { isCopying, publishSummary, type Selection } from '@/lib/staging/view';
@@ -43,7 +42,13 @@ type PublishState =
   | { phase: 'failed'; done: number; failed: number; failedItems: string[] }
   | null;
 
-export function StagingWorkbench({ draftId, consentVersion }: { draftId: string; consentVersion: string }) {
+/**
+ * `staff` (experts, administrators) may set whose account the items join and
+ * follow them into /review; a permitted uploader works on their own draft
+ * (0058) and comes back to My Space.
+ */
+export function StagingWorkbench({ draftId, consentVersion, staff = true }: { draftId: string; consentVersion: string; staff?: boolean }) {
+  const home = staff ? DRAFTS_PAGE : MY_DRAFTS;
   const t = useMessages();
   const router = useRouter();
   const id = useId();
@@ -248,7 +253,7 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
     const answer = await call(draftUrl(draftId), { method: 'DELETE' }).catch(() => null);
     setDeleting(false);
     if (!answer?.ok) { setMessage({ text: answer?.message || t('error.didNotGoThrough'), error: true }); setDialog(null); return; }
-    router.push('/archive-upload');
+    router.push(home);
   }
 
   if (loadProblem) {
@@ -256,7 +261,7 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
       <div className="mx-auto max-w-3xl px-4 py-10">
         <h1 className="font-display text-3xl">{t('staging.workbench.title')}</h1>
         <p role="alert" className="mt-4">{t(loadProblem === 'migration' ? 'staging.err.migration' : loadProblem === 'missing' ? 'staging.err.notFound' : 'staging.workbench.loadError')}</p>
-        <p className="mt-4"><Link href="/archive-upload" className="underline underline-offset-2">{t('staging.workbench.back')}</Link></p>
+        <p className="mt-4"><Link href={home} className="underline underline-offset-2">{t(staff ? 'staging.workbench.back' : 'staging.workbench.backMine')}</Link></p>
       </div>
     );
   }
@@ -276,9 +281,9 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
     <div className="mx-auto max-w-[96rem] px-4 pt-6 pb-14 sm:px-6">
       {/* ── top bar ─────────────────────────────────────────────────── */}
       <header className="space-y-3 border-b border-rule pb-4">
-        <Link href="/archive-upload" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-2"
+        <Link href={home} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-2"
           onClick={(event) => { if (dirty && !window.confirm(t('staging.leaveConfirm'))) event.preventDefault(); }}>
-          <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden />{t('staging.workbench.back')}
+          <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden />{t(staff ? 'staging.workbench.back' : 'staging.workbench.backMine')}
         </Link>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1 basis-72 space-y-1">
@@ -355,7 +360,8 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
         {publish?.phase === 'done' && (
           <div role="status" className="space-y-1 rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
             <p className="font-medium">{t('staging.publish.done', { count: publish.done })}</p>
-            <Link href="/review/upload-status" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('nav.uploadStatus')}</Link>
+            {staff ? <Link href="/review/upload-status" className="inline-flex min-h-11 items-center underline underline-offset-2">{t('nav.uploadStatus')}</Link>
+              : <p className="text-sm">{t('staging.publish.mineNote')}</p>}
           </div>
         )}
         {publish?.phase === 'failed' && (
@@ -367,7 +373,8 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
         )}
         {status === 'published' && publish?.phase !== 'done' && (
           <p role="status" className="rounded-lg border-s-4 border-sage bg-sage-wash px-4 py-3">
-            {t('staging.publishedNote')}{' '}<Link href="/review/upload-status" className="underline underline-offset-2">{t('nav.uploadStatus')}</Link>
+            {t('staging.publishedNote')}{' '}
+            {staff ? <Link href="/review/upload-status" className="underline underline-offset-2">{t('nav.uploadStatus')}</Link> : t('staging.publish.mineNote')}
           </p>
         )}
       </header>
@@ -400,7 +407,7 @@ export function StagingWorkbench({ draftId, consentVersion }: { draftId: string;
       </div>
 
       {dialog === 'batch' && (
-        <BatchDetailsDialog initial={metadata} initialAttribution={attribution} consentVersion={consentVersion} readOnly={!editable} onClose={() => setDialog(null)}
+        <BatchDetailsDialog initial={metadata} initialAttribution={attribution} canAttribute={staff} consentVersion={consentVersion} readOnly={!editable} onClose={() => setDialog(null)}
           onApply={(next, who) => {
             setMetadata(next); setMetaDirty(true);
             if ((who?.id ?? null) !== (attribution?.id ?? null)) { setAttribution(who); setAttrDirty(true); }

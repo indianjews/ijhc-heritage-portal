@@ -2,8 +2,8 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { fail, ok, unexpected } from '@/lib/api';
 import { getMessages } from '@/lib/i18n';
-import { stagingExpert } from '@/lib/staging/guard';
-import { previewUrl } from '@/lib/staging/server';
+import { mayUseDraft, stagingActor } from '@/lib/staging/guard';
+import { draftCreator, previewUrl } from '@/lib/staging/server';
 import { createServerSupabase } from '@/lib/supabase/server';
 
 /**
@@ -13,10 +13,12 @@ import { createServerSupabase } from '@/lib/supabase/server';
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string; fileId: string }> }) {
   const { t } = await getMessages();
   try {
-    const { expert, denied } = await stagingExpert();
-    if (!expert) return denied;
+    const { actor, denied } = await stagingActor();
+    if (!actor) return denied;
     const { id, fileId } = await params;
     if (!z.string().uuid().safeParse(id).success || !z.string().uuid().safeParse(fileId).success) return fail(404, 'not_found', t('staging.err.notFound'));
+    const creator = await draftCreator(id);
+    if (!creator || !mayUseDraft(actor, creator)) return fail(404, 'not_found', t('staging.err.notFound'));
     const db = await createServerSupabase();
     const { data: file, error } = await db.from('staging_files').select('id, draft_id, role, copy_status, storage_path')
       .eq('id', fileId).eq('draft_id', id).maybeSingle();

@@ -1,11 +1,14 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
-import { AwaitingApproval } from '@/components/awaiting-approval';
+import { ArchiveNoAccess } from '@/components/archive-no-access';
 import { StagingWorkbench } from '@/components/staging/workbench';
 import { CONSENT_VERSION } from '@/lib/consent';
 import { getMessages } from '@/lib/i18n';
+import { mayUseDraft } from '@/lib/staging/guard';
+import { draftCreator } from '@/lib/staging/server';
 import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
+import { getArchiveUploader } from '@/lib/upload/archive-access-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,20 +18,26 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * The Advanced Upload workbench for one shared staging draft (0051). Content
- * experts and administrators only, as /api/staging/drafts: signed out → sign
- * in (the proxy first); a pending account — even one inside its
- * archive-upload window, which the proxy lets through to /archive-upload/* —
- * is told it awaits approval. The API and RLS refuse anyone else again.
+ * The Advanced Upload workbench for one staging draft. Experts and
+ * administrators: any draft. A non-expert with Collection Upload permission
+ * now (0043 window): only a draft they created (0058) — anyone else's is "not
+ * found", exactly like one that does not exist. The proxy has already refused
+ * accounts without permission; the routes and RLS ask again.
  */
 export default async function WorkbenchPage({ params }: { params: Promise<{ id: string }> }) {
-  const volunteer = await getCurrentVolunteer();
-  if (!volunteer) {
-    const profile = await getCurrentProfile();
-    if (profile) return <AwaitingApproval email={profile.email} />;
-    redirect('/login');
-  }
   const { id } = await params;
+  const staff = await getCurrentVolunteer();
+  if (!staff) {
+    const profile = await getCurrentProfile();
+    if (!profile) redirect(`/login?next=/archive-upload/workbench/${encodeURIComponent(id)}`);
+    const uploader = await getArchiveUploader().catch(() => null);
+    if (!uploader) return <ArchiveNoAccess profile={profile} />;
+  }
   if (!z.string().uuid().safeParse(id).success) notFound();
-  return <StagingWorkbench draftId={id} consentVersion={CONSENT_VERSION} />;
+  if (!staff) {
+    const creator = await draftCreator(id).catch(() => null);
+    const profile = await getCurrentProfile();
+    if (!creator || !profile || !mayUseDraft({ id: profile.id, staff: false }, creator)) notFound();
+  }
+  return <StagingWorkbench draftId={id} consentVersion={CONSENT_VERSION} staff={Boolean(staff)} />;
 }
