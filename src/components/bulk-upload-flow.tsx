@@ -16,6 +16,8 @@ import { youtubeVideoId } from '@/lib/links/youtube';
 import { BULK_ACCEPT, bulkFileAccepted, cardErrors, type CardErrorKey, type CardField } from '@/lib/items/bulk-upload';
 import { cn } from '@/lib/utils';
 import { OwnDuplicatePanel, useOwnDuplicateCheck } from '@/components/own-duplicate-panel';
+import { posterFor } from '@/lib/files/poster-on-upload';
+import type { ThumbnailClaim } from '@/lib/files/make-thumbnail';
 
 /**
  * A content expert's bulk upload: many items, each with its media, notes,
@@ -53,7 +55,8 @@ const GRANT_MARGIN_MS = 5 * 60_000;
 interface LocalFile {
   id: string;
   file: File;
-  uploaded?: { path: string; grant: string; expiresAt: number; durationMs: number | null };
+  /** `thumbnail`: a poster the browser drew for a video or PDF (0056), or null. */
+  uploaded?: { path: string; grant: string; expiresAt: number; durationMs: number | null; thumbnail?: ThumbnailClaim | null };
 }
 
 type CardStatus = 'draft' | 'sending' | 'done' | 'error';
@@ -190,7 +193,7 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
       if (error) throw new Error('bulk.err.upload');
       files.push({
         ...local,
-        uploaded: { path: signed.data.path, grant: signed.data.grant, expiresAt: signed.data.expiresAt, durationMs: await measureDuration(local.file) },
+        uploaded: { path: signed.data.path, grant: signed.data.grant, expiresAt: signed.data.expiresAt, durationMs: await measureDuration(local.file), thumbnail: await posterFor(local.file) },
       });
     }
     // Keep the uploads, so a failure below does not cost the bytes again.
@@ -212,6 +215,7 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
         files: files.map((f) => ({
           path: f.uploaded!.path, grant: f.uploaded!.grant, expiresAt: f.uploaded!.expiresAt,
           fileName: f.file.name, mimeType: f.file.type, byteSize: f.file.size, durationMs: f.uploaded!.durationMs,
+          ...(f.uploaded!.thumbnail ? { thumbnail: f.uploaded!.thumbnail } : {}),
         })),
       }),
     });

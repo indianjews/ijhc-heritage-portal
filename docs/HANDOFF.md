@@ -4,13 +4,15 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #45)
+Updated: 24.12.2026 (PR #46)
 
 ## Current status
 
-- **`master`:** PRs #18–#44 are merged. PR #45 (`features/duplicate-files-surface`: identical files on
-  /review/duplicates and a "Duplicate file" badge on /review; no migration) is open, rebased onto #44.
-- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
+- **`master`:** PRs #18–#45 are merged. The next PR (`features/media-previews`: browser-made posters for
+  videos and PDFs, "Generate preview", museum cover cards; migration **0056**) is open as PR #46.
+- **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
+  of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
+- **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -37,7 +39,21 @@ Updated: 24.12.2026 (PR #45)
 
 ## Last 5 PRs
 
-- **PR #45 — Identical files on /review/duplicates; "Duplicate file" badge on /review** *(open)*
+- **PR #46 — Posters for videos and PDFs; "Generate preview"; museum cover cards** *(open)*
+  - `0056`: `item_files.thumbnail_path` (nullable, CHECK: `thumbnails/…(.jpg|.webp)`, no `..`); `cancel_archive_batch`
+    also returns posters. Tested on scratch Postgres 16 (apply, 9 bad paths refused, cancel, undo, re-apply).
+  - Browser-only maker `src/lib/files/make-thumbnail.ts` (lazy `import()`): video frame at min(1 s, 15%), 5 s
+    guard; PDF page 1 with `pdfjs-dist` 6.5.438 (worker copied to `/vendor/`, `useWasm: false`); ≤ 960 px,
+    WebP/JPEG ≤ 500 KB; never throws. Wired into `/upload`, Quick Upload and Collection Upload (`posterFor`).
+  - Server: `POST /api/uploads/thumbnail` (sign, JPEG/WebP ≤ 500 KB); upload routes take `thumbnail` claims
+    (grant), `createItem` reads bytes back (signature + size) before storing, else deletes; `POST
+    /api/items/[id]/thumbnail` (expert/admin, `reviewGuard`). `?poster` on `/api/files` and the share route
+    under the file's own checks. Destroy, refused/skipped duplicates and batch cancel remove posters.
+  - `/review/[id]`: "Generate preview / צור תמונה מקדימה" and "Use the paused frame" for a video/PDF without one.
+  - Cards: poster + "Video"/"PDF" badge; else `MediaCover` (parchment, gold frame, indigo medal, "Audio
+    recording / הקלטת שמע", "Video / סרטון", "PDF document / מסמך PDF", "Document / מסמך"); portal, home cover
+    pick and share pages use posters too.
+- **PR #45 — Identical files on /review/duplicates; "Duplicate file" badge on /review**
   - Cause: every upload path already pairs identical files (`createItem` → `flag_item_duplicates`,
     0034, `same_content`), but `/review/duplicates` read only the 0046 text enrichments, so the same
     file sent twice with no words (e.g. "Upload it anyway") showed only inside one workbench.
@@ -90,16 +106,6 @@ Updated: 24.12.2026 (PR #45)
   - `/upload` now records `uploaded_by` for **any signed-in account** (was experts only), no
     backfill; expert-only: vocabulary writes, archive-wide skip. Decision:
     `docs/decisions-own-duplicates.md`. No migration.
-- **PR #41 — My Space: no tag editing; deactivate, renew or delete share links**
-  - Contributors no longer add or edit tags from My Space: the editor has no tag field,
-    `PATCH /api/my-items/[id]` refuses a body with `tags` (400) and never writes
-    `keywords`/`contributor_keywords`, so existing tags stay. Tag filters and "Share by tags"
-    are unchanged.
-  - Share links: "Remove link" offers Deactivate (`DELETE`, stays listed without pictures,
-    renewable) or Delete permanently (`DELETE ?permanent=true`, row + items gone); a
-    deactivated card has Renew (`PATCH {action:'renew'}`, same address, 403 when blocked) and
-    Delete permanently. No migration: `share_link_items` cascades (0053), nothing blocks
-    clearing `revoked_at`.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

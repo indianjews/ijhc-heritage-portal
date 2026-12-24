@@ -1,3 +1,4 @@
+import { grantedThumbnail } from '@/lib/files/thumbnails-server';
 import { ownDuplicateRefusalBody } from '@/lib/files/own-duplicates';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest) {
         height: null,
         durationMs: file.durationMs ?? null,
         previewPath: null,
+        thumbnailPath: grantedThumbnail(file.thumbnail),
         analysis: null,
         analysisError: null,
         analysisQueued: !isVideo(file.mimeType),

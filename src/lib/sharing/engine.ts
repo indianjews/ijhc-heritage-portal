@@ -100,13 +100,13 @@ export interface ShareSourceItem {
   keywords: string[] | null;
   contributor_keywords: string[] | null;
   created_at: string;
-  files: { id: string; mime_type: string; position: number; preview_path: string | null; storage_path: string }[];
+  files: { id: string; mime_type: string; position: number; preview_path: string | null; storage_path: string; thumbnail_path?: string | null }[];
   /** For a selection or single link: its place in the owner's order. */
   sort_order?: number;
 }
 
 /** A file as the browser may know it: an id to ask /api/shares/[token]/files/[id] for, and how to show it. */
-export interface SharedFile { id: string; mimeType: string; page: number; hasRendition: boolean }
+export interface SharedFile { id: string; mimeType: string; page: number; hasRendition: boolean; /** A browser-made still of a video or PDF (0056), served by ?poster. */ hasPoster?: boolean }
 
 export interface PublishedShareEntry {
   kind: 'published';
@@ -134,7 +134,7 @@ export interface ResolvedShare {
   ownerName: string | null;
   entries: ShareEntry[];
   /** Server-only: which stored object each visible file id may be served from. Never sent to the browser. */
-  fileIndex: Map<string, { storagePath: string; previewPath: string | null }>;
+  fileIndex: Map<string, { storagePath: string; previewPath: string | null; thumbnailPath: string | null }>;
 }
 
 export function itemOwnerOf(item: Pick<ShareSourceItem, 'attributed_user_id' | 'uploaded_by'>): string | null {
@@ -148,7 +148,7 @@ export function isPublished(item: Pick<ShareSourceItem, 'status' | 'access' | 'c
 
 function sharedFiles(item: ShareSourceItem): SharedFile[] {
   return [...item.files].sort((a, b) => a.position - b.position)
-    .map((file, index) => ({ id: file.id, mimeType: file.mime_type, page: index + 1, hasRendition: Boolean(file.preview_path) }));
+    .map((file, index) => ({ id: file.id, mimeType: file.mime_type, page: index + 1, hasRendition: Boolean(file.preview_path), hasPoster: Boolean(file.thumbnail_path) }));
 }
 
 /**
@@ -166,7 +166,7 @@ export function resolveShare(link: ShareLinkRow, owner: SharingProfile | null, i
     : [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id.localeCompare(b.id));
 
   const entries: ShareEntry[] = [];
-  const fileIndex = new Map<string, { storagePath: string; previewPath: string | null }>();
+  const fileIndex = new Map<string, { storagePath: string; previewPath: string | null; thumbnailPath: string | null }>();
   const seen = new Set<string>();
   for (const item of ordered) {
     if (seen.has(item.id) || itemOwnerOf(item) !== link.owner_id || item.deleted_at) continue;
@@ -180,7 +180,7 @@ export function resolveShare(link: ShareLinkRow, owner: SharingProfile | null, i
       if (!matchesTags(tags, link.tag_filters, link.tag_match_mode)) continue;
     }
     const files = sharedFiles(item);
-    for (const file of item.files) fileIndex.set(file.id, { storagePath: file.storage_path, previewPath: file.preview_path });
+    for (const file of item.files) fileIndex.set(file.id, { storagePath: file.storage_path, previewPath: file.preview_path, thumbnailPath: file.thumbnail_path ?? null });
     entries.push(published
       ? {
         kind: 'published', id: item.id, title: item.title, period: item.period, place: item.origin_place,

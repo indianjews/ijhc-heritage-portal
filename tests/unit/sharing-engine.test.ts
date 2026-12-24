@@ -88,7 +88,7 @@ describe('resolveShare', () => {
     expect(share.ownerName).toBe('Ruth Levi');
     expect(share.entries).toEqual([{
       kind: 'published', id: 'a', title: 'Title a', period: '1950s', place: 'Bombay', category: 'documents', tags: ['Wedding'],
-      files: [{ id: 'a-f1', mimeType: 'image/jpeg', page: 1, hasRendition: false }], href: '/portal/a',
+      files: [{ id: 'a-f1', mimeType: 'image/jpeg', page: 1, hasRendition: false, hasPoster: false }], href: '/portal/a',
     }]);
   });
 
@@ -103,12 +103,12 @@ describe('resolveShare', () => {
     const share = resolveShare(link(), expert({ unapproved_sharing_mode: 'permanent' }), [item('a', { sort_order: 1 }), PENDING('p', { sort_order: 0 })], NOW)!;
     expect(share.entries[0]).toEqual({
       kind: 'files-only', label: 1,
-      files: [{ id: 'p-p1', mimeType: 'image/jpeg', page: 1, hasRendition: false }, { id: 'p-p2', mimeType: 'application/pdf', page: 2, hasRendition: false }],
+      files: [{ id: 'p-p1', mimeType: 'image/jpeg', page: 1, hasRendition: false, hasPoster: false }, { id: 'p-p2', mimeType: 'application/pdf', page: 2, hasRendition: false, hasPoster: false }],
     });
     const json = JSON.stringify(share.entries);
     for (const secret of ['SECRET', 'secret-name', '/portal/p', '"p"', 'storage', 'uploads/']) expect(json).not.toContain(secret);
     // The server keeps where each visible file is stored; the browser never gets it.
-    expect(share.fileIndex.get('p-p2')).toEqual({ storagePath: 'uploads/p-p2-secret-name.jpg', previewPath: null });
+    expect(share.fileIndex.get('p-p2')).toEqual({ storagePath: 'uploads/p-p2-secret-name.jpg', previewPath: null, thumbnailPath: null });
   });
 
   it('a temporary permission works until it ends, then the pending items vanish by themselves', () => {

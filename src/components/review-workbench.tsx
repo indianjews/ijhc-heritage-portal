@@ -5,8 +5,9 @@ import { CollectorCreditEditor } from '@/components/collector-credit-editor';
 import { ReviewReadingDraft } from '@/components/review-draft-scope';
 import { ReviewDraftControls } from '@/components/review-draft-controls';
 import { ReviewCandidates } from '@/components/review-candidates';
-import { cloneElement, isValidElement, useId, useState } from 'react';
+import { cloneElement, isValidElement, useId, useRef, useState } from 'react';
 import { ReviewServerActions } from '@/components/review-server-actions';
+import { GeneratePreview } from '@/components/generate-preview';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from '@/components/review-decision-buttons';
 import { useRouter } from 'next/navigation';
 import { useMessages } from '@/lib/i18n/provider';
@@ -129,6 +130,7 @@ export function ReviewWorkbench({
 
   const transitions = allowedTransitions(item.status);
   const shown: ItemFile | null = item.files[showing] ?? item.file;
+  const playerBox = useRef<HTMLDivElement>(null);
 
   // Only terms offered for the chosen community, plus the global ones. The
   // list narrows as soon as a reviewer picks a stream, which is the point.
@@ -239,9 +241,11 @@ export function ReviewWorkbench({
           </p>
         )}
 
-        <div className="flex min-h-96 items-center justify-center border border-rule bg-paper-2">
+        <div ref={playerBox} className="flex min-h-96 items-center justify-center border border-rule bg-paper-2">
           <FilePreview file={shown} alt={item.title} fit="contain" />
         </div>
+        {/* A video or PDF without a poster: draw one here (0056). */}
+        {shown && <GeneratePreview key={shown.id} itemId={item.id} file={shown} player={playerBox} />}
 
         {/* One record can hold several files — pages of a document, sides of an
             object. The reviewer needs to see all of them, not only the cover. */}

@@ -181,6 +181,11 @@ src/app/                      pages and API routes (App Router)
 
 src/components/               presentational components; data arrives as props
   upload-flow.tsx             3-step upload; step indicator jumps back; edits survive going back
+  file-preview.tsx            FilePreview (every card and record picture): a made poster (?poster, 0056) with a
+                              "Video"/"PDF" MediaBadge; MediaCover — the parchment, gold-framed museum cover naming
+                              the medium — for audio, text and a video/PDF without a poster (never an empty box)
+  generate-preview.tsx        "Generate preview" on /review/[id] for a video/PDF without a poster (opening frame, or
+                              the frame the workbench player is paused on); attach via POST /api/items/[id]/thumbnail
   pre-review.tsx              contributor's check of the AI reading; TagPicker searches the whole
                               vocabulary and can propose a new term
   review-workbench.tsx        the expert's screen; each AI field suggestion sits in a framed box under its
@@ -328,7 +333,11 @@ src/lib/
   vocabulary/                 keywords, variants, translations, candidates (AI or contributor)
   mail/                       nodemailer + templates (receipt, published, notices, recovery, feedback)
   files/                      paths, validation, measuring, renditions, SHA-256 (hash.ts browser,
-                              server-hash.ts server — the server one is the source of truth)
+                              server-hash.ts server — the server one is the source of truth); posters (0056):
+                              thumbnails.ts (pure rules: path, types, 500 KB, sniffing), thumbnails-server.ts
+                              (grant check, read-back, removal), make-thumbnail.ts (browser only: video frame with a
+                              5 s guard, PDF page 1 with pdf.js from /vendor/, never throws), poster-on-upload.ts
+                              (posterFor: the one call the three upload screens make, importing the maker lazily)
   i18n/                       messages.ts (en), locales/*.json; .sources.json = hash of the English
                               source per key, used by `npm run i18n` to know what is stale
   supabase/                   server.ts (session client, getCurrentVolunteer/getCurrentAdmin),
@@ -389,7 +398,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 | Table | What | Who reads / writes |
 |---|---|---|
 | `items` | the record. `archive_batch_id` (0044) = the archive batch it came in; `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required`. `attributed_user_id` (0052) = the account it was uploaded for (owner = `coalesce(attributed_user_id, uploaded_by)`); `contributor_delete_requested`/`_note`/`_requested_at` = the owner's deletion request on a pending item, cleared by trigger when the item is decided | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
-| `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040) | via items |
+| `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040); `thumbnail_path` = a browser-made poster of a video/PDF under `thumbnails/` (0056; CHECK on the path) | via items |
 | `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease) | experts only |
 | `item_fields` | catalogue values, `source` contributor/ai/expert | experts write (0036) |
 | `keywords`, `keyword_translations`, `keyword_candidates` (`source` ai/contributor, `item_id`) | vocabulary; `preferred_id` makes a row a variant (spelling) of another (0021) | public reads keywords; experts add, place (`branch_key`) and merge/split (`preferred_id`) — only those two columns (0047); merging goes through `merge_keyword()`, which moves every record's spelling in one transaction (published ones too) and logs an `edited` event each; **delete is administrators only**; experts judge candidates |
@@ -465,7 +474,9 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 | `/api/reports/[id]/decision` | resolve/dismiss a private report | expert (+ RLS: open rows, decided_by = caller) |
 | `/api/corrections/[id]/decision`, `/objection` | accept/decline; uploader's objection via signed link | expert / signed token |
 | `/api/auth/forgot`, `/api/auth/reset` | password reset by our own email; always a neutral answer | public, rate limited |
-| `GET /api/files/[fileId]` | serves files through short signed URLs; public files inline, no download | visibility checked with service role |
+| `GET /api/files/[fileId]` | serves files through short signed URLs; public files inline, no download. `?poster` (0056): the file's poster, after every check the file itself gets (published / owner / expert / bin = admin) — experts get the poster too (unlike `?rendition`); 404 when there is none | visibility checked with service role |
+| `POST /api/uploads/thumbnail` | signs a poster upload: `{mimeType: image/jpeg|image/webp, byteSize ≤ 500 KB}` strict → a fresh `thumbnails/YYYY/MM/<uuid>.(jpg|webp)` + grant; the upload routes accept `thumbnail: {path, grant, expiresAt}` per file, and `createItem` reads the bytes back (JPEG/WebP signature, ≤ 500 KB, video/PDF only) before storing `thumbnail_path`, else deletes it | as /api/uploads/sign (same rate limit) |
+| `POST /api/items/[id]/thumbnail` | attach a poster to one of the record's video/PDF files ("Generate preview"): grant + read-back checks, replaces and removes an older poster; 503 before 0056 | expert/admin who may edit the record (`reviewGuard`) |
 
 ---
 

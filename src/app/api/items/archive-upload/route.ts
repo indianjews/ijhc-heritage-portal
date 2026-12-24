@@ -1,3 +1,4 @@
+import { grantedThumbnail } from '@/lib/files/thumbnails-server';
 import { NextRequest } from 'next/server';
 import { getMessages } from '@/lib/i18n';
 import { fail, invalid, ok, readJson, unexpected } from '@/lib/api';
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
           height: null,
           durationMs: file.durationMs ?? null,
           previewPath: null,
+          thumbnailPath: grantedThumbnail(file.thumbnail),
           analysis: null,
           analysisError: null,
           analysisQueued: !isVideo(file.mimeType),

@@ -122,6 +122,8 @@ export interface ItemFile {
    * Null when the master is itself viewable. The master is never modified.
    */
   preview_path: string | null;
+  /** A browser-made poster of a video or PDF (0056), under thumbnails/. Absent before 0056 is applied. */
+  thumbnail_path?: string | null;
   is_primary: boolean;
   /** Page order within one record. Page 1 before page 2. */
   position: number;

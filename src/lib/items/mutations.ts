@@ -7,6 +7,8 @@ import { getCurrentVolunteer } from '@/lib/supabase/server';
 import { CollectorInput, type CorrectionChanges, type FeedbackKind, type ReportReason } from './public-input';
 import { tokenHash, verifyPublicToken } from './public-tokens';
 import { storedChecksum } from '@/lib/files/server-hash';
+import { checkStoredThumbnail, removeThumbnails } from '@/lib/files/thumbnails-server';
+import { wantsThumbnail } from '@/lib/files/thumbnails';
 import { retryOneReading } from './retry-reading';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -204,6 +206,11 @@ export interface CreateFileInput {
   durationMs: number | null;
   /** Where the viewable derivative was stored, for masters browsers cannot show. */
   previewPath: string | null;
+  /**
+   * A poster the uploader's browser drew for a video or PDF (0056), already
+   * checked against its grant by the route. Read back here before it is kept.
+   */
+  thumbnailPath?: string | null;
   /** What the model said about this file. One analysis per file. */
   analysis: AnalysisResult | null;
   analysisError: string | null;
@@ -336,7 +343,7 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
     const own = await findOwnDuplicates(checksums, input.ownDuplicateOwner);
     const held = new Set(own.map((match) => match.checksum));
     if (checksums.every((checksum) => held.has(checksum))) {
-      const paths = input.files.flatMap((file) => [file.storagePath, file.previewPath].filter((path): path is string => Boolean(path)));
+      const paths = input.files.flatMap((file) => [file.storagePath, file.previewPath, file.thumbnailPath].filter((path): path is string => Boolean(path)));
       // Best effort: they were uploaded for a record that will not exist.
       await admin.storage.from('heritage').remove(paths).catch((error: unknown) => console.error('[items] own duplicate copies not removed', error));
       throw new OwnDuplicateRefused(own);
@@ -349,7 +356,7 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
     const { keep, skipped } = splitDuplicates(checksums, await findArchivedChecksums(checksums));
     skippedDuplicates.push(...skipped.map((index) => input.files[index].fileName));
     if (skipped.length) {
-      const dropped = skipped.map((index) => input.files[index].storagePath);
+      const dropped = skipped.flatMap((index) => [input.files[index].storagePath, input.files[index].thumbnailPath].filter((path): path is string => Boolean(path)));
       // The copies were uploaded before the check; they belong to nothing now.
       await admin.storage.from('heritage').remove(dropped).catch((error: unknown) => console.error('[items] duplicate copies not removed', error));
       if (!keep.length) throw new AllFilesDuplicate(skippedDuplicates, checksums);
@@ -401,10 +408,14 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
 
   if (itemError) throw itemError;
 
-  const { data: files, error: fileError } = !input.files.length ? { data: [], error: null } : await admin
-    .from('item_files')
-    .insert(
-      input.files.map((file, index) => ({
+  /*
+   * Posters (0056): kept only if what was stored really is a small JPEG/WebP
+   * and the file is a video or PDF; otherwise removed, and the file has none.
+   */
+  const posters = await Promise.all(input.files.map(async (file) =>
+    file.thumbnailPath && wantsThumbnail(file.mimeType) && await checkStoredThumbnail(file.thumbnailPath) ? file.thumbnailPath : null));
+  await removeThumbnails(input.files.map((file, index) => (file.thumbnailPath && !posters[index] ? file.thumbnailPath : null)));
+  const fileRows = input.files.map((file, index) => ({
         item_id: item.id,
         storage_path: file.storagePath,
         file_name: file.fileName,
@@ -417,12 +428,21 @@ export async function createItem(input: CreateItemInput): Promise<Item & { skipp
         preview_path: file.previewPath,
         position: index,
         is_primary: index === 0,
-      })),
-    )
-    .select();
+        // Only when there is one, so a database without 0056 takes every other upload as before.
+        ...(posters[index] ? { thumbnail_path: posters[index] } : {}),
+      }));
+  let { data: files, error: fileError } = !input.files.length ? { data: [], error: null } : await admin
+    .from('item_files').insert(fileRows).select();
+  if (fileError && (fileError as { code?: string }).code === '42703' && posters.some(Boolean)) {
+    // 0056 not applied yet: keep the upload, drop the posters.
+    await removeThumbnails(posters);
+    ({ data: files, error: fileError } = await admin.from('item_files')
+      .insert(fileRows.map((row) => { const copy: Record<string, unknown> = { ...row }; delete copy.thumbnail_path; return copy; })).select());
+  }
 
   if (fileError) {
     // Leave nothing half-created: a record with no file is unreviewable.
+    await removeThumbnails(posters);
     await admin.from('items').delete().eq('id', item.id);
     throw fileError;
   }
@@ -843,11 +863,12 @@ export async function restoreItem(itemId: string): Promise<boolean> {
 export async function purgeItem(itemId: string): Promise<boolean> {
   const supabase = await createServerSupabase();
 
-  // Both the master and its derivative. Selecting only `storage_path` left
-  // every TIFF rendition in the bucket forever after its record was deleted.
+  // The master, its derivative and its poster. Selecting only `storage_path`
+  // left every TIFF rendition in the bucket forever after its record was
+  // deleted. `*` so a database without 0056 (no thumbnail_path) still lists them.
   const { data: files } = await supabase
     .from('item_files')
-    .select('storage_path, preview_path')
+    .select('*')
     .eq('item_id', itemId);
 
   const { error, count } = await supabase
@@ -860,8 +881,8 @@ export async function purgeItem(itemId: string): Promise<boolean> {
   if (!count) return false;
 
   const paths = (files ?? []).flatMap((f) => {
-    const row = f as { storage_path: string; preview_path: string | null };
-    return [row.storage_path, row.preview_path].filter((p): p is string => Boolean(p));
+    const row = f as { storage_path: string; preview_path: string | null; thumbnail_path?: string | null };
+    return [row.storage_path, row.preview_path, row.thumbnail_path].filter((p): p is string => Boolean(p));
   });
   if (paths.length) {
     // Orphaned objects would otherwise sit in the bucket forever.
