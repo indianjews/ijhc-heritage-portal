@@ -65,10 +65,11 @@ beforeEach(() => {
 describe('updateMyPendingItem', () => {
   it('writes only the words, and only while it is still pending, still theirs and not binned', async () => {
     m.respond = (table) => (table === 'items' ? { data: { id: ITEM }, error: null } : { data: null, error: null });
-    const ok = await updateMyPendingItem(ITEM, ME, { mode: 'edit', title: 'Sara', notes: '', period: '1950s', place: null, community: 'cochin', tags: ['A', 'A', 'B'] });
+    const ok = await updateMyPendingItem(ITEM, ME, { mode: 'edit', title: 'Sara', notes: '', period: '1950s', place: null, community: 'cochin' });
     expect(ok).toBe(true);
     const update = m.calls.find((c) => c.table === 'items')!;
-    expect(op(update.ops, 'update')[0][0]).toEqual({ title: 'Sara', contributor_description: null, period: '1950s', origin_place: null, community: 'cochin', contributor_keywords: ['A', 'B'] });
+    // Exactly the words: no keywords and no contributor_keywords, so the item's tags stay as they are.
+    expect(op(update.ops, 'update')[0][0]).toEqual({ title: 'Sara', contributor_description: null, period: '1950s', origin_place: null, community: 'cochin' });
     expect(op(update.ops, 'eq')).toEqual([['id', ITEM], ['status', 'pending']]);
     expect(op(update.ops, 'is')).toEqual([['deleted_at', null]]);
     expect(op(update.ops, 'or')[0][0]).toBe(`attributed_user_id.eq.${ME},and(attributed_user_id.is.null,uploaded_by.eq.${ME})`);

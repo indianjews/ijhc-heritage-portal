@@ -221,6 +221,51 @@ export async function revokeShareLink(id: string, ownerId: string): Promise<'rev
   return 'revoked';
 }
 
+type OwnedResult<T extends string> = T | 'not_found' | 'not_yours';
+
+async function ownedLink(id: string, ownerId: string) {
+  const { data, error } = await createAdminSupabase().from('share_links').select('id, owner_id, revoked_at').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!data) return 'not_found' as const;
+  if (data.owner_id !== ownerId) return 'not_yours' as const;
+  return data;
+}
+
+/**
+ * Renews one of the owner's own deactivated links: the same token, so the
+ * same address works again at once. The caller checks the owner may share.
+ * Renewing an active link changes nothing.
+ */
+export async function renewShareLink(id: string, ownerId: string): Promise<OwnedResult<'renewed'>> {
+  const link = await ownedLink(id, ownerId);
+  if (typeof link === 'string') return link;
+  if (link.revoked_at) {
+    const { error } = await createAdminSupabase().from('share_links').update({ revoked_at: null, updated_at: new Date().toISOString() })
+      .eq('id', id).eq('owner_id', ownerId);
+    if (error) throw error;
+  }
+  return 'renewed';
+}
+
+/**
+ * Deletes one of the owner's own links for good, active or deactivated: the
+ * row goes, its items with it (share_link_items cascades, 0053), and the
+ * token can never resolve again. Not reversible.
+ */
+export async function deleteShareLink(id: string, ownerId: string): Promise<OwnedResult<'deleted'>> {
+  const link = await ownedLink(id, ownerId);
+  if (typeof link === 'string') return link;
+  const { error } = await createAdminSupabase().from('share_links').delete().eq('id', id).eq('owner_id', ownerId);
+  if (error) throw error;
+  return 'deleted';
+}
+
+/** One of the owner's links as My Space lists it, with its live previews (none if deactivated). */
+export async function readMyShare(id: string, owner: SharingProfile): Promise<MyShareLink | null> {
+  const link = (await listMyShares(owner.id)).find((entry) => entry.id === id);
+  return link ? (await withPreviews([link], owner))[0] : null;
+}
+
 /** An administrator's "revoke every link" for an account. Returns how many were active. */
 export async function revokeAllShareLinks(ownerId: string): Promise<number> {
   const now = new Date().toISOString();

@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #40)
+Updated: 24.12.2026 (PR #41)
 
 ## Current status
 
-- **`master`:** PRs #18–#39 are merged. PR #40 (`features/home-spacing`: homepage spacing and
-  a compact Recently Added row; no migration) is open.
-- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 and #40 add none), after `0054` (PR #37); neither
+- **`master`:** PRs #18–#40 are merged. PR #41 (`features/my-space-links-tags`: no tag editing in
+  My Space; deactivate, renew or delete share links; no migration) is open.
+- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39–#41 add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -37,7 +37,17 @@ Updated: 24.12.2026 (PR #40)
 
 ## Last 5 PRs
 
-- **PR #40 — Homepage: tighter spacing, arrows below the categories, six compact recent items** *(open)*
+- **PR #41 — My Space: no tag editing; deactivate, renew or delete share links** *(open)*
+  - Contributors no longer add or edit tags from My Space: the editor has no tag field,
+    `PATCH /api/my-items/[id]` refuses a body with `tags` (400) and never writes
+    `keywords`/`contributor_keywords`, so existing tags stay. Tag filters and "Share by tags"
+    are unchanged.
+  - Share links: "Remove link" offers Deactivate (`DELETE`, stays listed without pictures,
+    renewable) or Delete permanently (`DELETE ?permanent=true`, row + items gone); a
+    deactivated card has Renew (`PATCH {action:'renew'}`, same address, 403 when blocked) and
+    Delete permanently. No migration: `share_link_items` cascades (0053), nothing blocks
+    clearing `revoked_at`.
+- **PR #40 — Homepage: tighter spacing, arrows below the categories, six compact recent items**
   - `/` only. Hero → categories `mt-16`→`mt-5`; heading → cards `mb-2`+`mb-6`+arrow row →
     `mb-1`+`mb-3`; categories → Recently Added `mt-14`→`mt-9`; its inner top `py-14`→`pt-3.5`
     (bottom `pb-6`), heading row `mb-8`→`mb-3`; → Selected categories `mt-16`→`mt-5`.
@@ -102,23 +112,6 @@ Updated: 24.12.2026 (PR #40)
     items they show now (resolved with `resolveShare`, thumbnails via `/api/files`),
     overlapping and darkening, with an open-envelope SVG fifth. Revoked: no pictures,
     and the server sends none (and never reads their items).
-- **PR #36 — Family sharing in My Space (PR 4 of 4)**
-  - `/my-space` reads the sharing capability and links once on the server
-    (`loadMySharing`, shared with `GET /api/my-shares`; unreadable → "not available"),
-    then keeps them in the browser (`MySpace` container).
-  - Per item: "Share" (one-item link) and "Select to share"; pending items disabled
-    with "Available to share once approved" unless the pending-item permission is on
-    (then files only, with a reminder and the end date of a temporary grant).
-    Blocked accounts get a calm notice and no sharing controls; the rest of My Space
-    is unchanged.
-  - Basket: selection kept across search/status/tag filters, "Select all in view" /
-    "Deselect all in view", 200-item cap; side panel on wide screens, bottom bar with a
-    disclosure on phones; "Share selected (N)", then clear or keep it.
-  - "Share by tags": the owner's shareable tags (search above 8), AND by default, an
-    AND/OR choice from 2 tags, a live count from `src/lib/sharing/preview.ts` (the
-    engine's own rules; tested equal to `resolveShare`), the active tag filter chosen.
-  - "My shared links": fallback names, mode, dates, Active/Revoked; Copy link (visible +
-    announced; manual-copy fallback), Open preview, Revoke (confirmed); new links on top.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

@@ -26,7 +26,7 @@ const { PATCH } = await import('@/app/api/my-items/[id]/route');
 const patch = (body: unknown, id = ITEM) => PATCH(new NextRequest(`https://a.example/api/my-items/${id}`, {
   method: 'PATCH', headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.7.0.${Math.floor(Math.random() * 250)}` }, body: JSON.stringify(body),
 }), { params: Promise.resolve({ id }) });
-const EDIT = { mode: 'edit', title: 'Wedding of Sara', notes: 'Bombay, 1954', period: '1950s', place: 'Bombay', community: 'bene_israel', tags: ['Wedding', 'Wedding', 'Bombay'] };
+const EDIT = { mode: 'edit', title: 'Wedding of Sara', notes: 'Bombay, 1954', period: '1950s', place: 'Bombay', community: 'bene_israel' };
 
 beforeEach(() => {
   m.profile = { id: ME, role: 'pending', email: 'me@example.org' };
@@ -51,7 +51,11 @@ describe('PATCH /api/my-items/[id]', () => {
     for (const extra of [{ status: 'accepted' }, { files: [] }, { attributedUserId: OTHER }, { category: 'documents' }, { uploaded_by: OTHER }]) {
       expect((await patch({ ...EDIT, ...extra })).status).toBe(400);
     }
-    expect((await patch({ mode: 'edit', title: '' , notes: null, period: null, place: null, community: null, tags: [] })).status).toBe(400);
+    expect((await patch({ mode: 'edit', title: '' , notes: null, period: null, place: null, community: null })).status).toBe(400);
+    // Tags are not the contributor's to edit (24.12.2026): a body carrying them is refused whole.
+    for (const tags of [['New tag'], [], null]) expect((await patch({ ...EDIT, tags })).status).toBe(400);
+    expect((await patch({ ...EDIT, contributor_keywords: ['x'] })).status).toBe(400);
+    expect((await patch({ ...EDIT, keywords: ['x'] })).status).toBe(400);
     expect((await patch({ mode: 'deleteRequest', note: '   ' })).status).toBe(400);
     expect((await patch({ mode: 'replaceFile' })).status).toBe(400);
     expect(m.update).not.toHaveBeenCalled();

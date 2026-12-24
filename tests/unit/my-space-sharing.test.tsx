@@ -315,11 +315,13 @@ describe('My shared links', () => {
     expect(within(section).getByText('Revoked')).toBeTruthy();
     expect(within(section).getAllByText(/Created 20 Dec 2026/)).toHaveLength(2);
     expect(within(section).getByText(/revoked 22 Dec 2026/)).toBeTruthy();
-    // A revoked link offers nothing to do.
+    // A deactivated link cannot be copied or opened; it can be renewed or deleted for good.
     expect(within(section).queryByRole('button', { name: 'Copy link: Old album' })).toBeNull();
+    expect(within(section).getByRole('button', { name: 'Renew link: Old album' })).toBeTruthy();
+    expect(within(section).getByRole('button', { name: 'Delete permanently: Old album' })).toBeTruthy();
   });
 
-  it('copy (visible and announced), open preview in a new tab, and revoke with confirmation — updated at once', async () => {
+  it('copy (visible and announced), open preview in a new tab, and Remove → Deactivate — kept in the list, renewable, updated at once', async () => {
     show({ links });
     const name = 'Items tagged Wedding, Bombay';
     fireEvent.click(screen.getByRole('button', { name: `Copy link: ${name}` }));
@@ -331,14 +333,86 @@ describe('My shared links', () => {
     expect(preview.getAttribute('target')).toBe('_blank');
     expect(preview.getAttribute('rel')).toContain('noopener');
 
-    fireEvent.click(screen.getByRole('button', { name: `Revoke link: ${name}` }));
-    const confirm = screen.getByRole('alertdialog', { name: 'Revoke this link?' });
+    fireEvent.click(screen.getByRole('button', { name: `Remove link: ${name}` }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Remove this link?' });
+    const choices = within(confirm).getByRole('group', { name: 'How to remove the link' });
+    const [deactivate, forever] = within(choices).getAllByRole('button');
+    expect(deactivate).toHaveAccessibleName('Deactivate (keep in the list, renewable)');
+    expect(deactivate).toHaveAccessibleDescription(en['myshare.links.deactivateHint']);
+    expect(forever).toHaveAccessibleName('Delete permanently');
+    expect(forever).toHaveAccessibleDescription(en['myshare.links.deleteHint']);
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { revoked: true } }), { status: 200 }));
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Revoke link' }));
+    fireEvent.click(deactivate);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(fetchMock).toHaveBeenCalledWith('/api/my-shares/l1', expect.objectContaining({ method: 'DELETE' }));
+    expect(fetchMock.mock.calls[0][0]).not.toContain('permanent');
     expect(screen.getAllByText('Revoked')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: `Revoke link: ${name}` })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Remove link: ${name}` })).toBeNull();
+    expect(screen.getByRole('button', { name: `Renew link: ${name}` })).toBeTruthy();
+    expect(document.querySelector('[data-link-card="revoked"] [data-preview-strip]')).toBeNull();
+    expect(screen.getByText(`Deactivated: ${name}. You can renew it from the list.`)).toBeTruthy();
+  });
+
+  it('Remove → Delete permanently: the link leaves the list at once', async () => {
+    show({ links });
+    const name = 'Items tagged Wedding, Bombay';
+    fireEvent.click(screen.getByRole('button', { name: `Remove link: ${name}` }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { deleted: true } }), { status: 200 }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(fetchMock).toHaveBeenCalledWith('/api/my-shares/l1?permanent=true', expect.objectContaining({ method: 'DELETE' }));
+    expect(screen.queryByRole('heading', { name })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Old album' })).toBeTruthy();
+    expect(screen.getByText(`Deleted permanently: ${name}`)).toBeTruthy();
+  });
+
+  it('a deactivated link: Renew brings it back with its pictures; Delete permanently asks once, then it is gone', async () => {
+    show({ links });
+    const renewed = { ...links[1], revokedAt: null, previews: [{ kind: 'image', thumb: '/api/files/f1?thumb' }] };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: renewed }), { status: 200 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Renew link: Old album' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link: Old album' })).toBeTruthy());
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/my-shares/l2', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ action: 'renew' }) }));
+    expect(screen.queryAllByText('Revoked')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-link-card="active"] [data-preview-strip] img')).toHaveLength(1);
+    expect(screen.getByText('Renewed: Old album. The link works again at the same address.')).toBeTruthy();
+
+    // Deactivate it again, then delete it from its card.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove link: Old album' }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { revoked: true } }), { status: 200 }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Deactivate (keep in the list, renewable)' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete permanently: Old album' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently: Old album' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Delete this link permanently?' });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { deleted: true } }), { status: 200 }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Old album' })).toBeNull());
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/my-shares/l2?permanent=true', expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('a blocked account sees no Renew; a refused renewal is announced on its card; Escape closes the dialog', async () => {
+    show({ links, canShare: false, sharingBlocked: true });
+    expect(screen.queryByRole('button', { name: 'Renew link: Old album' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete permanently: Old album' })).toBeTruthy();
+    cleanup();
+    show({ links });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: { message: en['share.err.blocked'] } }), { status: 403 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Renew link: Old album' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(en['share.err.blocked']);
+    expect(screen.getAllByText('Revoked')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove link: Items tagged Wedding, Bombay' }));
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('in Hebrew: "הסר קישור", "הסרה חלקית (ביטול זמני)", "מחיקה לצמיתות", "חדש קישור", "מחק לצמיתות"', () => {
+    show({ links }, ITEMS, HE, false);
+    fireEvent.click(screen.getByRole('button', { name: 'הסר קישור: Items tagged Wedding, Bombay'.replace('Items tagged Wedding, Bombay', 'פריטים עם התגיות Wedding, Bombay') }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByRole('button', { name: 'הסרה חלקית (ביטול זמני)' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'מחיקה לצמיתות' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'חדש קישור: Old album' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'מחק לצמיתות: Old album' })).toBeTruthy();
   });
 
   it('when the clipboard refuses, it says how to copy instead', async () => {

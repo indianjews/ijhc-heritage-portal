@@ -6,11 +6,12 @@ import type { Community } from '@/lib/types';
  * What a contributor may do to their own item while it is still pending
  * (0052, "My Personal Space"). Two separate things, never mixed in one call:
  *
- *  - `edit`: the words they gave it — title, notes, period, place, community
- *    and their own tag suggestions (kept as proposals, `contributor_keywords`,
- *    as at upload: only experts add vocabulary terms). The category is the
- *    expert's cataloguing decision and stays theirs. Files, status and
- *    attribution are not in the schema at all: `.strict()` refuses any other key.
+ *  - `edit`: the words they gave it — title, notes, period, place and
+ *    community. Not tags (24.12.2026): the tags and tag suggestions already
+ *    on the item are left exactly as they are, and a body that sends `tags`
+ *    is refused. The category is the expert's cataloguing decision and stays
+ *    theirs. Files, status and attribution are not in the schema at all:
+ *    `.strict()` refuses any other key.
  *  - `deleteRequest` / `cancelDeleteRequest`: a critical note to the expert
  *    asking for the item to be removed, with the reason. Nothing is deleted
  *    by the contributor; the expert decides.
@@ -25,7 +26,6 @@ export const MyItemPatch = z.discriminatedUnion('mode', [
     period: text(80).nullable(),
     place: text(200).nullable(),
     community: z.enum(COMMUNITY_ORDER as [Community, ...Community[]]).nullable(),
-    tags: z.array(z.string().trim().min(1).max(80)).max(30),
   }).strict(),
   z.object({ mode: z.literal('deleteRequest'), note: z.string().trim().min(1).max(2000) }).strict(),
   z.object({ mode: z.literal('cancelDeleteRequest') }).strict(),

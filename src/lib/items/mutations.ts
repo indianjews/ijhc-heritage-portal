@@ -142,7 +142,8 @@ export async function updateMyPendingItem(itemId: string, ownerId: string, body:
   const changes = body.mode === 'edit'
     ? {
       title: body.title, contributor_description: body.notes || null, period: body.period || null,
-      origin_place: body.place || null, community: body.community, contributor_keywords: [...new Set(body.tags)],
+      // Never keywords or contributor_keywords: tags stay as they are (24.12.2026).
+      origin_place: body.place || null, community: body.community,
     }
     : body.mode === 'deleteRequest'
       ? { contributor_delete_requested: true, contributor_delete_note: body.note, contributor_delete_requested_at: new Date().toISOString() }

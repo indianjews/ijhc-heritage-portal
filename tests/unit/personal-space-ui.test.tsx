@@ -147,13 +147,17 @@ describe('My Personal Space', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByLabelText(/file/i)).toBeNull();
     expect(within(dialog).getByText(t('my.noFiles'))).toBeInTheDocument();
+    // No tag controls at all: no tag field, no add or remove buttons.
+    expect(within(dialog).queryAllByRole('group').map((g) => g.textContent)).not.toEqual(expect.arrayContaining([expect.stringMatching(/tag/i)]));
+    expect(within(dialog).queryAllByRole('textbox').map((box) => box.getAttribute('id') ?? '')).not.toEqual(expect.arrayContaining([expect.stringMatching(/-tag$/)]));
+    expect(within(dialog).queryAllByRole('button').map((b) => b.textContent ?? '')).not.toEqual(expect.arrayContaining([expect.stringMatching(/tag/i)]));
     fireEvent.change(within(dialog).getByRole('textbox', { name: t('my.field.title') }), { target: { value: 'Wedding album, 1954' } });
     fireEvent.change(within(dialog).getByRole('textbox', { name: t('my.field.place') }), { target: { value: 'Bombay' } });
     fireEvent.change(within(dialog).getByRole('combobox', { name: t('my.field.community') }), { target: { value: 'bene_israel' } });
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: t('my.saveEdit') })); });
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/my-items/regular');
-    expect(JSON.parse(init.body as string)).toEqual({ mode: 'edit', title: 'Wedding album, 1954', notes: null, period: null, place: 'Bombay', community: 'bene_israel', tags: ['Wedding'] });
+    expect(JSON.parse(init.body as string)).toEqual({ mode: 'edit', title: 'Wedding album, 1954', notes: null, period: null, place: 'Bombay', community: 'bene_israel' });
     expect(await within(dialog).findByText(t('my.saved'))).toHaveAttribute('role', 'status');
     expect(m.refresh).toHaveBeenCalled();
 

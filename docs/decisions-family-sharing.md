@@ -46,7 +46,11 @@ misuses it, or grant a donor temporary or permanent pending-item sharing.
 - My Space offers only what the server would show: an item that a link would
   leave out (pending without the permission, not public, declined) cannot be
   chosen, and the tags dialog counts with the server's own rules.
-- Blocking does not delete links; unblocking brings back those not revoked.
-  Revoking is permanent.
+- Blocking does not delete links; unblocking brings back those not deactivated.
+- An owner removes a link in one of two ways (24.12.2026): **deactivate** —
+  the address stops at once, the link stays in their list without pictures,
+  and they can **renew** it at the same address (never while an administrator
+  has blocked their sharing) — or **delete permanently**, which deletes the row
+  and its items so the address can never work again.
 - There is no separate admin audit table: who changed an account's sharing last,
   and when, is kept on the account (`sharing_updated_by`, `sharing_updated_at`).

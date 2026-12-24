@@ -526,8 +526,8 @@ batches keep their saved names.
 - **My Space** (`/my-space`): any signed-in account sees what belongs to it,
   `coalesce(attributed_user_id, uploaded_by)`: its own uploads, and Collection
   Uploads an expert attributed to it. Pending items can be edited (words only:
-  title, notes, period, place, community, tag suggestions; never files, status,
-  category or attribution) or flagged for deletion with a note, through
+  title, notes, period, place, community; never tags, files, status, category
+  or attribution — the item's tags stay as they are) or flagged for deletion with a note, through
   `PATCH /api/my-items/[id]`.
 - **Attribution**: experts pick the account in the Collection Upload form (all
   three paths: local, Drive, Advanced Upload), or change it later on
@@ -590,7 +590,12 @@ from public.profiles group by 1 order by 2 desc;
   made in My Space (`/my-space`, PR #36): "Share" on an item, the selection
   basket ("Share selected (N)", kept across filters, up to 200), or "Share by
   tags" (AND by default, OR from two tags, with a live count). "My shared
-  links" lists them with Copy link, Open preview and Revoke.
+  links" lists them with Copy link, Open preview and "Remove link", which offers
+  **Deactivate** (the address stops at once; the link stays listed, without
+  pictures, and "Renew link" brings it back at the same address — not while the
+  account is blocked) or **Delete permanently** (the row and its items are
+  deleted; the address never works again; it leaves the list). A deactivated
+  link can also be deleted permanently from its card.
 - **Administrators** (`/manage/accounts` → "Manage sharing" on every account, waiting contributors included):
   block or unblock sharing (blocking switches every link off at once; with
   active links it asks, and can also revoke them for good), and set the

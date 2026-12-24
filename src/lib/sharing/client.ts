@@ -57,8 +57,19 @@ export function createShare(body: CreateShareRequest | Record<string, unknown>, 
   return call<MyShareLink & { hiddenNow?: number }>('/api/my-shares', { method: 'POST', body: JSON.stringify(body) }, fallback);
 }
 
+/** Deactivate: stops the link at once; it stays listed and can be renewed. */
 export function revokeShare(id: string, fallback: string) {
   return call<{ revoked: true }>(`/api/my-shares/${id}`, { method: 'DELETE' }, fallback);
+}
+
+/** Renew a deactivated link (same address); answers the link with its previews. */
+export function renewShare(id: string, fallback: string) {
+  return call<MyShareLink>(`/api/my-shares/${id}`, { method: 'PATCH', body: JSON.stringify({ action: 'renew' }) }, fallback);
+}
+
+/** Delete for good: gone from the list, the address never works again. */
+export function deleteShare(id: string, fallback: string) {
+  return call<{ deleted: true }>(`/api/my-shares/${id}?permanent=true`, { method: 'DELETE' }, fallback);
 }
 
 /** The address to give the family: this site's origin and the link's path. */

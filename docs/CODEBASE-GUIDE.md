@@ -233,7 +233,9 @@ src/components/               presentational components; data arrives as props
                               "Share selected (N)"); share-dialog.tsx (single /
                               selection / tags: title, what the family will see, tag chips + AND/OR from 2 tags +
                               live count, POST /api/my-shares, then URL + Copy + Open); my-shared-links.tsx (list,
-                              Copy / Open preview / Revoke with an alertdialog → DELETE /api/my-shares/[id]; wide cards, one header
+                              Copy / Open preview / "Remove link" → alertdialog with two choices: Deactivate (DELETE) or Delete
+                              permanently (DELETE ?permanent=true); a deactivated card: Renew (PATCH; hidden when blocked) and
+                              Delete permanently (confirmed); wide cards, one header
                               row, up to 4 overlapping darkening previews + OpenEnvelope SVG; revoked: no pictures);
                               my-item-editor.tsx (dialog: (A) words, (B) crimson deletion request; PATCH
                               /api/my-items/[id], 409 explained)
@@ -407,11 +409,12 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 |---|---|---|
 | `POST /api/uploads/sign` | signed upload URL into the private `heritage` bucket; for a **signed-in** uploader, also a non-blocking "you already uploaded this" hint, matched by SHA-256 against their **own** records only (`items.uploaded_by`); anonymous uploads are never checked against the archive, and nobody is told someone else sent the same file (archival decision 25.11.2026: a second copy brings new context). Same-file-twice-in-one-upload is found in the browser. Experts' archive-wide duplicates in /review are unchanged (`src/lib/files/duplicate-hint.ts`). Rate limit (`src/lib/files/sign-limit.ts`): 12 a minute per IP for anonymous and pending callers; 300 per 10 minutes per person for experts, administrators and pending accounts inside an archive-upload window; a 429 carries `Retry-After`, which every upload screen waits out by itself (`src/lib/files/request-signature.ts`) | public, validated, size/type limited |
 | `GET /api/users/search?q=` | registered accounts by name or e-mail (≥ 2 characters, ≤ 10, `id`/`name`/`email` only) for the attribution picker (0052) | experts and admins: 401 signed out, 403 others |
-| `PATCH /api/my-items/[id]` | the owner's pending item: `edit` (title, notes, period, place, community, tag suggestions), `deleteRequest {note}`, `cancelDeleteRequest`; anything else in the body is 400 | owner (`coalesce(attributed_user_id, uploaded_by)`): 401/403/404; 409 once reviewed (checked again in the UPDATE) |
+| `PATCH /api/my-items/[id]` | the owner's pending item: `edit` (title, notes, period, place, community — never tags: a body with `tags` is 400 and the item's tags are never written), `deleteRequest {note}`, `cancelDeleteRequest`; anything else in the body is 400 | owner (`coalesce(attributed_user_id, uploaded_by)`): 401/403/404; 409 once reviewed (checked again in the UPDATE) |
 | `PATCH /api/my-space/banner` `{image: null \| 'none' \| file \| 'item:<uuid>'}` | the caller's own My Space banner (0054, 0055); a file in `public/images/` now, or a published archive item with a picture | signed in (401); path-like or unknown 400; before 0054 (or 0055 for an item) 503 |
 | `GET /api/my-space/banner-images?q=` | published archive photographs for the banner picker (≥ 2 characters, ≤ 24, `private, no-store`) | signed in (401) |
 | `GET /api/my-shares` / `POST /api/my-shares` `{mode: single\|selection\|tags, …}` | the caller's sharing capability and links; a new link (every item theirs: 404/403; only pending items without the permission: 403 `unapproved_needs_permission`) | signed in (401); creating: any registered account not blocked (403 `sharing_blocked`) |
-| `DELETE /api/my-shares/[id]` | revoke one's own link at once | signed in; 404 unknown, 403 not theirs |
+| `DELETE /api/my-shares/[id]` | deactivate one's own link at once (`revoked_at`; stays listed, no previews, renewable); `?permanent=true` deletes it for good (row + items, active or deactivated) | signed in; 404 unknown, 403 not theirs |
+| `PATCH /api/my-shares/[id]` `{action: 'renew'}` | renew one's own deactivated link (same token); answers the link with its live previews | signed in; 403 `sharing_blocked` when blocked; 404 unknown, 403 not theirs |
 | `GET /api/shares/[token]/files/[fileId]` | 302 to a 2-minute signed URL (`?rendition` = the preview), after resolving the link again | anyone with the token; every refusal the same 404, `no-store`, `noindex` |
 | `PATCH /api/archive-batches/[id]/attribution` / `PATCH /api/items/[id]/attribution` `{attributedUserId \| null}` | who a batch and all its items, or one item, belong to; null clears (0052) | experts and admins; an item under `canEditRecord`; unknown account 422 |
 | `POST /api/analyze` | Gemini reading (counts against the daily quota) | public, rate limited |

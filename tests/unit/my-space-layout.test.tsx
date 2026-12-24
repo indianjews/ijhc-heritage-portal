@@ -329,7 +329,7 @@ describe('the selection frame and its jump tab', () => {
 
 describe('My shared links cards', () => {
   const previews = (n: number): SharePreview[] => Array.from({ length: n }, (_, i) => ({ kind: i === 2 ? 'audio' : 'image', thumb: i === 2 ? null : `/api/files/f${i}?thumb` }));
-  const showLinks = (links: MyShareLink[]) => render(<MySharedLinks links={links} available onRevoked={vi.fn()} />);
+  const showLinks = (links: MyShareLink[]) => render(<MySharedLinks links={links} available onRevoked={vi.fn()} onRenewed={vi.fn()} onDeleted={vi.fn()} />);
 
   it('an active link: one header row, then up to four overlapping, progressively darker items and an open envelope fifth', () => {
     const { container } = showLinks([link({ previews: previews(4) })]);
@@ -339,7 +339,7 @@ describe('My shared links cards', () => {
     expect(header.textContent).toContain('6 selected items');
     expect(header.textContent).toContain('Created 20 Dec 2026');
     expect(header.textContent).toContain('Active');
-    for (const name of ['Copy link: For the cousins', 'Revoke link: For the cousins']) expect(within(header as HTMLElement).getByRole('button', { name })).toBeTruthy();
+    for (const name of ['Copy link: For the cousins', 'Remove link: For the cousins']) expect(within(header as HTMLElement).getByRole('button', { name })).toBeTruthy();
     expect(within(header as HTMLElement).getByRole('link', { name: /Open preview: For the cousins/ })).toBeTruthy();
     expect(header.className).toMatch(/lg:flex-nowrap/);
 
