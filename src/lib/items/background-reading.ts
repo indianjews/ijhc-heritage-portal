@@ -1,4 +1,6 @@
 import 'server-only';
+import { EMPTY_RELEVANCE, relevanceColumns } from '@/lib/ai/relevance';
+import { isMigrationMissing } from '@/lib/batches/errors';
 import { RUN_DEADLINE_MS } from './ai-queue-policy';
 import { isSpendCapReached } from '@/lib/ai/spend';
 import { QUEUE_AUTO_RETRIES, isTransientAiError } from '@/lib/ai/model-errors';
@@ -114,9 +116,7 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
       const derived = mediaFacetFrom(mimeType);
       const fields = derived ? [...analysis.fields, derived] : analysis.fields;
 
-      let completion = admin
-        .from('ai_analyses')
-        .update({
+      const values = {
           provider: analysis.provider,
           model: analysis.model,
           status: 'succeeded',
@@ -135,11 +135,20 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
           off_topic: analysis.offTopic,
           off_topic_reason: analysis.offTopicReason,
           raw: analysis.raw,
-        }, { count: 'exact' })
-        .eq('item_id', job.itemId)
-        .eq('file_id', file.fileId);
-      if (file.analysisId) completion = completion.eq('id', file.analysisId).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);
-      const { error: completionError, count: completed } = await completion;
+        };
+      // The relevance score (0057), refreshed with every reading — and none
+      // left over from an older one when this reading gave none.
+      const relevance = analysis.relevance ? relevanceColumns(analysis.relevance) : EMPTY_RELEVANCE;
+      const complete = (row: Record<string, unknown>) => {
+        let query = admin.from('ai_analyses').update(row, { count: 'exact' })
+          .eq('item_id', job.itemId)
+          .eq('file_id', file.fileId);
+        if (file.analysisId) query = query.eq('id', file.analysisId).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);
+        return query;
+      };
+      let { error: completionError, count: completed } = await complete({ ...values, ...relevance });
+      // Before 0057: the reading is saved without its score.
+      if (completionError && isMigrationMissing(completionError)) ({ error: completionError, count: completed } = await complete(values));
       if (completionError) throw completionError;
       // A newer lease owns this reading now: do not append stale field
       // suggestions or vocabulary proposals after our guarded update lost.

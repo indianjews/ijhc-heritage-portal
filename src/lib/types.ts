@@ -164,6 +164,12 @@ export interface AiAnalysis {
    */
   off_topic: boolean;
   off_topic_reason: string | null;
+  /** The relevance score (0057): advisory, reviewers only (RLS). Absent before 0057, null on older readings. */
+  ai_relevance_score?: number | null;
+  ai_relevance_decision?: 'ACCEPT' | 'REVIEW' | 'REJECT' | null;
+  ai_relevance_community?: string | null;
+  ai_relevance_reason?: string | null;
+  ai_relevance_reason_he?: string | null;
   /** Which file this analysis looked at. Null on rows predating multi-file records. */
   file_id: string | null;
   raw: unknown;

@@ -203,6 +203,9 @@ src/components/               presentational components; data arrives as props
                               tag and attribution pickers, staging tags, find & replace). No `dir` while empty, so the
                               placeholder and caret follow the page (right in Hebrew); `dir="auto"` once typed;
                               `text-start rtl:text-right`; never text-left/pl-/pr-. The label guard checks its call sites
+  relevance-indicator.tsx     RelevanceStrip (on /review cards: score · band with icon, community, reason in the
+                              reader's language; nothing without a score) and RelevanceAssessment (/review/[id],
+                              advisory card). Band colours ≥ 7.9:1; the Hebrew reason when `review6.reasonLang` is he
   review-decision-buttons.tsx  ApproveButton (text; `compact` on cards), BinIconButton (RecycleBinIcon: a bin with
                               recycling arrows, drawn here — lucide has none) and RejectIconButton (icon-only, 44px),
                               DecisionDialog (role=dialog naming the item; Cancel focused, Escape closes) — shared
@@ -383,6 +386,12 @@ src/lib/
                               QUEUE_AUTO_RETRIES (2): the queue requeues transient failures (background-reading.ts)
   ai/duplicate-merge.ts       compareTexts (one structured call) and enrichFromWeb (Search grounding; sources
                               from the grounding record); both through meteredClient
+  ai/relevance.ts             the relevance score (0057), pure: RELEVANCE_RUBRIC (in buildInstructions), the
+                              optional `relevance` schema fragment of the SAME reading (no extra call),
+                              normalizeRelevance (clamp 0–100, decision = band of the score, community of 6 or
+                              None, reasons ≤ 120; missing/malformed → null + warning), columns, relevanceOf, filter
+  ai/relevance-seal.ts        server-only: the live reading's score crosses the contributor's browser only as an
+                              AES-256-GCM seal bound to the file path (24 h); /api/items opens it, ignores anything else
   batches/                    archive batches (0044): queries.ts (upload-status reads, as the expert),
                               mutations.ts (create = service role; update = expert session), progress.ts
   items/ai-queue-plan.ts      which queued readings a run tries: batch windows + fair round-robin (pure)
@@ -403,7 +412,7 @@ docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisi
 |---|---|---|
 | `items` | the record. `archive_batch_id` (0044) = the archive batch it came in; `status` pending/accepted/rejected/shadow_gallery; `category` (NULL = not catalogued → never public); `deleted_at` = in the bin; `reviewed_by`, `uploaded_by`; `collector_name`, `collector_credit_required`. `attributed_user_id` (0052) = the account it was uploaded for (owner = `coalesce(attributed_user_id, uploaded_by)`); `contributor_delete_requested`/`_note`/`_requested_at` = the owner's deletion request on a pending item, cleared by trigger when the item is decided | public reads accepted+public+not binned+catalogued; experts write via policies (0036 rule for accepted rows) |
 | `item_files` | files of an item; `checksum` = SHA-256; `backed_up_at` = when the Drive backup copied the bytes (NULL = not yet; 0040); `thumbnail_path` = a browser-made poster of a video/PDF under `thumbnails/` (0056; CHECK on the path) | via items |
-| `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease) | experts only |
+| `ai_analyses` | the machine reading per file; `status` succeeded/failed/pending/queued (`queued` = bulk upload, read at quiet hours; 0041); `retry_count`, `last_retry_at` (also the queue's claim lease); `ai_relevance_score`/`_decision`/`_community`/`_reason`/`_reason_he` (0057: the advisory relevance score from the same reading; decision always the score's band) | experts only |
 | `item_fields` | catalogue values, `source` contributor/ai/expert | experts write (0036) |
 | `keywords`, `keyword_translations`, `keyword_candidates` (`source` ai/contributor, `item_id`) | vocabulary; `preferred_id` makes a row a variant (spelling) of another (0021) | public reads keywords; experts add, place (`branch_key`) and merge/split (`preferred_id`) — only those two columns (0047); merging goes through `merge_keyword()`, which moves every record's spelling in one transaction (published ones too) and logs an `edited` event each; **delete is administrators only**; experts judge candidates |
 | `families`, `item_families`, `contributors`, `item_contributors` | people | contributors are experts-only |
@@ -509,6 +518,7 @@ npm run test:e2e          # Playwright permission suite (needs test accounts)
 - The review queue is oldest-first, with items whose AI reading failed or is still running placed after the readable ones.
 - Queue cards (24.12.2026, second pass): the summary frame (ochre edge) gets "Show all / Show less" only when the clamp really hides text (measured, re-measured on resize); the source is its own frame (deep-blue edge, "Source", a dash read as "Not recorded" when empty) in both views; the three decisions are a column at the card's writing end. Third pass (proportions): the rail reads top to bottom Select → Reject → recycle bin → Approve (tab order the same); "Select" is a 44×44 checkbox named "Select: <title>" in the rail's top corner (top-left in Hebrew, top-right in English); the summary clamps to two lines in both views; list cards are a CSS grid — on phones the picture sits above the words and the rail runs down the whole end side, from `sm` one row (picture | words | rail). Fourth pass (image first): from `sm` the list's picture has its own track (`15rem`/`18rem`/`20rem` at sm/md/lg, 4:3) and the words `minmax(0,1fr)`, with the list capped at `max-w-4xl` — measured at 1280 px: picture 320×240, words 448 px (was 144 px vs 780 px); the rail spans the card (`self-stretch justify-between`): Select at the top, the decisions at the bottom.
 - Search boxes and `dir`: an empty `dir="auto"` input resolves to left-to-right, which put Hebrew placeholders on the left. `SearchInput` leaves `dir` off until there is text. `/manage/problems`' lookup box stays `dir="ltr"` (it takes codes).
+- AI relevance (0057, PR #49): each /review card shows the reading's relevance strip, and the filter bar has "AI relevance" (All / Suitable 70+ / Needs check 40–69 / Low relevance 0–39 / Not assessed yet). `listReviewQueue` reads the columns and retries without them before 0057. Advisory only; it decides nothing (`docs/decisions-relevance.md`).
 - Deciding from a queue card (24.12.2026): Approve opens the one-item approval table (category confirmed, never a card whose contributor asked for deletion); the red X and the bin icon open a dialog first. Reject from a card goes to `POST /api/items/[id]/reject`, which rejects the record **as stored** (the card never sends a record, so nothing it did not show can be rewritten or dropped).
 - A comment appears immediately; a correction never changes the live record until an expert accepts it.
 - Screenshots cannot be blocked on the web. Public media (`/`, `/portal`, `/portal/*`) only blocks right-click, drag, selection and the players' download buttons.

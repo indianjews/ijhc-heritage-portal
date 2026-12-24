@@ -1,3 +1,4 @@
+import { normalizeRelevance, relevanceSchemaFragment } from '@/lib/ai/relevance';
 import { createPartFromUri, FileState, GoogleGenAI, Type, type Part } from '@google/genai';
 import { meteredClient } from '@/lib/ai/spend';
 import { EmptyModelResponse, describeTokens, emptyResponseDetails } from './model-errors';
@@ -98,6 +99,8 @@ function responseSchema(allowed: string[]) {
       description:
         'Only when belongsToArchive is false. One clause naming what places it elsewhere.',
     },
+    // 0057: the relevance score, in this same reading (no extra call). Not required: a reading without it is still a reading.
+    relevance: relevanceSchemaFragment(Type),
     fields: {
       type: Type.ARRAY,
       description:
@@ -634,6 +637,12 @@ export function createGeminiProvider(): AIProvider {
        */
       const offTopic = parsed.belongsToArchive === false;
 
+      // Advisory, for reviewers (0057): normalised, and kept out of `raw` so it
+      // travels only where it is meant to. Missing or malformed: null, logged.
+      const relevance = normalizeRelevance(parsed.relevance);
+      const { relevance: _modelRelevance, ...answer } = parsed;
+      void _modelRelevance;
+
       return {
         provider: 'gemini',
         // The model that actually answered, not the one that was asked first.
@@ -681,9 +690,10 @@ export function createGeminiProvider(): AIProvider {
         // was the part most likely to describe a field it had not returned.
         reasoning: reasoningFrom(fields),
         evidence: ledgerFrom(fields),
+        relevance,
         // The sources ride in the stored answer, beside the background they
         // belong to — that is where the workbench reads both from.
-        raw: { ...parsed, backgroundSources },
+        raw: { ...answer, backgroundSources },
       };
     },
   };

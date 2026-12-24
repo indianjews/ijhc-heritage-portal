@@ -97,6 +97,8 @@ interface Analysed {
   duplicate?: DuplicateHint;
   /** A poster the browser drew for a video or PDF (0056), or null. Best effort. */
   thumbnail?: ThumbnailClaim | null;
+  /** The reading's relevance score for reviewers (0057), sealed by the server: opaque here, passed back as is. */
+  relevanceSeal?: string | null;
 }
 
 type Grouping = 'one' | 'separate';
@@ -516,6 +518,7 @@ export function UploadFlow({
       previewUrl: read.data.previewUrl ?? null,
       analysis: read.data.analysis,
       analysisError: read.data.error ?? null,
+      relevanceSeal: typeof read.data.relevanceSeal === 'string' ? read.data.relevanceSeal : null,
     };
   }
 
@@ -794,6 +797,7 @@ export function UploadFlow({
               durationMs: entry.durationMs,
               previewPath: entry.previewPath,
               thumbnail: entry.thumbnail ?? undefined,
+              relevanceSeal: entry.relevanceSeal ?? undefined,
               analysis: entry.analysis,
               analysisError: entry.analysisError,
               analysisPending: entry.pending === true,
@@ -936,6 +940,7 @@ export function UploadFlow({
               durationMs: entry.durationMs,
               previewPath: entry.previewPath,
               thumbnail: entry.thumbnail ?? undefined,
+              relevanceSeal: entry.relevanceSeal ?? undefined,
               analysis: entry.analysis,
               analysisError: entry.analysisError,
               corrected: correctionOf(entry.analysis, drafts[entry.id]?.reading),
