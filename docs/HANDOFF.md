@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #51)
 ## Current status
 
 - **`master`:** PRs #18–#50 are merged. The next PR (`features/workbench-panes`: the Advanced Upload
-  workbench's three panes upgraded; no migration) is not opened yet.
+  workbench's three panes upgraded; no migration) is open as PR #51.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -43,7 +43,7 @@ Updated: 24.12.2026 (PR #51)
 
 ## Last 5 PRs
 
-- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags** *(not opened yet)*
+- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags** *(open)*
   - Pane 1: no Move up/down (order means nothing; the engine's `reorder` op stays). Arrow keys on a row (never in
     a field): ↓ next, ↑ previous but not out of a folder from its first item, toward the folder (→ rtl / ← ltr)
     closes it and returns to it, away on a folder opens it and goes to its first item; each move selects and
