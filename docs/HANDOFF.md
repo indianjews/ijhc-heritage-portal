@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #38)
+Updated: 24.12.2026 (PR #39)
 
 ## Current status
 
-- **`master`:** PRs #18–#37 are merged. PR #38 (`features/polish-typography-archive-bar`:
-  My Space header flow, the Archive bar, Hebrew typography, archive banner photographs) is open.
-- **Latest migration:** `0055_banner_archive_items.sql` (PR #38), after `0054` (PR #37); neither
+- **`master`:** PRs #18–#38 are merged. PR #39 (`features/polish-typography-archive-bar`, on
+  top of #38: Hebrew Rubik + Assistant, calmer search bar, upload buttons) is open.
+- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; PR #39 adds none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -37,7 +37,20 @@ Updated: 24.12.2026 (PR #38)
 
 ## Last 5 PRs
 
-- **PR #38 — Polish: My Space header, Archive bar, Hebrew type, archive banners** *(open)*
+- **PR #39 — Hebrew Rubik + Assistant, calmer search bar, upload buttons in My Space** *(open)*
+  - Hebrew: Rubik (page/section headings, 500) + Assistant (text, labels, numerals, card
+    titles), Hebrew + Latin subsets, only under `html:lang(he)`; Frank Ruhl Libre removed (too
+    heavy on card titles); Heebo back to being the Hebrew fallback on other pages.
+  - My Space search bar: 500 ms decelerating open/close (grid rows, opacity, small vertical
+    offset); none under reduced motion.
+  - "Upload item" (→ `/upload`) for everyone and, for whoever `/archive-upload` admits
+    (`getArchiveUploader`), "Collection upload" beside it; while the search is closed "Your
+    items" shares their row (sm+), and glides below the bar when it opens.
+  - Search across every stored language: My Space's search also matches each item's
+    `item_translations` (title, description, period, place; never transcripts) and its tags'
+    `keyword_translations`; the banner picker's archive search does the same and returns
+    titles in the reader's language. (`/portal` search already did — `searchItemIds`.)
+- **PR #38 — Polish: My Space header, Archive bar, Hebrew type, archive banners**
   - My Space: "Your items" and its count on one row, the gap under the banner halved, the
     search bar moved above it, collapsed and `inert` until the magnifier tab is clicked
     (never on hover), animated open and closed (grid rows 0fr↔1fr; none under reduced motion).
@@ -47,8 +60,8 @@ Updated: 24.12.2026 (PR #38)
     a plain strip now); no more 4-second show on arrival or opening on scroll/wheel/pull;
     hover the tab to reveal (folds 300 ms after leaving), click to open and keep, pin,
     × / Escape to close; inert while folded.
-  - Hebrew: Frank Ruhl Libre (headings, 500–600) + Heebo (text), Hebrew + Latin subsets,
-    only under `html:lang(he)`; no letter-spacing in Hebrew at all; body line-height 1.7.
+  - Hebrew: Frank Ruhl Libre (headings) + Heebo (text) under `html:lang(he)` (replaced in
+    PR #39); no letter-spacing in Hebrew at all; body line-height 1.7.
   - Banner picker: the search icon in its own slot (no overlap, long RTL text fine) with a
     clear button; typing searches every published archive photograph
     (`GET /api/my-space/banner-images`, debounced, ≤ 24); choosing one stores `item:<uuid>`
@@ -112,22 +125,6 @@ Updated: 24.12.2026 (PR #38)
   - `/manage/accounts`: on every account (contributors included), pills and a "Manage sharing" disclosure (block
     with confirmation and optional revoke-all; Off / Temporary 7·30 days·date /
     Permanent) over `PATCH /api/manage/accounts/[id]/sharing` (admin only).
-- **PR #34 — Personal space, attribution, contributor edits (PR 2 of 4)**
-  - `0052`: `attributed_user_id` on items/batches/drafts (owner =
-    `coalesce(attributed_user_id, uploaded_by)`); owner-read RLS on items and their
-    files; `contributor_delete_*` on items, cleared by trigger on the expert's
-    decision; `author_id` on comments/corrections (server-only). Verified on a
-    scratch Postgres 16 (RLS as two contributors, an expert and anon; undo + re-apply).
-  - Attribution: `GET /api/users/search` (experts; id/name/e-mail); the picker in
-    the Collection Upload form and the workbench's Batch details; carried by local
-    upload (from the batch row), the Drive worker and the staging publish; changed
-    later per batch (upload status) or per item (top of `/review/[id]`).
-  - `/my-space` (header link "My Space"): name, counts, own + attributed items,
-    search/status/tag filters, "Uploaded for you"; pending items: words-only edit or
-    a deletion request (`PATCH /api/my-items/[id]`, 403/409/400 rules).
-  - Experts: crimson deletion strip + "Deletion requests (N)" filter in `/review`,
-    banner at the top of `/review/[id]`, bulk approval skips them (client and
-    server). "From item contributor" badge on comments and corrections.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
@@ -203,8 +200,8 @@ Updated: 24.12.2026 (PR #38)
 
 ## Next planned tasks
 
-1. Apply `0053`, `0054` and `0055`, deploy PR #38, check Hebrew pages for the new
-   type (headings Frank Ruhl Libre), try the Archive bar as an expert (hover, click, pin, ×), pick an
+1. Apply `0053`, `0054` and `0055`, deploy PR #39, check Hebrew pages for the new
+   type (headings Rubik, text Assistant), try the Archive bar as an expert (hover, click, pin, ×), pick an
    archive photograph as a banner; and look at `/my-space` in English and
    Hebrew, on a phone and with a keyboard only: the banner (pick each photograph, No
    image, Automatic), the side search tab, the selection frame and jump tab, and the

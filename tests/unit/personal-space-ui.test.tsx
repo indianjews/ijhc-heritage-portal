@@ -25,6 +25,7 @@ const m = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
   review: vi.fn(async () => Response.json({ ok: true, data: { status: 'accepted' } })),
   code: 'en',
+  uploaderWindow: false,
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh, push: vi.fn() }), usePathname: () => m.pathname, redirect: m.redirect }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -41,6 +42,9 @@ vi.mock('@/lib/items/queries', () => ({
   listMyItems: async () => m.items,
   getItemDetail: async () => m.detail,
   readReviewCandidates: async () => [],
+}));
+vi.mock('@/lib/upload/archive-access-server', () => ({
+  getArchiveUploader: async () => (m.profile && ['volunteer', 'admin'].includes(m.profile.role) ? { profile: m.profile, access: 'expert' } : m.profile && m.uploaderWindow ? { profile: m.profile, access: 'window' } : null),
 }));
 vi.mock('@/lib/sharing/server', () => ({ loadMySharing: async () => ({ available: false, canShare: false, sharingBlocked: false, canShareUnapproved: false, unapprovedSharingMode: 'disabled', unapprovedSharingExpiresAt: null, links: [] }) }));
 vi.mock('@/lib/items/review-handler', () => ({ reviewRecord: m.review }));
@@ -69,13 +73,13 @@ const ITEMS = [
   mine({ id: 'flagged', title: 'Wrong photo', contributor_delete_requested: true, contributor_delete_note: 'Not ours' }),
 ];
 
-async function showSpace(catalogue: Record<string, string> = en) {
-  m.profile = { id: ME, role: 'pending', email: 'ruth@example.org', full_name: 'Ruth Levi' };
+async function showSpace(catalogue: Record<string, string> = en, role = 'pending') {
+  m.profile = { id: ME, role, email: 'ruth@example.org', full_name: 'Ruth Levi' };
   m.items = ITEMS;
   return render(<MessagesProvider catalogue={catalogue}>{await MySpacePage()}</MessagesProvider>);
 }
 
-beforeEach(() => { m.profile = null; m.items = []; m.refresh.mockReset(); m.pathname = '/my-space'; m.code = 'en'; m.review.mockClear(); });
+beforeEach(() => { m.profile = null; m.uploaderWindow = false; m.items = []; m.refresh.mockReset(); m.pathname = '/my-space'; m.code = 'en'; m.review.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('My Personal Space', () => {
@@ -103,6 +107,20 @@ describe('My Personal Space', () => {
     // Approved → its archive page; pending → the editor.
     expect(within(cards[1]).getByRole('link', { name: `${t('my.view')}: Ketubah` })).toHaveAttribute('href', '/portal/quick');
     expect(within(cards[0]).getByRole('button', { name: `${t('my.edit')}: Wedding album` })).toHaveClass('min-h-11');
+  });
+
+  it('"Collection upload" only for whoever /archive-upload admits: experts and admins, or a pending account inside its window', async () => {
+    await showSpace();
+    expect(screen.getByRole('link', { name: t('my.uploadItem') })).toHaveAttribute('href', '/upload');
+    expect(screen.queryByRole('link', { name: t('my.collectionUpload') })).toBeNull();
+    cleanup();
+    m.uploaderWindow = true;
+    await showSpace();
+    expect(screen.getByRole('link', { name: t('my.collectionUpload') })).toHaveAttribute('href', '/archive-upload');
+    cleanup();
+    m.uploaderWindow = false;
+    await showSpace(en, 'volunteer');
+    expect(screen.getByRole('link', { name: t('my.collectionUpload') })).toBeInTheDocument();
   });
 
   it('search, status and tag filters, with the count announced', async () => {

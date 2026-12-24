@@ -520,7 +520,16 @@ export interface MyItem {
   file: ItemFile | null;
   /** Uploaded for this person by an expert (a Collection Upload attributed to them). */
   uploadedForYou: boolean;
+  /**
+   * Every stored translation of its title, description, period and place, and
+   * of its tags (keyword_translations): what My Space's search also matches,
+   * so a Hebrew word finds an item titled in English and the other way round.
+   */
+  searchText?: string[];
 }
+
+/** The item fields whose translations a search may match (never transcripts: those stay private). */
+export const SEARCHABLE_TRANSLATED_FIELDS = ['title', 'description', 'period', 'origin_place'] as const;
 
 /**
  * Everything that belongs to this person: coalesce(attributed_user_id,
@@ -531,20 +540,47 @@ export interface MyItem {
 export async function listMyItems(ownerId: string): Promise<MyItem[]> {
   const db = await createServerSupabase();
   const rows = await readPages((from, to) => db.from('items')
-    .select('id, title, status, access, category, keywords, contributor_keywords, period, origin_place, community, contributor_description, created_at, reviewed_at, uploaded_by, attributed_user_id, contributor_delete_requested, contributor_delete_note, contributor_delete_requested_at, item_files(*)')
+    .select('id, title, status, access, category, keywords, contributor_keywords, period, origin_place, community, contributor_description, created_at, reviewed_at, uploaded_by, attributed_user_id, contributor_delete_requested, contributor_delete_note, contributor_delete_requested_at, item_files(*), item_translations(field, value)')
     .or(`attributed_user_id.eq.${ownerId},and(attributed_user_id.is.null,uploaded_by.eq.${ownerId})`)
     .is('deleted_at', null)
     .order('created_at', { ascending: false }).order('id').range(from, to));
-  return (rows ?? []).map(({ item_files, ...row }) => {
+  // Tag labels in every language, read once for all the person's tags.
+  const tagLabels = await readTagTranslations([...new Set((rows ?? []).flatMap((row) => [
+    ...((row as { keywords?: string[] }).keywords ?? []), ...((row as { contributor_keywords?: string[] }).contributor_keywords ?? []),
+  ]))]);
+  return (rows ?? []).map(({ item_files, item_translations, ...row }) => {
     const item = row as unknown as Omit<MyItem, 'file' | 'uploadedForYou'>;
+    const translations = ((item_translations ?? []) as { field: string; value: string }[])
+      .filter((entry) => (SEARCHABLE_TRANSLATED_FIELDS as readonly string[]).includes(entry.field)).map((entry) => entry.value);
+    const tags = [...(item.keywords ?? []), ...(item.contributor_keywords ?? [])].flatMap((tag) => tagLabels.get(tag) ?? []);
     return {
       ...item,
       keywords: item.keywords ?? [], contributor_keywords: item.contributor_keywords ?? [],
       contributor_delete_requested: Boolean(item.contributor_delete_requested),
       file: primaryFile(item_files as FileRow[]),
       uploadedForYou: Boolean(item.attributed_user_id && item.uploaded_by !== ownerId),
+      searchText: [...new Set([...translations, ...tags])],
     };
   });
+}
+
+/** Every translated label of these tags (keyword_translations), by tag. Empty on any failure: search just matches less. */
+async function readTagTranslations(terms: string[]): Promise<Map<string, string[]>> {
+  const labels = new Map<string, string[]>();
+  if (!terms.length) return labels;
+  try {
+    const db = await createServerSupabase();
+    for (let at = 0; at < terms.length; at += 100) {
+      const { data, error } = await db.from('keywords').select('term, keyword_translations(label)').in('term', terms.slice(at, at + 100));
+      if (error) throw error;
+      for (const row of (data ?? []) as { term: string; keyword_translations: { label: string }[] | null }[]) {
+        labels.set(row.term, (row.keyword_translations ?? []).map((entry) => entry.label));
+      }
+    }
+  } catch (error) {
+    console.error('[my-space] tag translations', error);
+  }
+  return labels;
 }
 
 /**

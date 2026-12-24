@@ -27,7 +27,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('next/font/google', () => {
   const font = () => ({ variable: 'font', className: 'font' });
-  return { Frank_Ruhl_Libre: font, Heebo: font, IBM_Plex_Mono: font, Inter: font, Noto_Naskh_Arabic: font, Noto_Sans_Devanagari: font, Noto_Sans_Malayalam: font };
+  return { Assistant: font, Heebo: font, IBM_Plex_Mono: font, Inter: font, Noto_Naskh_Arabic: font, Noto_Sans_Devanagari: font, Noto_Sans_Malayalam: font, Rubik: font };
 });
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (name: string) => (name === 'ijhc_ui_preview' && m.cookie !== undefined ? { name, value: m.cookie } : undefined), getAll: () => [] }),

@@ -182,7 +182,59 @@ describe('the header flow above the items', () => {
     const section = header.closest('section')!;
     expect(section.className).toMatch(/\bmt-5\b/);
     expect(wrap().compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(section.firstElementChild!.contains(wrap())).toBe(true);
+    // Upload row first, then the (collapsed) search bar, then "Your items".
+    const upload = section.querySelector('[data-upload-row]')!;
+    expect(section.firstElementChild).toBe(upload);
+    expect(upload.compareDocumentPosition(wrap()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('closed: "Your items" rises to share the upload row (sm+), narrow and at the start; open: it glides below the bar — one 500 ms decelerating motion', () => {
+    show();
+    const header = document.querySelector('[data-items-header]') as HTMLElement;
+    const upload = document.querySelector('[data-upload-row]') as HTMLElement;
+    expect(upload.className).toMatch(/justify-end/);
+    expect(header.getAttribute('data-search')).toBe('closed');
+    expect(header.className).toMatch(/sm:-mt-11/);
+    expect(header.className).toMatch(/sm:w-fit/); // never covers the buttons beside it
+    expect(header.className).toMatch(/min-h-11/);
+    fireEvent.click(tab()!);
+    expect(header.getAttribute('data-search')).toBe('open');
+    expect(header.className).not.toMatch(/sm:-mt-11/);
+    expect(header.className).toMatch(/\bmt-0\b/);
+    for (const element of [header, wrap()]) {
+      expect(element.className).toMatch(/duration-500/);
+      expect(element.className).toMatch(/ease-\[cubic-bezier\(0\.22,1,0\.36,1\)\]/);
+      expect(element.className).toMatch(/motion-reduce:transition-none/);
+    }
+    expect(wrap().className).toMatch(/transition-\[grid-template-rows,opacity,translate\]/);
+    expect(wrap().className).toMatch(/translate-y-0/);
+    fireEvent.click(screen.getByRole('button', { name: 'Close search bar' }));
+    expect(wrap().className).toMatch(/-translate-y-2/);
+    expect(header.className).toMatch(/sm:-mt-11/);
+  });
+
+  it('"Upload item" for everyone, a saffron CTA to /upload; "Collection upload" only for whoever may use it', () => {
+    show();
+    const group = screen.getByRole('group', { name: 'Add to the archive' });
+    const upload = within(group).getByRole('link', { name: 'Upload item' });
+    expect(upload.getAttribute('href')).toBe('/upload');
+    expect(upload.className).toMatch(/rd-cta/);
+    expect(upload.className).toMatch(/min-h-11/);
+    expect(within(group).queryByRole('link', { name: 'Collection upload' })).toBeNull();
+    cleanup();
+    render(<MessagesProvider catalogue={en as Record<string, string>}><MySpace items={ITEMS} sharing={sharing()} collectionUpload /></MessagesProvider>);
+    const pair = screen.getByRole('group', { name: 'Add to the archive' });
+    const collection = within(pair).getByRole('link', { name: 'Collection upload' });
+    expect(collection.getAttribute('href')).toBe('/archive-upload');
+    expect(collection.className).toMatch(/min-h-11/);
+    expect(collection.className).toMatch(/border-\[var\(--rd-indigo\)\]/);
+    expect(within(pair).getAllByRole('link').map((a) => a.textContent)).toEqual(['Upload item', 'Collection upload']);
+  });
+
+  it('in Hebrew: "העלאת פריט" and "העלאת אוסף"', () => {
+    render(<MessagesProvider catalogue={HE}><MySpace items={ITEMS} sharing={sharing()} collectionUpload /></MessagesProvider>);
+    expect(screen.getByRole('link', { name: 'העלאת פריט' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'העלאת אוסף' })).toBeTruthy();
   });
 
   it('the open bar is one compact row: the search says what it is inside the box, the tag select by its first option; labels stay for screen readers', () => {
@@ -222,6 +274,23 @@ describe('the header flow above the items', () => {
     fireEvent.click(button);
     expect(bar()).not.toBeNull();
     expect(scrolls).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('searching in every stored language', () => {
+  it('typing Hebrew finds an item titled in English (by its Hebrew translation), and English finds one titled in Hebrew', () => {
+    const items = [
+      mine({ id: 'en', title: 'Silver Hanukkah lamp', searchText: ['חנוכייה מכסף'] }),
+      mine({ id: 'he', title: 'מכתב מסבתא', searchText: ['A letter from grandmother'] }),
+    ];
+    render(<MessagesProvider catalogue={HE}><MySpace items={items} sharing={sharing()} /></MessagesProvider>);
+    fireEvent.click(tab()!);
+    const box = screen.getByRole('searchbox', { name: 'חיפוש בפריטים שלך' });
+    const titles = () => screen.getAllByRole('article').map((a) => within(a).getByRole('heading', { level: 3 }).textContent);
+    fireEvent.change(box, { target: { value: 'חנוכייה' } });
+    expect(titles()).toEqual(['Silver Hanukkah lamp']);
+    fireEvent.change(box, { target: { value: 'grandmother' } });
+    expect(titles()).toEqual(['מכתב מסבתא']);
   });
 });
 

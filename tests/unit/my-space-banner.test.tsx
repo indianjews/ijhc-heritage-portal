@@ -24,9 +24,11 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   answer: { data: [{ id: 'x' }], error: null } as { data: unknown; error: unknown },
   items: [] as Record<string, unknown>[],
+  tables: {} as Record<string, Record<string, unknown>[]>,
+  lang: 'en',
   downloads: [] as string[],
 }));
-vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: (k: MessageKey, v?: Record<string, string | number>) => format(en[k], v), language: { code: 'en' } }) }));
+vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: (k: MessageKey, v?: Record<string, string | number>) => format(en[k], v), language: { code: m.lang } }) }));
 vi.mock('@/lib/supabase/server', () => ({ getCurrentProfile: async () => m.profile }));
 /** Profiles take the banner update; items answer the archive reads; Storage serves a real JPEG to measure. */
 vi.mock('@/lib/supabase/admin', async () => {
@@ -39,7 +41,8 @@ vi.mock('@/lib/supabase/admin', async () => {
         if (table === 'profiles') {
           return { update: (patch: unknown) => { m.update(patch); return { eq: (_c: string, id: string) => ({ select: async () => ({ ...m.answer, _id: id }) }) }; } };
         }
-        let rows = [...m.items];
+        let rows = [...(table === 'items' ? m.items : m.tables[table] ?? [])];
+        const like = (pattern: string) => pattern.replace(/^%|%$/g, '').replace(/\\(.)/g, '$1').toLocaleLowerCase();
         const builder = {
           select: () => builder,
           eq: (col: string, value: unknown) => { rows = rows.filter((r) => r[col] === value); return builder; },
@@ -50,6 +53,9 @@ vi.mock('@/lib/supabase/admin', async () => {
             rows = rows.filter((r) => parts.some(([, col, term]) => String(r[col] ?? '').toLocaleLowerCase().includes(term.replace(/\\(.)/g, '$1').toLocaleLowerCase())));
             return builder;
           },
+          in: (col: string, values: unknown[]) => { rows = rows.filter((r) => values.includes(r[col])); return builder; },
+          ilike: (col: string, pattern: string) => { rows = rows.filter((r) => String(r[col] ?? '').toLocaleLowerCase().includes(like(pattern))); return builder; },
+          overlaps: (col: string, values: string[]) => { rows = rows.filter((r) => values.some((v) => (r[col] as string[] | undefined)?.includes(v))); return builder; },
           contains: (col: string, values: string[]) => { rows = rows.filter((r) => values.every((v) => (r[col] as string[] | undefined)?.includes(v))); return builder; },
           order: () => builder,
           limit: (n: number) => { rows = rows.slice(0, n); return builder; },
@@ -94,6 +100,8 @@ beforeEach(() => {
     archiveItem('7f8c1b2e-0d4a-4b6e-9a51-000000000007', { title: 'Synagogue plan', description: 'An architect’s drawing', keywords: ['wedding-hall'], item_files: [{ id: 'f-pdf', mime_type: 'application/pdf', preview_path: 'r/plan.webp', storage_path: 'plan.pdf', position: 0 }] }),
   ];
   m.downloads = [];
+  m.tables = {};
+  m.lang = 'en';
   m.profile = { id: ME, role: 'pending', email: 'me@example.org', my_space_banner_image: null };
   m.update.mockReset();
   m.answer = { data: [{ id: ME }], error: null };
@@ -387,6 +395,38 @@ describe('GET /api/my-space/banner-images', () => {
     // A PDF with an image rendition is a picture; its thumbnail goes through the rendition.
     const plan = (await (await search('wedding-hall')).json()).data.results;
     expect(plan).toEqual([{ id: '7f8c1b2e-0d4a-4b6e-9a51-000000000007', title: 'Synagogue plan', place: 'Bombay', thumb: '/api/files/f-pdf?rendition&thumb' }]);
+  });
+
+  it('every stored language: a Hebrew search finds an English-titled item by its Hebrew translation, and the other way round', async () => {
+    const HEBREW_TITLED = '7f8c1b2e-0d4a-4b6e-9a51-000000000008';
+    m.items.push(archiveItem(HEBREW_TITLED, { title: 'חנוכייה מכסף', origin_place: 'כוצ׳ין', description: 'עבודת כסף', keywords: ['טקס'] }));
+    m.tables.item_translations = [
+      { item_id: ITEM, lang: 'he', field: 'title', value: 'חתונה בבית הכנסת מגן דוד, ביקולה' },
+      { item_id: ITEM, lang: 'he', field: 'origin_place', value: 'בומביי' },
+      { item_id: HEBREW_TITLED, lang: 'en', field: 'title', value: 'Silver Hanukkah lamp' },
+      // A pending item's translation is never a way in.
+      { item_id: PENDING_ITEM, lang: 'he', field: 'title', value: 'מכתב חתונה' },
+    ];
+    expect(await titles('חתונה')).toEqual(['Wedding at Magen David, Byculla']);
+    expect(await titles('hanukkah')).toEqual(['חנוכייה מכסף']);
+    // Tags whose translated label matches.
+    m.tables.keyword_translations = [{ label: 'Ceremony', lang: 'en', keywords: { term: 'טקס' } }];
+    expect(await titles('ceremony')).toEqual(['חנוכייה מכסף']);
+  });
+
+  it('titles (and places) come back in the reader’s language when a translation exists, the record’s own otherwise', async () => {
+    m.tables.item_translations = [
+      { item_id: ITEM, lang: 'he', field: 'title', value: 'חתונה בבית הכנסת מגן דוד, ביקולה' },
+      { item_id: ITEM, lang: 'he', field: 'origin_place', value: 'בומביי' },
+    ];
+    m.lang = 'he';
+    const results = (await (await search('wedding')).json()).data.results as { id: string; title: string; place: string }[];
+    expect(results.find((r) => r.id === ITEM)).toMatchObject({ title: 'חתונה בבית הכנסת מגן דוד, ביקולה', place: 'בומביי' });
+    // No Hebrew translation: the record's own title and place.
+    expect(((await (await search('plan')).json()).data.results as unknown[])[0]).toMatchObject({ title: 'Synagogue plan', place: 'Bombay' });
+    // The search itself spans every language whatever the reader's: in English, a Hebrew word still finds it, titled in English.
+    m.lang = 'en';
+    expect(await titles('חתונה')).toEqual(['Wedding at Magen David, Byculla']);
   });
 
   it('LIKE wildcards in the query are literal', async () => {

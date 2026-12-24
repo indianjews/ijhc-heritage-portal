@@ -145,6 +145,39 @@ describe('listMyItems', () => {
   });
 });
 
+describe('listMyItems: search text in every stored language', () => {
+  it('collects the translations of title, description, period and place (never transcripts) and the tags’ translated labels', async () => {
+    m.respond = (table) => (table === 'items' ? {
+      data: [
+        { id: 'en-titled', title: 'Silver Hanukkah lamp', status: 'accepted', uploaded_by: ME, attributed_user_id: null, keywords: ['Ceremony'], contributor_keywords: [], item_files: [],
+          item_translations: [
+            { field: 'title', value: 'חנוכייה מכסף' }, { field: 'origin_place', value: 'כוצ׳ין' },
+            { field: 'transcript', value: 'PRIVATE transcript' },
+          ] },
+        { id: 'he-titled', title: 'מכתב מסבתא', status: 'pending', uploaded_by: ME, attributed_user_id: null, keywords: [], contributor_keywords: [], item_files: [],
+          item_translations: [{ field: 'title', value: 'A letter from grandmother' }] },
+      ], error: null,
+    } : table === 'keywords' ? { data: [{ term: 'Ceremony', keyword_translations: [{ label: 'טקס' }] }], error: null } : { data: null, error: null });
+    const items = await listMyItems(ME);
+    expect(op(m.calls[0].ops, 'select')[0][0]).toContain('item_translations(field, value)');
+    expect(items[0].searchText).toEqual(['חנוכייה מכסף', 'כוצ׳ין', 'טקס']);
+    expect(items[1].searchText).toEqual(['A letter from grandmother']);
+    expect(JSON.stringify(items)).not.toContain('PRIVATE');
+    // A Hebrew search finds the English-titled item, and an English one the Hebrew-titled item.
+    expect(filterMyItems(items, { text: 'חנוכייה', status: 'all', tag: '' }).map((i) => i.id)).toEqual(['en-titled']);
+    expect(filterMyItems(items, { text: 'טקס', status: 'all', tag: '' }).map((i) => i.id)).toEqual(['en-titled']);
+    expect(filterMyItems(items, { text: 'grandmother', status: 'all', tag: '' }).map((i) => i.id)).toEqual(['he-titled']);
+    expect(filterMyItems(items, { text: 'transcript', status: 'all', tag: '' })).toEqual([]);
+  });
+
+  it('a failure reading tag translations only means fewer matches, never a broken page', async () => {
+    m.respond = (table) => (table === 'items'
+      ? { data: [{ id: 'x', title: 'X', status: 'accepted', uploaded_by: ME, attributed_user_id: null, keywords: ['A'], contributor_keywords: [], item_files: [], item_translations: [] }], error: null }
+      : table === 'keywords' ? { data: null, error: { message: 'boom' } } : { data: null, error: null });
+    expect((await listMyItems(ME))[0].searchText).toEqual([]);
+  });
+});
+
 describe('the pure helpers', () => {
   const rows = [
     { id: '1', title: 'Wedding album', status: 'accepted', keywords: ['Wedding'], contributor_keywords: [], contributor_description: null, period: '1950s', origin_place: 'Bombay' },

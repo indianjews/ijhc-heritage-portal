@@ -10,6 +10,8 @@ export type StatusFilter = 'all' | 'approved' | 'pending';
 export interface MySpaceRow {
   id: string; title: string; status: string; keywords: string[]; contributor_keywords: string[];
   contributor_description: string | null; period: string | null; origin_place: string | null;
+  /** Translations of the title, description, period, place and tags: matched too, in every language. */
+  searchText?: string[];
 }
 
 /** Every tag a person sees on their own item: the catalogue's and their own suggestions. */
@@ -24,7 +26,7 @@ export function filterMyItems<T extends MySpaceRow>(rows: T[], filter: { text: s
     if (filter.status !== 'all' && state !== filter.status) return false;
     if (filter.tag && !rowTags(row).includes(filter.tag)) return false;
     if (!needle) return true;
-    return [row.title, row.contributor_description, row.period, row.origin_place, ...rowTags(row)]
+    return [row.title, row.contributor_description, row.period, row.origin_place, ...rowTags(row), ...(row.searchText ?? [])]
       .some((value) => value?.normalize('NFC').toLocaleLowerCase().includes(needle));
   });
 }

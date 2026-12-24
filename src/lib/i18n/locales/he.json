@@ -1858,5 +1858,8 @@
   "banner.archiveCount": "{count} תמונות מהארכיון",
   "banner.archiveNone": "אין בארכיון תמונה מפורסמת שמתאימה לחיפוש.",
   "nav.openArchiveBar": "פתיחת סרגל הארכיון",
-  "nav.closeArchiveBar": "סגירת סרגל הארכיון"
+  "nav.closeArchiveBar": "סגירת סרגל הארכיון",
+  "my.uploadGroup": "הוספה לארכיון",
+  "my.uploadItem": "העלאת פריט",
+  "my.collectionUpload": "העלאת אוסף"
 }
