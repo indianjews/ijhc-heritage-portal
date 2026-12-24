@@ -9,7 +9,7 @@ Updated: 24.12.2026 (PR #42)
 ## Current status
 
 - **`master`:** PRs #18–#41 are merged. The next PR (`features/own-duplicate-check`: "You already
-  uploaded this file" in Standard and Quick Upload; no migration) is not opened yet.
+  uploaded this file" in Standard and Quick Upload; no migration) is open as PR #42.
 - **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
@@ -37,7 +37,7 @@ Updated: 24.12.2026 (PR #42)
 
 ## Last 5 PRs
 
-- **PR #42 — "You already uploaded this file": own duplicates before upload** *(not opened yet)*
+- **PR #42 — "You already uploaded this file": own duplicates before upload** *(open)*
   - Rule (`src/lib/files/own-duplicates.ts`): the caller's **own live** records only — owner
     `coalesce(attributed_user_id, uploaded_by)`, status pending/accepted, not binned; never
     anyone else's item ids. The `/api/uploads/sign` hint uses the same rule now.
