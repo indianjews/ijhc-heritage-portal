@@ -10,7 +10,7 @@ Updated: 24.12.2026 (PR #48)
 
 - **`master`:** PRs #18–#47 are merged. The next PR (`features/review-card-image-first`: /review cards
   — a much larger list preview, a narrower text column, Select pinned top, decisions anchored bottom; no
-  migration) is not opened yet.
+  migration) is open as PR #48.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
 - **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
@@ -40,7 +40,7 @@ Updated: 24.12.2026 (PR #48)
 
 ## Last 5 PRs
 
-- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom** *(not opened yet)*
+- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom** *(open)*
   - List view: the picture gets its own grid track — `15rem`/`18rem`/`20rem` at sm/md/lg (240/288/320 px,
     4:3, `shrink-0`), the words `minmax(0,1fr)`, the list capped at `max-w-4xl`. Measured at 1280 px
     (Hebrew): card 896×280, picture 320×240, words 448 px (was 144 px vs 780 px). Phones unchanged (390 px:
