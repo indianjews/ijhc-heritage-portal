@@ -143,17 +143,22 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       three decisions stacked in a column at the writing end of the card (the far side: left in
       Hebrew, right in English), next to the words rather than under them.
     */}
-    <ul className={view === 'grid' ? 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-3'}>{visible.map(item => <li key={item.id} data-queue-card className={`card min-w-0 overflow-hidden ${view === 'list' ? 'grid gap-3 p-4 sm:grid-cols-[7rem_1fr]' : 'flex flex-col'}`}>
-      <div className={view === 'list' ? 'aspect-[4/3] w-28 overflow-hidden rounded-lg bg-paper-2' : 'aspect-[4/3] overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
-      <div className={`flex min-w-0 gap-3 ${view === 'grid' ? 'flex-1 p-4' : ''}`}>
-      <div className="min-w-0 flex-1 space-y-2">
-        <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-xl underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
+    {/*
+      Cards (24.12.2026, proportions): the picture first and never squeezed (shrink-0; 128–144 px in
+      the list, full width on top in the grid), a compact middle, and a slim rail at the writing end
+      (left in Hebrew, right in English): "Select" at its top corner, then Reject, the recycle bin and
+      Approve, top to bottom. Every control keeps a 44 px target.
+    */}
+    <ul className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-2.5'}>{visible.map(item => {
+      const body = (
+      <div className={`min-w-0 flex-1 space-y-1.5 ${view === 'list' ? 'col-start-1 row-start-2 sm:col-start-2 sm:row-start-1' : ''}`}>
+        <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-lg leading-snug underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
         {duplicateFiles[item.id] && <Link href={`/review/duplicates#pair-${duplicateFiles[item.id]}`} data-duplicate-file-badge
           className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-primary-strong bg-primary-wash px-3 text-sm font-medium text-primary-strong underline-offset-2 hover:underline">
           <Copy size={14} aria-hidden />{t('dup.files.badge')}<span className="sr-only">: {item.title}</span>
         </Link>}
-        <p className="text-sm text-muted">{item.community ? t(communityKey(item.community)) : t('review3.unassigned')} · {t(categoryKey(item.category))}</p>
-        <p className="text-sm">
+        <p className="text-sm leading-snug text-muted">{item.community ? t(communityKey(item.community)) : t('review3.unassigned')} · {t(categoryKey(item.category))}</p>
+        <p className="text-sm leading-snug">
           {/* No reading: say why in plain words (reading-status.ts), never the raw error. */}
           {item.aiReading ? (
             <ReadingBadge kind={item.aiReading.kind} label={t(readingKindKey(item.aiReading.kind, true))} />
@@ -166,27 +171,39 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
           {view === 'list' && <QueueConfidence item={item} />}
           {' · '}{t('queue.waitingDays', { count: waitingDays(item.created_at) })}
         </p>
-        {item.aiReading && <p className="text-sm text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
-        <SummaryFrame item={item} lines={view === 'list' ? 2 : 3} />
+        {item.aiReading && <p className="text-sm leading-snug text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
+        <SummaryFrame item={item} />
         <SourceFrame item={item} />
-        <p className="break-words text-sm text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
+        <p className="break-words text-sm leading-snug text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
         {item.contributor_delete_requested && item.contributor_delete_note && <DeletionRequestStrip note={item.contributor_delete_note} t={t} />}
-        <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} />{t('review3.select')}{flaggedIds.has(item.id) && <span id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</span>}</label>
+        {flaggedIds.has(item.id) && <p id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</p>}
       </div>
-        <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="flex shrink-0 flex-col items-stretch gap-2 self-start">
-          <ApproveButton onClick={() => setBatch([item.id])} disabled={Boolean(batch) || Boolean(asking) || flaggedIds.has(item.id)}
-            describedBy={flaggedIds.has(item.id) ? `del-${item.id}` : undefined}>
-            {t('review4.approve')}<span className="sr-only">: {item.title}</span>
-          </ApproveButton>
-          <div className="flex flex-col items-center gap-2">
-            <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
-              onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
+      );
+      // The rail: Select at the top corner, then the decisions, top to bottom: Reject, recycle bin, Approve.
+      const rail = (
+        <div data-card-rail className={`flex shrink-0 flex-col items-center gap-1.5 self-stretch ${view === 'list' ? 'col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1' : ''}`}>
+          <label data-select-corner className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+            <input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} /><span className="sr-only">{t('review3.select')}: {item.title}</span>
+          </label>
+          <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="flex flex-col items-center gap-1.5">
             <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
               onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
+            <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
+              onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
+            <ApproveButton compact onClick={() => setBatch([item.id])} disabled={Boolean(batch) || Boolean(asking) || flaggedIds.has(item.id)}
+              describedBy={flaggedIds.has(item.id) ? `del-${item.id}` : undefined}>
+              {t('review4.approve')}<span className="sr-only">: {item.title}</span>
+            </ApproveButton>
           </div>
         </div>
-      </div>
-    </li>)}</ul>
+      );
+      return <li key={item.id} data-queue-card className={`card min-w-0 overflow-hidden ${view === 'list'
+      // Phone: the picture above the words, the rail down the whole end side; from sm, one row.
+      ? 'grid grid-cols-[1fr_auto] items-start gap-x-2.5 gap-y-2 p-3 sm:grid-cols-[9rem_1fr_auto] sm:gap-x-3' : 'flex flex-col'}`}>
+      <div data-queue-preview className={view === 'list' ? 'col-start-1 row-start-1 aspect-[4/3] w-28 shrink-0 justify-self-start overflow-hidden rounded-lg bg-paper-2 sm:w-36' : 'aspect-[4/3] w-full shrink-0 overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
+      {view === 'list' ? <>{body}{rail}</> : <div className="flex min-w-0 flex-1 items-start gap-2.5 p-3">{body}{rail}</div>}
+    </li>;
+    })}</ul>
     {pageCount > 1 && <nav aria-label={t('review3.pages')} className="flex flex-wrap items-center gap-3">
       <button type="button" className={button} disabled={currentPage === 0 || Boolean(batch)} onClick={() => { setPage(currentPage - 1); setSelected([]); }}>{t('review3.previous')}</button>
       <span>{t('review3.page', { page: currentPage + 1, count: pageCount })}</span>
@@ -210,7 +227,8 @@ function QueueConfidence({ item }: { item: QueueItem }) {
  * its title, badges, details and buttons at a glance. Ink on paper 11.8:1,
  * the label in muted 7.8:1.
  */
-function SummaryFrame({ item, lines }: { item: QueueItem; lines: 2 | 3 }) {
+/** Two lines on every card (24.12.2026); "Show all" opens the rest in place. */
+function SummaryFrame({ item }: { item: QueueItem }) {
   const t = useMessages();
   const id = useId();
   const text = useRef<HTMLParagraphElement>(null);
@@ -231,11 +249,11 @@ function SummaryFrame({ item, lines }: { item: QueueItem; lines: 2 | 3 }) {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [snippet, lines, open]);
+  }, [snippet, open]);
   if (!snippet) return null;
-  return <div data-summary-frame className="rounded-xl border border-rule-strong border-s-[3px] border-s-accent/70 bg-paper px-3 py-2.5">
+  return <div data-summary-frame className="rounded-lg border border-rule-strong border-s-[3px] border-s-accent/70 bg-paper px-2.5 py-1.5">
     <p className="text-xs font-medium text-muted">{t('review4.summary')}</p>
-    <p ref={text} id={`${id}-summary`} className={`mt-0.5 break-words text-sm leading-relaxed text-ink ${open ? '' : lines === 2 ? 'line-clamp-2' : 'line-clamp-3'}`} dir="auto">{snippet}</p>
+    <p ref={text} id={`${id}-summary`} className={`mt-0.5 break-words text-sm leading-snug text-ink ${open ? '' : 'line-clamp-2'}`} dir="auto">{snippet}</p>
     {(clipped || open) && <button type="button" aria-expanded={open} aria-controls={`${id}-summary`} onClick={() => setOpen(!open)}
       className="-my-1.5 inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-2">
       {t(open ? 'review5.showLess' : 'review5.showAll')}
@@ -252,9 +270,9 @@ function SummaryFrame({ item, lines }: { item: QueueItem; lines: 2 | 3 }) {
 function SourceFrame({ item }: { item: QueueItem }) {
   const t = useMessages();
   const sources = sourceParts(item);
-  return <div data-source-frame className="rounded-xl border border-rule-strong border-s-[3px] border-s-primary-strong bg-paper px-3 py-2.5">
+  return <div data-source-frame className="rounded-lg border border-rule-strong border-s-[3px] border-s-primary-strong bg-paper px-2.5 py-1.5">
     <p className="text-xs font-medium text-muted">{t('queue.source')}</p>
-    <p className="mt-0.5 break-words text-sm leading-relaxed text-ink">
+    <p className="mt-0.5 break-words text-sm leading-snug text-ink">
       {sources.length
         ? sources.map((part, index) => <span key={part}>{index > 0 && ' · '}<bdi dir="auto">{part}</bdi></span>)
         : <><span aria-hidden className="text-muted">—</span><span className="sr-only">{t('record.notRecorded')}</span></>}

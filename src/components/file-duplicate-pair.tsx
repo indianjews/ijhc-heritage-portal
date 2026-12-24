@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Copy, FileText, Trash2, X } from 'lucide-react';
-import { DecisionDialog } from '@/components/review-decision-buttons';
+import { Copy, FileText, X } from 'lucide-react';
+import { DecisionDialog, RecycleBinIcon } from '@/components/review-decision-buttons';
 import { StatusPill } from '@/components/primitives';
 import { useMessages } from '@/lib/i18n/provider';
 import type { ItemStatus } from '@/lib/types';
@@ -105,7 +105,7 @@ export function FileDuplicatePair({ pairId, original, duplicate, text, duplicate
           <div role="group" aria-label={t('dup.files.actions', { title: duplicate.title })} className="mt-4 flex flex-wrap gap-2">
             <button type="button" disabled={!canDecide || busy} onClick={() => { setError(null); setAsking('bin'); }}
               className="inline-flex min-h-11 items-center gap-2 rounded-full bg-critical px-4 font-medium text-paper disabled:opacity-50">
-              <Trash2 size={16} aria-hidden />{t('dup.files.binDuplicate')}
+              <RecycleBinIcon size={16} />{t('dup.files.binDuplicate')}
             </button>
             <button type="button" disabled={!canDecide || busy} onClick={() => { setError(null); setAsking('reject'); }}
               className="inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-critical bg-paper px-4 font-medium text-critical disabled:opacity-50">

@@ -73,7 +73,7 @@ describe('/review list view', () => {
     // Existing fields are still there, once each.
     expect(within(row).getAllByText(/Waiting \d+ days/)).toHaveLength(1);
     expect(within(row).getByText('Bombay, wedding')).toBeVisible();
-    expect(within(row).getByRole('checkbox', { name: 'Select' })).toBeInTheDocument();
+    expect(within(row).getByRole('checkbox', { name: /^Select: Wedding photograph$/ })).toBeInTheDocument();
     expect(within(row).getAllByText(/Bene Israel/)).toHaveLength(1);
   });
   it('omits what is not there, and keeps the grid view as it was', () => {

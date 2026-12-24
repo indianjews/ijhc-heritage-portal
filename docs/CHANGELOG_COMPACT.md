@@ -6,6 +6,8 @@ Each entry is at most 2 lines, in this format:
 When this file reaches 30 entries, the oldest 10 are folded into one paragraph
 in `docs/MILESTONES.md` (see `CLAUDE.md`).
 
+- **PR #42 ("You already uploaded this file"):** Standard and Quick Upload check picked files against the caller's own live records (`coalesce(attributed_user_id, uploaded_by)`, pending/accepted, not binned) via `POST /api/uploads/own-duplicates`, skip matches unless "Upload it anyway" is ticked (never signed or stored), and `createItem` refuses an all-own-duplicate record (409 `own_duplicate`, copies removed); `/upload` records `uploaded_by` for any signed-in account (no backfill).
+  **Guardrail / Do NOT:** reveal anyone else's item ids or check anonymous uploads; link a contributor to `/review/[id]` (pending → `/my-space`); sign or upload a skipped file.
 - **PR #41 (My Space: no tag editing; deactivate, renew or delete share links):** `PATCH /api/my-items/[id]` refuses `tags` (strict, 400) and never writes keywords, so existing tags stay; share links can be deactivated (`DELETE`, renewable with `PATCH {action:'renew'}`, 403 when blocked) or deleted permanently (`DELETE ?permanent=true`, items cascade).
   **Guardrail / Do NOT:** let contributors edit tags after upload; show pictures of a deactivated link; resolve a link whose `revoked_at` is set.
 - **PR #40 (homepage spacing, arrows below the categories, six compact recent items):** `/` tightened at every section boundary; the category arrows moved below the strip (writing-end side, 44 px, disabled at each edge, right direction in RTL and LTR); Recently Added shows 6 compact cards in one row from `lg`; banner photographs `sea.jpeg` / `village.jpeg` re-encoded to 1920×1080 (≤ 450 KB) and named "Coast"/"חוף הים", "Village"/"כפר".
