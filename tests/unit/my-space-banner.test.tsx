@@ -196,6 +196,18 @@ describe('the photographs in public/images/', () => {
     expect(hero.scrim.alpha).toBeLessThanOrEqual(0.95);
   });
 
+  it('the photographs in the folder today, each web-sized, with their English and Hebrew names', async () => {
+    const fs = await import('node:fs');
+    const pool = await listBannerImages();
+    expect(pool.map(({ file, nameEn, nameHe }) => ({ file, nameEn, nameHe }))).toEqual(expect.arrayContaining([
+      { file: 'hero-synagogue.jpg', nameEn: 'Synagogue', nameHe: 'בית הכנסת' },
+      { file: 'sea.jpeg', nameEn: 'Coast', nameHe: 'חוף הים' },
+      { file: 'village.jpeg', nameEn: 'Village', nameHe: 'כפר' },
+    ]));
+    // RUNBOOK: about 1920 px wide and well under half a megabyte, so a banner never costs a camera file.
+    for (const image of pool) expect(fs.statSync(`public/images/${image.file}`).size, image.file).toBeLessThan(500_000);
+  });
+
   it('photographs only, safe names only; a new file is named from its file name', () => {
     expect(bannerPool(['b-goa-beach.webp', 'a.png', 'favicon.ico', 'logo.png', 'icon-192.png', 'notes.txt', '..evil.jpg', 'x y.jpg', 'hero-synagogue.jpg', 'a.png']).map((i) => i.file))
       .toEqual(['a.png', 'b-goa-beach.webp', 'hero-synagogue.jpg']);
@@ -236,7 +248,9 @@ describe('the automatic pick', () => {
     m.items[0] = { ...m.items[0], status: 'pending' };
     const after = await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` });
     expect(after.choice).toBe(`item:${ITEM}`);
-    expect(after.display).toMatchObject({ kind: 'image', source: 'preset', automatic: true, src: '/images/hero-synagogue.jpg' });
+    // The automatic curated pick for this account, whatever photographs public/images/ holds today.
+    const expected = automaticPick(ME, await listBannerImages())!;
+    expect(after.display).toMatchObject({ kind: 'image', source: 'preset', automatic: true, src: `/images/${expected.file}` });
     m.items = [];
     expect((await loadMyBanner({ id: ME, my_space_banner_image: `item:${ITEM}` })).display).toMatchObject({ source: 'preset', automatic: true });
   });

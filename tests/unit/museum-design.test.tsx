@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagesProvider } from '@/lib/i18n/provider';
 import { en, format, type MessageKey } from '@/lib/i18n/messages';
@@ -16,6 +16,7 @@ import type { Item, ItemFile } from '@/lib/types';
 
 const HE = { ...en, ...(he as Record<string, string>) } as Record<string, string>;
 const m = vi.hoisted(() => ({
+  recentLimit: 0,
   profile: null as null | { id: string; role: string; email: string },
   cookie: undefined as string | undefined,
   pathname: '/',
@@ -52,7 +53,7 @@ vi.mock('@/components/file-preview', () => ({ FilePreview: ({ file, alt }: { fil
 vi.mock('@/lib/translate/render', () => ({ presentMany: async (items: unknown[]) => ({ items }) }));
 vi.mock('@/lib/items/queries', () => ({
   listPublishedItems: async () => [], getCommunityCounts: async () => null, countPublishedItems: async () => 0,
-  listRecentlyPublished: async () => m.recent, listCategoryShowcase: async () => m.showcase,
+  listRecentlyPublished: async (limit: number) => { m.recentLimit = limit; return m.recent; }, listCategoryShowcase: async () => m.showcase,
 }));
 
 const { isMuseumRoute } = await import('@/components/redesign/routes');
@@ -60,6 +61,7 @@ const { ArchiveNav } = await import('@/components/site-nav');
 const { default: RootLayout } = await import('@/app/layout');
 const { default: Home } = await import('@/app/page');
 const { RedesignHome } = await import('@/components/redesign/redesign-home');
+const { CategorySlider } = await import('@/components/redesign/category-slider');
 const { featuredCategories, mediaKind, pickCover } = await import('@/components/redesign/home-model');
 
 const t = (key: MessageKey, vars?: Record<string, string | number>) => format(en[key], vars);
@@ -223,6 +225,90 @@ describe('the home page', () => {
     expect(ctas.map((a) => a.getAttribute('href'))).toEqual(['/portal?category=documents', '/portal?category=material_culture', '/portal?category=archive_recording']);
     expect(ctas[0]).toHaveAccessibleName(t('rd.featured.cta', { category: t('category.documents') }));
     expect(ctas[0]).toHaveClass('rd-cta', 'min-h-11');
+  });
+
+  it('tighter spacing (24.12.2026): the measured classes at each boundary', async () => {
+    m.showcase = showcase();
+    m.recent = [item('n1')];
+    const { container } = await renderHome();
+    const section = (name: string) => container.querySelector(`[data-home-section="${name}"]`) as HTMLElement;
+    const classes = (el: Element) => el.className.split(/\s+/);
+    // Hero → categories: mt-16 (64px) → mt-5 (20px), under a third.
+    expect(classes(section('categories'))).toContain('mt-5');
+    expect(classes(section('categories'))).not.toContain('mt-16');
+    // Heading → cards: mb-2 + rule mb-6 + the arrow row → mb-1 + rule mb-3, arrows gone from above.
+    expect(classes(section('categories').firstElementChild!)).toContain('mb-1');
+    expect(classes(section('categories').querySelector('span.h-px')!)).toContain('mb-3');
+    // Categories → recently added: mt-14 (56px) → mt-9 (36px), about two thirds.
+    expect(classes(section('recent'))).toEqual(expect.arrayContaining(['mt-9', 'pt-3.5', 'pb-6']));
+    expect(classes(section('recent'))).not.toContain('py-14');
+    // Recently added → featured: pb-14 + mt-16 (120px) → pb-6 + mt-5 (44px), about a third.
+    expect(classes(section('featured'))).toContain('mt-5');
+  });
+
+  it('recently added: asks for six, shows them in one compact row of six on wide screens', async () => {
+    m.showcase = showcase();
+    m.recent = Array.from({ length: 6 }, (_, i) => item(`n${i}`, { title: `A rather long record title number ${i} that needs clamping` }));
+    const { container } = await renderHome();
+    expect(m.recentLimit).toBe(6);
+    const grid = container.querySelector('[data-recent-grid]')!;
+    expect(classes(grid)).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:grid-cols-3', 'lg:grid-cols-6', 'gap-3']));
+    expect(grid.querySelectorAll('li')).toHaveLength(6);
+    for (const card of grid.querySelectorAll('[data-recent-card]')) {
+      expect(card.querySelector('[dir="auto"]')!.className).toMatch(/line-clamp-2/);
+      expect(card.className).toMatch(/min-w-0/);
+    }
+    function classes(el: Element) { return el.className.split(/\s+/); }
+  });
+
+  it('the category arrows sit below the cards, at the writing-end side, 44px, each disabled at its edge', async () => {
+    m.showcase = showcase();
+    await renderHome();
+    const slider = screen.getByRole('region', { name: t('rd.categories.heading') });
+    const list = within(slider).getAllByRole('list')[0];
+    const previous = within(slider).getByRole('button', { name: t('rd.categories.previous') });
+    const next = within(slider).getByRole('button', { name: t('rd.categories.next') });
+    for (const button of [previous, next]) {
+      expect(list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button).toHaveAttribute('aria-controls', list.id);
+      expect(button).toHaveClass('h-11', 'w-11');
+    }
+    expect(previous.closest('[data-slider-arrows]')!.className).toMatch(/justify-end/);
+    // Keyboard order follows: every card, then Previous, then Next.
+    const focusable = [...slider.querySelectorAll('a[href], button')];
+    expect(focusable.slice(-2)).toEqual([previous, next]);
+    // jsdom has no layout: at rest both edges read as reached.
+    expect(previous).toBeDisabled();
+  });
+
+  it.each([['ltr', 1], ['rtl', -1]] as const)('the arrows scroll toward the end and the start in %s, and disable at each edge', async (direction, sign) => {
+    const cards = ['a', 'b', 'c'].map((c) => ({ category: c, label: c, countLabel: '1', href: `/portal?category=${c}`, cover: null }));
+    render(<MessagesProvider catalogue={en as Record<string, string>}><CategorySlider cards={cards} /></MessagesProvider>);
+    const list = screen.getByRole('list');
+    const scrollBy = vi.fn();
+    let left = 0;
+    Object.defineProperties(list, {
+      clientWidth: { configurable: true, value: 400 }, scrollWidth: { configurable: true, value: 1200 },
+      scrollLeft: { configurable: true, get: () => left },
+    });
+    list.scrollBy = scrollBy as never;
+    const style = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => (el === list ? ({ direction } as CSSStyleDeclaration) : style(el)));
+    act(() => { list.dispatchEvent(new Event('scroll')); });
+    const previous = screen.getByRole('button', { name: t('rd.categories.previous') });
+    const next = screen.getByRole('button', { name: t('rd.categories.next') });
+    expect(previous).toBeDisabled();
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 340 * sign });
+    // At the far end (scrollLeft runs negative in RTL): Next disabled, Previous goes back.
+    left = 800 * sign;
+    act(() => { list.dispatchEvent(new Event('scroll')); });
+    expect(next).toBeDisabled();
+    expect(previous).toBeEnabled();
+    fireEvent.click(previous);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -340 * sign });
+    vi.restoreAllMocks();
   });
 
   it('with nothing published yet it still renders, with placeholders and no empty recent section', async () => {

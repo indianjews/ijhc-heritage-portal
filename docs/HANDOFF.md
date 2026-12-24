@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #39)
+Updated: 24.12.2026 (PR #40)
 
 ## Current status
 
-- **`master`:** PRs #18–#38 are merged. PR #39 (`features/polish-typography-archive-bar`, on
-  top of #38: Hebrew Rubik + Assistant, calmer search bar, upload buttons) is open.
-- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; PR #39 adds none), after `0054` (PR #37); neither
+- **`master`:** PRs #18–#39 are merged. PR #40 (`features/home-spacing`: homepage spacing and
+  a compact Recently Added row; no migration) is open.
+- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 and #40 add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -37,7 +37,20 @@ Updated: 24.12.2026 (PR #39)
 
 ## Last 5 PRs
 
-- **PR #39 — Hebrew Rubik + Assistant, calmer search bar, upload buttons in My Space** *(open)*
+- **PR #40 — Homepage: tighter spacing, arrows below the categories, six compact recent items** *(open)*
+  - `/` only. Hero → categories `mt-16`→`mt-5`; heading → cards `mb-2`+`mb-6`+arrow row →
+    `mb-1`+`mb-3`; categories → Recently Added `mt-14`→`mt-9`; its inner top `py-14`→`pt-3.5`
+    (bottom `pb-6`), heading row `mb-8`→`mb-3`; → Selected categories `mt-16`→`mt-5`.
+  - The category arrows moved below the strip (writing-end side, a gold rule before them),
+    still 44 px, disabled at each edge, scrolling the right way in RTL and LTR (tested).
+  - Recently Added asks for 6 (was 8): compact cards (thumbnail padding `p-1.5`, title `text-sm`
+    clamped to 2 lines, `p-2.5`), `grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3`.
+  - Banner photographs: `sea.jpeg` and `vilage.jpeg` (uploaded straight to `master`, 2688×1512,
+    3.1 MB / 4.4 MB) re-encoded to 1920×1080 progressive JPEG (q72 → 277 KB; q68 → 425 KB),
+    `vilage.jpeg` renamed `village.jpeg`; named "Coast" / "חוף הים" and "Village" / "כפר" in
+    `KNOWN` (`src/lib/my-space/banner.ts`). Anyone who had picked "vilage.jpeg" falls back to the
+    gradient (only possible if they chose it in the hours it was live).
+- **PR #39 — Hebrew Rubik + Assistant, calmer search bar, upload buttons in My Space**
   - Hebrew: Rubik (page/section headings, 500) + Assistant (text, labels, numerals, card
     titles), Hebrew + Latin subsets, only under `html:lang(he)`; Frank Ruhl Libre removed (too
     heavy on card titles); Heebo back to being the Hebrew fallback on other pages.
@@ -106,25 +119,6 @@ Updated: 24.12.2026 (PR #39)
     engine's own rules; tested equal to `resolveShare`), the active tag filter chosen.
   - "My shared links": fallback names, mode, dates, Active/Revoked; Copy link (visible +
     announced; manual-copy fallback), Open preview, Revoke (confirmed); new links on top.
-- **PR #35 — Family share links and sharing permissions (PR 3 of 4)**
-  - `0053`: `profiles.sharing_blocked`, `unapproved_sharing_mode`
-    (disabled/temporary/permanent) + `_expires_at` (temporary ⇔ a date),
-    `sharing_updated_by/_at`; `share_links` (43-character random token, single /
-    selection / tags with AND/OR, `revoked_at`) + `share_link_items`. Anon: no access;
-    owners read their own; only the server writes; a self-unblock changes 0 rows.
-    Verified on a scratch Postgres 16 (constraints, RLS, undo + re-apply).
-  - Pure engine `src/lib/sharing/engine.ts`: `canCreateShareLinks` (any registered
-    account, contributors' `pending` ones included, not blocked), `canShareUnapprovedItems` (permanent, or temporary
-    before its end), tag AND/OR, `resolveShare` (ownership re-check; published →
-    public data; pending + permission → **files only**, "Item N"; else no trace).
-  - APIs: `GET/POST /api/my-shares`, `DELETE /api/my-shares/[id]`,
-    `GET /api/shares/[token]/files/[fileId]` (re-resolves every time, 2-minute signed
-    URL, one 404 for every refusal, `no-store` + `noindex`).
-  - `/share/[token]`: museum viewer (images, PDF, audio, video, pages), files-only
-    cards, empty state, calm 404; `noindex` metadata + proxy headers + robots.txt.
-  - `/manage/accounts`: on every account (contributors included), pills and a "Manage sharing" disclosure (block
-    with confirmation and optional revoke-all; Off / Temporary 7·30 days·date /
-    Permanent) over `PATCH /api/manage/accounts/[id]/sharing` (admin only).
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

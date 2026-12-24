@@ -193,7 +193,8 @@ src/components/               presentational components; data arrives as props
                               redesign.css (palette, every selector scoped under [data-ui-theme="redesign"],
                               re-points the shared Tailwind tokens), redesign-footer.tsx, redesign-home.tsx
                               (hero + GET search to /portal?q=, category arch cards, newest records, three
-                              featured categories), category-slider.tsx (RTL-aware Previous/Next), home-model.ts
+                              featured categories), category-slider.tsx (RTL-aware Previous/Next, below the cards, each disabled at its edge; the home's
+                              recently added is six compact cards, one row of six from lg), home-model.ts
                               (pure: pickCover, featuredCategories, mediaKind), hero-image.tsx (the optional
                               public/images/hero-synagogue.jpg, object-cover, fades in, gone if missing)
     portal/                   /portal: portal-model.ts (pure: the URL is the state; the original

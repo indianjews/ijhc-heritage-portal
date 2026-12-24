@@ -72,6 +72,8 @@ export function isBannerFile(name: string): boolean {
 /** Friendly names for the files we know; anything new is named from its file name. */
 const KNOWN: Record<string, { en: string; he: string }> = {
   'hero-synagogue.jpg': { en: 'Synagogue', he: 'בית הכנסת' },
+  'sea.jpeg': { en: 'Coast', he: 'חוף הים' },
+  'village.jpeg': { en: 'Village', he: 'כפר' },
 };
 
 export function humanize(file: string): string {
