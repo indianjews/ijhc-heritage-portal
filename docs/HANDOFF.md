@@ -45,6 +45,11 @@ Updated: 24.12.2026 (PR #40)
     still 44 px, disabled at each edge, scrolling the right way in RTL and LTR (tested).
   - Recently Added asks for 6 (was 8): compact cards (thumbnail padding `p-1.5`, title `text-sm`
     clamped to 2 lines, `p-2.5`), `grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3`.
+  - Banner photographs: `sea.jpeg` and `vilage.jpeg` (uploaded straight to `master`, 2688×1512,
+    3.1 MB / 4.4 MB) re-encoded to 1920×1080 progressive JPEG (q72 → 277 KB; q68 → 425 KB),
+    `vilage.jpeg` renamed `village.jpeg`; named "Coast" / "חוף הים" and "Village" / "כפר" in
+    `KNOWN` (`src/lib/my-space/banner.ts`). Anyone who had picked "vilage.jpeg" falls back to the
+    gradient (only possible if they chose it in the hours it was live).
 - **PR #39 — Hebrew Rubik + Assistant, calmer search bar, upload buttons in My Space**
   - Hebrew: Rubik (page/section headings, 500) + Assistant (text, labels, numerals, card
     titles), Hebrew + Latin subsets, only under `html:lang(he)`; Frank Ruhl Libre removed (too
