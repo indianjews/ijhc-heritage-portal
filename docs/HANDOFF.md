@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #47)
+Updated: 24.12.2026 (PR #48)
 
 ## Current status
 
-- **`master`:** PRs #18–#46 are merged. The next PR (`features/review-card-proportions`: /review card
-  layout — Select at the top-end corner, Reject → recycle bin → Approve, a larger preview; no migration)
-  is open as PR #47.
+- **`master`:** PRs #18–#47 are merged. The next PR (`features/review-card-image-first`: /review cards
+  — a much larger list preview, a narrower text column, Select pinned top, decisions anchored bottom; no
+  migration) is open as PR #48.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
 - **Latest migration:** `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
@@ -40,7 +40,16 @@ Updated: 24.12.2026 (PR #47)
 
 ## Last 5 PRs
 
-- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview** *(open)*
+- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom** *(open)*
+  - List view: the picture gets its own grid track — `15rem`/`18rem`/`20rem` at sm/md/lg (240/288/320 px,
+    4:3, `shrink-0`), the words `minmax(0,1fr)`, the list capped at `max-w-4xl`. Measured at 1280 px
+    (Hebrew): card 896×280, picture 320×240, words 448 px (was 144 px vs 780 px). Phones unchanged (390 px:
+    picture 112×84 above the words, words 228 px).
+  - The rail spans the card (`self-stretch flex-col justify-between`): Select (44×44) pinned to the
+    top-end corner; the Reject → recycle bin → Approve group anchored to the bottom (`mt-auto`), 66 px
+    of free space between them on desktop list, 69 px in the grid. Same in grid view (body/rail row
+    `items-stretch`). Tab order unchanged. No migration.
+- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview**
   - Each card: the picture first and never squeezed (`shrink-0`, 4:3; list 112 px on phones, 144 px from `sm`;
     grid full width on top), a compact middle (`space-y-1.5`, frames `px-2.5 py-1.5`, summary two lines in
     both views, "Show all" unchanged) and a slim rail at the writing end: Select (44×44, named "Select:
@@ -87,21 +96,6 @@ Updated: 24.12.2026 (PR #47)
     the right in Hebrew), `dir="auto"` once typed, `text-start rtl:text-right`. The root cause was
     `dir="auto"` on empty inputs (resolves to LTR); no `text-left`/`pl-`/`pr-` was found.
   - Label guard now checks `<SearchInput>` call sites. Strings `review5.showAll/showLess`. No migration.
-- **PR #43 — Review decisions with a reject dialog; framed summaries; a smaller homepage**
-  - `/review` cards and the `/review/[id]` workbench share `review-decision-buttons.tsx`: Approve is a
-    green text button; Move to bin an icon-only button; Reject a red X (6.3:1). Both icons are named
-    (`aria-label` + `title`), 44px, and open a `role="dialog"` naming the item (Cancel focused, Escape
-    closes, focus returns); the bin no longer uses `confirm()`. Errors stay in the dialog (`role=alert`).
-  - Cards now decide too (owner's choice): Approve opens the one-item approval table (category checks
-    kept; disabled for deletion-requested cards); Reject → new `POST /api/items/[id]/reject`, which
-    rejects the record **as stored** (body ignored); bin → existing DELETE. The outcome is announced
-    and focused.
-  - Each card's content summary sits in a framed panel (paper on the card surface, ochre start rule,
-    "Content summary" label), in grid and list views.
-  - Home: hero `py-20/sm:py-28` → `py-10/sm:py-14`, headline `text-4xl/6xl` → `text-3xl/5xl`; gates
-    `w-60/sm:w-64` → `w-36/sm:w-44`, label `text-xl` → `text-base`; featured cards `p-5`, 4:3, `text-2xl`
-    → `p-3.5`, 16:9, `text-lg`. Strings: `review4.*`; removed `wb.publish`, `wb.reject`,
-    `wb.moveToBin*`. No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

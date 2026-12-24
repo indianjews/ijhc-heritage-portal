@@ -144,12 +144,13 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       Hebrew, right in English), next to the words rather than under them.
     */}
     {/*
-      Cards (24.12.2026, proportions): the picture first and never squeezed (shrink-0; 128–144 px in
-      the list, full width on top in the grid), a compact middle, and a slim rail at the writing end
-      (left in Hebrew, right in English): "Select" at its top corner, then Reject, the recycle bin and
-      Approve, top to bottom. Every control keeps a 44 px target.
+      Cards (24.12.2026, image first): the picture leads and is never squeezed — in the list 112 px on
+      phones, then 240/288/320 px (sm/md/lg) in its own grid track, the list capped at 56rem so the
+      words stay a narrow column; full width on top in the grid. A compact middle, and a rail at the
+      writing end (left in Hebrew, right in English) spanning the card's height: "Select" pinned to its
+      top corner, the Reject → recycle bin → Approve group anchored to its bottom. 44 px targets.
     */}
-    <ul className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'space-y-2.5'}>{visible.map(item => {
+    <ul className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'max-w-4xl space-y-2.5'}>{visible.map(item => {
       const body = (
       <div className={`min-w-0 flex-1 space-y-1.5 ${view === 'list' ? 'col-start-1 row-start-2 sm:col-start-2 sm:row-start-1' : ''}`}>
         <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-lg leading-snug underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
@@ -181,11 +182,12 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       );
       // The rail: Select at the top corner, then the decisions, top to bottom: Reject, recycle bin, Approve.
       const rail = (
-        <div data-card-rail className={`flex shrink-0 flex-col items-center gap-1.5 self-stretch ${view === 'list' ? 'col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1' : ''}`}>
+        <div data-card-rail className={`flex shrink-0 flex-col items-center justify-between gap-3 self-stretch ${view === 'list' ? 'col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1' : ''}`}>
           <label data-select-corner className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
             <input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={selected.includes(item.id)} disabled={Boolean(batch) || flaggedIds.has(item.id) || (!selected.includes(item.id) && selected.length >= 50)} aria-describedby={flaggedIds.has(item.id) ? `del-${item.id}` : undefined} onChange={e => setSelected(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} /><span className="sr-only">{t('review3.select')}: {item.title}</span>
           </label>
-          <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="flex flex-col items-center gap-1.5">
+          {/* Anchored to the bottom of the rail, away from Select at the top. */}
+          <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="mt-auto flex flex-col items-center gap-1.5">
             <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
               onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
             <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
@@ -199,9 +201,10 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       );
       return <li key={item.id} data-queue-card className={`card min-w-0 overflow-hidden ${view === 'list'
       // Phone: the picture above the words, the rail down the whole end side; from sm, one row.
-      ? 'grid grid-cols-[1fr_auto] items-start gap-x-2.5 gap-y-2 p-3 sm:grid-cols-[9rem_1fr_auto] sm:gap-x-3' : 'flex flex-col'}`}>
-      <div data-queue-preview className={view === 'list' ? 'col-start-1 row-start-1 aspect-[4/3] w-28 shrink-0 justify-self-start overflow-hidden rounded-lg bg-paper-2 sm:w-36' : 'aspect-[4/3] w-full shrink-0 overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
-      {view === 'list' ? <>{body}{rail}</> : <div className="flex min-w-0 flex-1 items-start gap-2.5 p-3">{body}{rail}</div>}
+      // From sm the picture has its own wide track (240/288/320 px) and the words a narrower one.
+      ? 'grid grid-cols-[1fr_auto] items-start gap-x-2.5 gap-y-2 p-3 sm:grid-cols-[15rem_minmax(0,1fr)_auto] sm:gap-x-3 md:grid-cols-[18rem_minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)_auto]' : 'flex flex-col'}`}>
+      <div data-queue-preview className={view === 'list' ? 'col-start-1 row-start-1 aspect-[4/3] w-28 shrink-0 justify-self-start overflow-hidden rounded-lg bg-paper-2 sm:w-60 md:w-72 lg:w-80' : 'aspect-[4/3] w-full shrink-0 overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
+      {view === 'list' ? <>{body}{rail}</> : <div className="flex min-w-0 flex-1 items-stretch gap-2.5 p-3">{body}{rail}</div>}
     </li>;
     })}</ul>
     {pageCount > 1 && <nav aria-label={t('review3.pages')} className="flex flex-wrap items-center gap-3">
