@@ -1,6 +1,7 @@
+import { ownDuplicateRefusalBody } from '@/lib/files/own-duplicates';
 import { ensureKeywords } from '@/lib/vocabulary/mutations';
-import { getCurrentVolunteer } from '@/lib/supabase/server';
-import { NextRequest, after } from 'next/server';
+import { getCurrentProfile, getCurrentVolunteer } from '@/lib/supabase/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { COMMUNITY_ORDER } from '@/lib/communities';
 import { getMessages } from '@/lib/i18n';
@@ -15,7 +16,7 @@ import { siteUrl } from '@/lib/site';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
 import { FIELD_KEYS, isValidValue } from '@/lib/fields/registry';
 import { SUGGESTION_THRESHOLD } from '@/lib/fields/suggestions';
-import { createItem } from '@/lib/items/mutations';
+import { createItem, OwnDuplicateRefused } from '@/lib/items/mutations';
 import { AllFilesDuplicate } from '@/lib/upload/duplicates';
 import { recordDuplicateText } from '@/lib/duplicates/record';
 import { readInBackground } from '@/lib/items/background-reading';
@@ -73,6 +74,8 @@ const Analysis = z.object({
 });
 
 const Body = z.object({
+  /** "Upload it anyway": the person chose to send files they already have in their own records. */
+  allowOwnDuplicates: z.boolean().optional(),
   contributorLanguage: z.enum(['en','he','hi','mr','ml']).nullable().optional(),
   collectorName: z.string().trim().max(200).nullable().optional(),
   collectorCreditRequired: z.boolean().default(false),
@@ -199,6 +202,13 @@ export async function POST(request: NextRequest) {
     }
     const uploader = await getCurrentVolunteer();
     /*
+     * Who the record belongs to (24.12.2026): any signed-in account, not only
+     * experts — a contributor's upload is theirs (My Space, and the
+     * own-duplicate check). Existing ownerless records are left as they are.
+     * Expert-only behaviour below still keys on `uploader`.
+     */
+    const owner = uploader ?? await getCurrentProfile().catch(() => null);
+    /*
      * A content expert's or an administrator's upload of a file the archive
      * already holds (21.12.2026, 0046): no second record. The three stages —
      * no text, the same text, new text kept for /review/duplicates. Anonymous
@@ -210,7 +220,9 @@ export async function POST(request: NextRequest) {
       const chosenKeywords = [...(body.contributorKeywords ?? []), ...body.suggestedKeywords];
       const expertKeywords = uploader ? await ensureKeywords(chosenKeywords) : null;
       return createItem({
-        uploadedBy: uploader?.id ?? null,
+        uploadedBy: owner?.id ?? null,
+        ownDuplicateOwner: owner ? { id: owner.id, role: owner.role } : null,
+        allowOwnDuplicates: body.allowOwnDuplicates === true,
         contributorLanguage: body.contributorLanguage ?? null,
         collectorName: body.collectorName || null,
         collectorCreditRequired: body.collectorCreditRequired,
@@ -253,6 +265,8 @@ export async function POST(request: NextRequest) {
     try {
       item = await createStandardItem();
     } catch (error) {
+      // Every file is already one of the uploader's own live records: nothing created, the copies removed.
+      if (error instanceof OwnDuplicateRefused) return NextResponse.json(ownDuplicateRefusalBody(t('owndup.err.refused'), error.matches), { status: 409 });
       if (!(error instanceof AllFilesDuplicate) || !uploader) throw error;
       const duplicate = await recordDuplicateText({
         checksums: error.checksums, text: body.contributorDescription, source: 'standard', submittedBy: uploader.id,

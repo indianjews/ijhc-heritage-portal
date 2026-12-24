@@ -30,7 +30,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {} }), headers: async () => new Headers() }));
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t, language: { code: 'en' } }) }));
-vi.mock('@/lib/items/mutations', () => ({ createItem: m.createItem }));
+vi.mock('@/lib/items/mutations', () => ({ createItem: m.createItem, OwnDuplicateRefused: class extends Error {} }));
 vi.mock('@/lib/upload/archive-access-server', () => ({ getArchiveUploader: async () => m.uploader }));
 vi.mock('@/lib/batches/mutations', () => ({ ownsArchiveBatch: async () => true, ownArchiveBatch: async (id: string) => ({ id, attributedUserId: null }) }));
 vi.mock('@/lib/ai/duplicate-merge', () => ({ compareTexts: m.compare, enrichFromWeb: m.web }));

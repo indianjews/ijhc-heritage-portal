@@ -44,18 +44,28 @@ vi.mock('@/lib/supabase/admin', () => ({
     from: () => {
       record.queried += 1;
       const filters: [string, unknown][] = [];
+      let statuses: string[] | null = null;
+      let checksums: unknown[] = [];
+      const answer = async () => {
+        const owner = filters.find(([c]) => c === 'items.owner')?.[1];
+        const rows = (record.admin.rows as (ChecksumMatch & { checksum: string })[]).filter((r) =>
+          checksums.includes(r.checksum) && (!statuses || statuses.includes(r.items?.status ?? ''))
+          && (record.admin.ignoreUploaderFilter || (r.items?.attributed_user_id ?? r.items?.uploaded_by) === owner));
+        return { data: rows, error: null };
+      };
       const chain = {
         select: () => chain,
         eq: (column: string, value: unknown) => { filters.push([column, value]); record.filters.push([column, value]); return chain; },
+        in: (column: string, values: unknown[]) => { if (column === 'checksum') checksums = values; else statuses = values as string[]; return chain; },
         is: () => chain,
-        order: () => chain,
-        range: async () => {
-          const checksum = filters.find(([c]) => c === 'checksum')?.[1];
-          const uploader = filters.find(([c]) => c === 'items.uploaded_by')?.[1];
-          const rows = (record.admin.rows as (ChecksumMatch & { checksum: string })[]).filter((r) =>
-            r.checksum === checksum && (record.admin.ignoreUploaderFilter || r.items?.uploaded_by === uploader));
-          return { data: rows, error: null };
+        or: (filter: string) => {
+          const owner = /attributed_user_id\.eq\.([0-9a-z-]+)/.exec(filter)![1];
+          filters.push(['items.owner', owner]); record.filters.push(['items.owner', owner]);
+          return chain;
         },
+        order: () => chain,
+        limit: () => chain,
+        then: (resolve: (v: unknown) => unknown) => answer().then(resolve),
       };
       return chain;
     },
@@ -173,7 +183,7 @@ describe('#17 a contributor is warned only about their own double uploads', () =
   const OTHER = 'expert-other';
   const checksum = 'a'.repeat(64);
   const row = (item_id: string, uploaded_by: string | null, status = 'accepted', over: Partial<NonNullable<ChecksumMatch['items']>> = {}) =>
-    ({ item_id, checksum, items: { uploaded_by, status, access: 'public', category: 'documents', deleted_at: null, ...over } });
+    ({ item_id, checksum, items: { uploaded_by, attributed_user_id: null, status, access: 'public', category: 'documents', deleted_at: null, ...over } });
 
   beforeEach(() => {
     record.filters = []; record.queried = 0; record.session = null; record.admin.ignoreUploaderFilter = false; record.admin.rows = [];
@@ -191,9 +201,16 @@ describe('#17 a contributor is warned only about their own double uploads', () =
       expect(earlierUploadHint([row('theirs', OTHER), row('mine', ME, 'pending')], ME)).toEqual({ kind: 'earlier', itemId: 'mine', published: false });
     });
 
-    it('has nothing to say without an uploader, or about a binned record', () => {
+    it('has nothing to say without an uploader, or about a binned, rejected or shadow-gallery record', () => {
       expect(earlierUploadHint([row('mine', ME)], null)).toBeNull();
       expect(earlierUploadHint([row('mine', ME, 'accepted', { deleted_at: '2026-11-01' })], ME)).toBeNull();
+      expect(earlierUploadHint([row('mine', ME, 'rejected')], ME)).toBeNull();
+      expect(earlierUploadHint([row('mine', ME, 'shadow_gallery')], ME)).toBeNull();
+    });
+
+    it('ownership is coalesce(attributed_user_id, uploaded_by): uploaded for me counts; uploaded by me for someone else does not', () => {
+      expect(earlierUploadHint([row('for-me', OTHER, 'pending', { attributed_user_id: ME })], ME)).toMatchObject({ itemId: 'for-me' });
+      expect(earlierUploadHint([row('for-them', ME, 'pending', { attributed_user_id: OTHER })], ME)).toBeNull();
     });
 
     it('flags the second and later copies of the same bytes in one upload', () => {
@@ -209,15 +226,23 @@ describe('#17 a contributor is warned only about their own double uploads', () =
         body: JSON.stringify(body),
       }));
 
-    it('warns a signed-in user re-uploading their own file, and still signs the upload', async () => {
+    it('warns a signed-in user re-uploading their own file, and still signs the upload — an expert is sent to the review screen', async () => {
       record.session = { id: ME, role: 'volunteer' };
       record.admin.rows = [row('mine', ME, 'pending')];
       const response = await post();
       expect(response.status).toBe(200);
       const { data } = await response.json();
-      expect(data).toMatchObject({ path: 'uploads/2026/11/x-a.jpg', token: 'tok', duplicate: { kind: 'earlier', itemId: 'mine', published: false } });
-      // The query itself is scoped to the uploader.
-      expect(record.filters).toContainEqual(['items.uploaded_by', ME]);
+      expect(data).toMatchObject({ path: 'uploads/2026/11/x-a.jpg', token: 'tok', duplicate: { kind: 'earlier', itemId: 'mine', published: false, href: '/review/mine' } });
+      // The query itself is scoped to the uploader (as owner).
+      expect(record.filters).toContainEqual(['items.owner', ME]);
+    });
+
+    it('a contributor is sent to My Space for a pending record, to the public page for a published one', async () => {
+      record.session = { id: ME, role: 'pending' };
+      record.admin.rows = [row('mine', ME, 'pending')];
+      expect((await (await post()).json()).data.duplicate).toMatchObject({ itemId: 'mine', href: '/my-space' });
+      record.admin.rows = [row('mine-pub', ME)];
+      expect((await (await post()).json()).data.duplicate).toMatchObject({ itemId: 'mine-pub', published: true, href: '/portal/mine-pub' });
     });
 
     it('says nothing to a signed-in user when only someone else uploaded the file', async () => {
@@ -249,7 +274,7 @@ describe('#17 a contributor is warned only about their own double uploads', () =
     });
 
     it('only looks up a well-formed SHA-256', async () => {
-      expect(await findOwnDuplicate('not-a-hash', ME)).toBeNull();
+      expect(await findOwnDuplicate('not-a-hash', { id: ME, role: 'pending' })).toBeNull();
       expect(await findOwnDuplicate(checksum, null)).toBeNull();
       expect(record.queried).toBe(0);
     });
@@ -274,13 +299,15 @@ describe('#17 a contributor is warned only about their own double uploads', () =
       expect(screen.queryByRole('button')).toBeNull(); // never blocks
     });
 
-    it('says "you already uploaded this" and links the earlier record — public page or review page', () => {
+    it('says "you already uploaded this" and links where the reader may open it — never /review for a contributor', () => {
       renderNotice([
         { id: 'a', fileName: 'scan.jpg', duplicate: { kind: 'earlier', itemId: 'pub', published: true } },
         { id: 'b', fileName: 'flyer.jpg', duplicate: { kind: 'earlier', itemId: 'queued', published: false } },
+        { id: 'c', fileName: 'poster.jpg', duplicate: { kind: 'earlier', itemId: 'expert', published: false, href: '/review/expert' } },
       ]);
       expect(screen.getByText(/scan\.jpg/)).toHaveTextContent(HE['upload.duplicate.earlier'].replace('{name}', '').trim());
-      expect(screen.getAllByRole('link', { name: HE['upload.duplicate.view'] }).map((a) => a.getAttribute('href'))).toEqual(['/portal/pub', '/review/queued']);
+      // Without the server's answer, an unpublished record is My Space; with it, the expert's review screen.
+      expect(screen.getAllByRole('link', { name: HE['upload.duplicate.view'] }).map((a) => a.getAttribute('href'))).toEqual(['/portal/pub', '/my-space', '/review/expert']);
       expect(screen.getByText(HE['upload.duplicate.proceed'])).toBeInTheDocument();
     });
 

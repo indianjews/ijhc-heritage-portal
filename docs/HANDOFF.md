@@ -4,13 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #41)
+Updated: 24.12.2026 (PR #42)
 
 ## Current status
 
-- **`master`:** PRs #18–#40 are merged. PR #41 (`features/my-space-links-tags`: no tag editing in
-  My Space; deactivate, renew or delete share links; no migration) is open.
-- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39–#41 add none), after `0054` (PR #37); neither
+- **`master`:** PRs #18–#41 are merged. The next PR (`features/own-duplicate-check`: "You already
+  uploaded this file" in Standard and Quick Upload; no migration) is not opened yet.
+- **Latest migration:** `0055_banner_archive_items.sql` (PR #38; #39 onwards add none), after `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -37,7 +37,22 @@ Updated: 24.12.2026 (PR #41)
 
 ## Last 5 PRs
 
-- **PR #41 — My Space: no tag editing; deactivate, renew or delete share links** *(open)*
+- **PR #42 — "You already uploaded this file": own duplicates before upload** *(not opened yet)*
+  - Rule (`src/lib/files/own-duplicates.ts`): the caller's **own live** records only — owner
+    `coalesce(attributed_user_id, uploaded_by)`, status pending/accepted, not binned; never
+    anyone else's item ids. The `/api/uploads/sign` hint uses the same rule now.
+  - `POST /api/uploads/own-duplicates {checksums ≤ 200}` (signed in, 401 otherwise, 60/10 min,
+    `no-store`). Standard and Quick Upload hash the picked files, mark matches with their state
+    and a safe link (published → `/portal/[id]`; else experts `/review/[id]`, others
+    `/my-space`), and skip them unless "Upload it anyway" is ticked: skipped files are never
+    signed or uploaded. Quick Upload also notes the same file twice in one upload.
+  - Backstop: `createItem` throws `OwnDuplicateRefused` when every stored file is an own live
+    duplicate and `allowOwnDuplicates` is unset; both routes answer `409 own_duplicate` (own
+    matches only) and the uploaded copies are removed, best effort.
+  - `/upload` now records `uploaded_by` for **any signed-in account** (was experts only), no
+    backfill; expert-only: vocabulary writes, archive-wide skip. Decision:
+    `docs/decisions-own-duplicates.md`. No migration.
+- **PR #41 — My Space: no tag editing; deactivate, renew or delete share links**
   - Contributors no longer add or edit tags from My Space: the editor has no tag field,
     `PATCH /api/my-items/[id]` refuses a body with `tags` (400) and never writes
     `keywords`/`contributor_keywords`, so existing tags stay. Tag filters and "Share by tags"
@@ -90,28 +105,6 @@ Updated: 24.12.2026 (PR #41)
     (`GET /api/my-space/banner-images`, debounced, ≤ 24); choosing one stores `item:<uuid>`
     (`0055`), re-checked on every view (withdrawn → Automatic), scrim measured from the
     stored file with the same ≥ 4.6:1 guarantee.
-- **PR #37 — My Space redesign: banner, side search, selection frame, link cards**
-  - `0054`: `profiles.my_space_banner_image` (null automatic / `'none'` / a file name;
-    path-like values refused by a constraint); `PATCH /api/my-space/banner` (own row only,
-    checked against `public/images/`, 400 path-like/unknown, 401, 503 before 0054).
-    Verified on a scratch Postgres 16 (constraint, RLS, undo + re-apply).
-  - Banner: the photographs in `public/images/` (read at request time; traced into the
-    route by `next.config.ts`), a stable per-account automatic pick, friendly names
-    (`KNOWN`, else the file name), and a scrim computed per photograph with sharp
-    (indigo over warm, umber over cool, opacity solved so white and gold text are ≥ 4.6:1
-    over every sampled pixel; tested). Name at the start side; unframed
-    Items:/Approved/Pending counts top-far corner; pencil-only button bottom-far corner →
-    picker (search by English/Hebrew/file name, Automatic, No image).
-  - Search bar closed on arrival; a magnifier-only tab fixed to the writing-start edge
-    (gold dot when filters are on) opens it, scrolling up (reduced motion respected) and
-    disappearing; × at the far end or Escape closes it. Select all and Share by tags live
-    in the bar.
-  - Selection: a framed panel below the list with its own scroll (a focusable region),
-    and a far-edge jump tab with the count.
-  - My shared links: wide cards with one header row; active links show up to 4 of the
-    items they show now (resolved with `resolveShare`, thumbnails via `/api/files`),
-    overlapping and darkening, with an open-envelope SVG fifth. Revoked: no pictures,
-    and the server sends none (and never reads their items).
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

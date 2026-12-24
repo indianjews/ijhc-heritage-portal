@@ -15,6 +15,7 @@ import { validateFile } from '@/lib/files/validate';
 import { youtubeVideoId } from '@/lib/links/youtube';
 import { BULK_ACCEPT, bulkFileAccepted, cardErrors, type CardErrorKey, type CardField } from '@/lib/items/bulk-upload';
 import { cn } from '@/lib/utils';
+import { OwnDuplicatePanel, useOwnDuplicateCheck } from '@/components/own-duplicate-panel';
 
 /**
  * A content expert's bulk upload: many items, each with its media, notes,
@@ -27,6 +28,12 @@ import { cn } from '@/lib/utils';
  * /api/items/bulk-upload-item. One request per item means a batch of forty
  * never meets the platform's time limit, and a failure costs one card, not
  * the batch: the card keeps everything typed and can be sent again on its own.
+ *
+ * Before sending (24.12.2026), every file on the cards is checked against
+ * the expert's own live records ("You already uploaded this file"); a match
+ * is skipped — never signed, never stored — unless they tick "Upload it
+ * anyway". The server checks again (409 own_duplicate) and then removes the
+ * copies, so the card forgets them and a retry uploads afresh.
  *
  * Nothing here calls the model. The server queues each image's reading for the
  * quiet-hours cron (images and PDFs; never videos), so an expert never waits for Gemini and never spends the
@@ -151,6 +158,15 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
     })));
   }
 
+  // Own duplicates, across every card still to send (files not yet uploaded and those uploaded earlier alike).
+  const unsentFiles = cards.filter((card) => card.status !== 'done').flatMap((card) => card.files);
+  const own = useOwnDuplicateCheck(unsentFiles);
+  const [uploadAnyway, setUploadAnyway] = useState<Set<string>>(new Set());
+  const skipped = (local: LocalFile) => {
+    const checksum = own.checksums.get(local.id);
+    return Boolean(checksum && own.matches.has(checksum) && !uploadAnyway.has(local.id));
+  };
+
   const pending = cards.filter((card) => card.status !== 'done');
   const failed = cards.filter((card) => card.status === 'error').length;
   const done = cards.length - pending.length;
@@ -158,7 +174,12 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
   async function sendOne(card: Card): Promise<Partial<Card>> {
     // 1. Files to storage, reusing an earlier upload when its grant is still good.
     const files: LocalFile[] = [];
-    for (const local of card.files) {
+    // Own duplicates not chosen to upload anyway are left out entirely: no signature, no storage.
+    const sending = card.files.filter((local) => !skipped(local));
+    if (card.files.length && !sending.length && !card.youtubeUrl.trim()) {
+      return { status: 'error', error: 'owndup.cardSkipped', showErrors: true };
+    }
+    for (const local of sending) {
       if (local.uploaded && local.uploaded.expiresAt - Date.now() > GRANT_MARGIN_MS) {
         files.push(local);
         continue;
@@ -187,6 +208,7 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
         creditRequired: card.creditRequired,
         collectorName: card.creditRequired ? card.collectorName.trim() : undefined,
         consentVersion,
+        allowOwnDuplicates: sending.some((local) => uploadAnyway.has(local.id)),
         files: files.map((f) => ({
           path: f.uploaded!.path, grant: f.uploaded!.grant, expiresAt: f.uploaded!.expiresAt,
           fileName: f.file.name, mimeType: f.file.type, byteSize: f.file.size, durationMs: f.uploaded!.durationMs,
@@ -194,6 +216,10 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
       }),
     });
     const result = await response.json().catch(() => null);
+    if (result?.error?.code === 'own_duplicate') {
+      // The server removed these copies; forget them so a retry uploads afresh.
+      return { status: 'error', error: result.error.message, files: card.files.map((local) => ({ id: local.id, file: local.file })), showErrors: true };
+    }
     if (!result?.ok) {
       return { status: 'error', error: result?.error?.message ?? 'bulk.err.failed', serverFields: result?.error?.fields, files, showErrors: true };
     }
@@ -251,6 +277,15 @@ export function BulkUploadFlow({ consentVersion }: { consentVersion: string }) {
       <button type="button" onClick={addCard} disabled={running} className={buttonClass('quiet', 'w-full sm:w-auto')}>
         <Plus size={18} aria-hidden /> {t('bulk.addItem')}
       </button>
+
+      <OwnDuplicatePanel
+        files={unsentFiles.map((local) => ({ id: local.id, fileName: local.file.name, checksum: own.checksums.get(local.id) ?? null }))}
+        matches={own.matches} checking={own.checking} uploadAnyway={uploadAnyway}
+        onToggle={(fileId, upload) => setUploadAnyway((current) => {
+          const next = new Set(current);
+          if (upload) next.add(fileId); else next.delete(fileId);
+          return next;
+        })} />
 
       <section className="card space-y-4 p-5" aria-labelledby="bulk-submit-heading">
         <h2 id="bulk-submit-heading" className="font-display text-xl">{t('bulk.submitHeading')}</h2>

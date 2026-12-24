@@ -620,6 +620,27 @@ update public.share_links set revoked_at = now(), updated_at = now() where token
 update public.share_links set revoked_at = now(), updated_at = now() where owner_id = '<profile id>' and revoked_at is null;
 ```
 
+## "You already uploaded this file" (own duplicates, 24.12.2026)
+
+No migration, no setting, nothing to apply. Standard and Quick Upload ask
+`POST /api/uploads/own-duplicates` which picked files the signed-in person
+already has among their own live records, and skip those unless "Upload it
+anyway" is ticked. `POST /api/items` and `/api/items/bulk-upload-item` refuse
+(409 `own_duplicate`) a record whose every file is already theirs, and remove
+the just-uploaded copies. Rule and reasons: `docs/decisions-own-duplicates.md`.
+
+- **Check after deploy:** signed in as a contributor, upload a photograph on
+  `/upload`; pick it again → "You already uploaded this file", link to My Space,
+  file skipped; tick "Upload it anyway" → a second record. Signed out → no
+  notice. The new record now shows in that contributor's My Space (standard
+  uploads record any signed-in uploader since this change; older ownerless
+  records are not backfilled).
+- **Undo:** revert the PR. Nothing in the database depends on it; records
+  created meanwhile keep their `uploaded_by`, which is correct.
+- **If the check misbehaves** (e.g. a slow `item_files` lookup): the browser
+  treats any failure of the route as "no matches" and uploads as before; the
+  server backstop throws only when every file matched.
+
 ## Rollback triggers
 
 Roll back if any of these is true:

@@ -1,26 +1,43 @@
 import 'server-only';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminSupabase } from '@/lib/supabase/admin';
-import { earlierUploadHint, type ChecksumMatch, type DuplicateHint } from '@/lib/files/duplicate-hint';
+import type { DuplicateHint } from '@/lib/files/duplicate-hint';
+import { LIVE_OWN_STATUSES, MAX_CHECKSUMS, SHA256, ownDuplicates, type OwnDuplicate, type OwnDuplicateRow } from '@/lib/files/own-duplicates';
 
 /**
- * Has this signed-in user already uploaded a file with these bytes? Only
- * their own records are searched (`items.uploaded_by`); nobody else's upload
- * is ever reported (see src/lib/files/duplicate-hint.ts). Without an uploader
- * id there is no query at all.
+ * The caller's own live records holding these bytes (24.12.2026; rules in
+ * src/lib/files/own-duplicates.ts): owner = coalesce(attributed_user_id,
+ * uploaded_by), pending or approved, not binned. Asked with the caller's own
+ * id only and checked again in code, so nobody else's item can come back.
+ * `staff` (expert or administrator) only changes where the notice links.
  */
-export async function findOwnDuplicate(checksum: string, uploaderId: string | null | undefined): Promise<DuplicateHint> {
-  if (!uploaderId || !/^[a-f0-9]{64}$/.test(checksum)) return null;
-  const { data, error } = await createAdminSupabase()
-    .from('item_files')
-    .select('item_id, items!inner(uploaded_by, status, access, category, deleted_at)')
-    .eq('checksum', checksum)
-    .eq('items.uploaded_by', uploaderId)
-    .is('items.deleted_at', null)
-    .order('created_at', { ascending: true })
-    .range(0, 19);
-  if (error) throw error;
-  return earlierUploadHint((data ?? []) as unknown as ChecksumMatch[], uploaderId);
+export async function findOwnDuplicates(checksums: string[], owner: { id: string; role: string }): Promise<OwnDuplicate[]> {
+  const wanted = [...new Set(checksums.filter((checksum) => SHA256.test(checksum)))].slice(0, MAX_CHECKSUMS);
+  if (!wanted.length || !owner.id) return [];
+  const admin = createAdminSupabase();
+  const rows: OwnDuplicateRow[] = [];
+  for (let at = 0; at < wanted.length; at += 100) {
+    const { data, error } = await admin.from('item_files')
+      .select('checksum, item_id, items!inner(id, status, access, category, deleted_at, uploaded_by, attributed_user_id)')
+      .in('checksum', wanted.slice(at, at + 100))
+      .is('items.deleted_at', null)
+      .in('items.status', [...LIVE_OWN_STATUSES])
+      .or(`attributed_user_id.eq.${owner.id},and(attributed_user_id.is.null,uploaded_by.eq.${owner.id})`, { referencedTable: 'items' })
+      .limit(500);
+    if (error) throw error;
+    rows.push(...((data ?? []) as unknown as OwnDuplicateRow[]));
+  }
+  return ownDuplicates(rows, owner.id, owner.role === 'volunteer' || owner.role === 'admin');
+}
+
+/**
+ * The same, for one file, in the shape the upload signature carries
+ * ("you already uploaded this"). Without an owner there is no query at all.
+ */
+export async function findOwnDuplicate(checksum: string, owner: { id: string; role: string } | null | undefined): Promise<DuplicateHint> {
+  if (!owner?.id || !SHA256.test(checksum)) return null;
+  const [match] = await findOwnDuplicates([checksum], owner);
+  return match ? { kind: 'earlier', itemId: match.itemId, published: match.href.startsWith('/portal/'), href: match.href } : null;
 }
 
 export async function readDuplicates(itemId: string) {

@@ -20,7 +20,7 @@ vi.mock('@supabase/ssr', () => ({
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: mocks.session?.profile ?? null, error: null }) }) }) }),
   }),
 }));
-vi.mock('@/lib/items/mutations', () => ({ createItem: mocks.createItem }));
+vi.mock('@/lib/items/mutations', () => ({ createItem: mocks.createItem, OwnDuplicateRefused: class extends Error {} }));
 vi.mock('@/lib/i18n', () => ({ getMessages: async () => ({ t: (key: string) => key, language: { code: 'he' } }) }));
 vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-role-key-for-grants');
 

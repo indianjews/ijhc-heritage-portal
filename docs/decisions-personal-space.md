@@ -9,7 +9,8 @@ Decided with the project owner for PR 2 of 4 of the museum series
 `coalesce(items.attributed_user_id, items.uploaded_by)`. An upload belongs to
 whoever made it, unless an expert attributed it (a Collection Upload made for a
 donor), in which case it belongs to the donor's account and appears in the
-donor's space, not the expert's.
+donor's space, not the expert's. Since 24.12.2026 a standard `/upload` records
+any signed-in uploader, not only experts (`docs/decisions-own-duplicates.md`).
 
 ## New rights
 
