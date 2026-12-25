@@ -714,6 +714,28 @@ npx tsx scripts/backfill-relevance.ts                # the review queue (--statu
   ai_relevance_reason_he = null where item_id in (…);` with the record ids the run printed (one per
   `[n/N] <id> →` line; keep the output: `… | tee backfill-relevance.log`).
 
+#### From GitHub Actions (no local setup)
+
+Workflow **"Backfill AI relevance (manual)"** (`.github/workflows/backfill-relevance.yml`) runs the same script.
+It only ever runs when started by hand.
+
+1. Repository secrets (Settings → Secrets and variables → Actions → New repository secret):
+   `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (always), `GEMINI_API_KEY` (for a real run; a
+   dry run works without it). A missing one fails the run at once, naming it.
+2. Actions → "Backfill AI relevance (manual)" → **Run workflow**, on `master`. The defaults are safe:
+   `dry_run` ticked, `status` pending, `limit` 5, `delay_ms` 1200.
+3. Run it three times, as locally: the dry run (defaults); then untick `dry_run` with `limit` 5 and check
+   those cards on `/review`; then untick `dry_run` and **empty** `limit` for everything (`status` all adds
+   approved records).
+4. Each run's counts or closing line are in its summary; the full log — one `[n/N] <id> →` line per record
+   updated, and the id of every failure — is the artifact `backfill-relevance-log-<run id>`, kept 30 days.
+   Download it before undoing (the undo above takes those ids).
+
+Inputs are checked before anything runs (limit empty or a whole number; delay 0–60000) and reach the shell
+only as environment variables. Two runs never overlap (concurrency group `backfill-relevance`; a second one
+waits). Permissions: read the repository only. The job stops after 180 minutes; a run cut short is safe to
+start again (scored readings are skipped).
+
 ## Draft uploads and permitted uploaders (0058)
 
 Collection Upload (`/archive-upload`) now has one "Add files" window (this device, or a Google Drive link for

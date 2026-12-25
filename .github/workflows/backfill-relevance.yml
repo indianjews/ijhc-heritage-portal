@@ -1,0 +1,141 @@
+# One-time backfill of the AI relevance score (0057) for older readings, run by
+# hand from the Actions tab (docs/RUNBOOK.md → "Backfilling the score for older
+# readings"). Runs scripts/backfill-relevance.ts — the same script as locally.
+#
+# Manual only: no push, pull request or schedule trigger. Safe by default: a dry
+# run (counts only, no model call, no write) of the review queue, limited to 5.
+#
+# Needs three repository secrets: NEXT_PUBLIC_SUPABASE_URL and
+# SUPABASE_SERVICE_ROLE_KEY always, GEMINI_API_KEY for a real run.
+#
+# Inputs reach the shell only as environment variables, never interpolated into
+# a command, and are checked before the script starts. The log — one line per
+# record updated, with its id — is kept as an artifact for 30 days (for undo).
+
+name: Backfill AI relevance (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: count only — no Gemini call, no database write'
+        type: boolean
+        default: true
+      status:
+        description: 'Which records: pending = the review queue; all = the queue and approved records'
+        type: choice
+        options: [pending, all]
+        default: pending
+      limit:
+        description: 'At most this many records (a whole number); leave empty for all that match'
+        type: string
+        default: '5'
+      delay_ms:
+        description: 'Pause between Gemini calls, in milliseconds (0–60000)'
+        type: string
+        default: '1200'
+
+# Two runs never overlap: a second one waits for the first.
+concurrency:
+  group: backfill-relevance
+  cancel-in-progress: false
+
+# Reads the repository; writes nothing to it.
+permissions:
+  contents: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # About 2–4 s per record with the default pause; generous for a large queue.
+    timeout-minutes: 180
+    steps:
+      - name: Check the inputs
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          STATUS: ${{ inputs.status }}
+          LIMIT: ${{ inputs.limit }}
+          DELAY_MS: ${{ inputs.delay_ms }}
+        run: |
+          problems=""
+          case "$DRY_RUN" in true|false) ;; *) problems="$problems dry_run must be true or false;" ;; esac
+          case "$STATUS" in pending|all) ;; *) problems="$problems status must be pending or all;" ;; esac
+          if [ -n "$LIMIT" ] && ! [[ "$LIMIT" =~ ^[1-9][0-9]{0,5}$ ]]; then
+            problems="$problems limit must be empty or a whole number from 1 to 999999;"
+          fi
+          if ! [[ "$DELAY_MS" =~ ^[0-9]{1,5}$ ]] || [ "$DELAY_MS" -gt 60000 ]; then
+            problems="$problems delay_ms must be a whole number from 0 to 60000;"
+          fi
+          if [ -n "$problems" ]; then
+            echo "::error title=Invalid input::$problems"
+            exit 1
+          fi
+
+      - name: Check the secrets are set
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          missing=""
+          [ -n "$NEXT_PUBLIC_SUPABASE_URL" ] || missing="$missing NEXT_PUBLIC_SUPABASE_URL"
+          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || missing="$missing SUPABASE_SERVICE_ROLE_KEY"
+          # A dry run makes no model call, so it does not need the Gemini key.
+          if [ "$DRY_RUN" != "true" ] && [ -z "$GEMINI_API_KEY" ]; then missing="$missing GEMINI_API_KEY"; fi
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing repository secret::Set$missing under Settings → Secrets and variables → Actions. See docs/RUNBOOK.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The repo pins no Node version; Next 16 needs >= 20.9. 22 LTS is what the script was tested on.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run the backfill
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          STATUS: ${{ inputs.status }}
+          LIMIT: ${{ inputs.limit }}
+          DELAY_MS: ${{ inputs.delay_ms }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -o pipefail
+          args=("--status=$STATUS" "--delay-ms=$DELAY_MS")
+          [ -n "$LIMIT" ] && args+=("--limit=$LIMIT")
+          [ "$DRY_RUN" = "true" ] && args+=("--dry-run")
+          echo "Running: npx tsx scripts/backfill-relevance.ts ${args[*]}"
+          # stdout and stderr: the log also keeps the id of every record that failed.
+          npx tsx scripts/backfill-relevance.ts "${args[@]}" 2>&1 | tee backfill-relevance.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Backfill AI relevance"
+            echo
+            echo '```'
+            # The counts (dry run) or the closing line (real run); the full log is the artifact.
+            if [ -f backfill-relevance.log ]; then grep -E '^(Records|  |Dry run|Nothing|Done|Backfill stopped)' backfill-relevance.log | tail -n 20; else echo 'No log (the run stopped before the script).'; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backfill-relevance-log-${{ github.run_id }}
+          path: backfill-relevance.log
+          if-no-files-found: warn
+          retention-days: 30
