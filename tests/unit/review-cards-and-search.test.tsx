@@ -119,7 +119,11 @@ describe('the outer /review card, in Hebrew', () => {
       const card = preview.closest('[data-queue-card]') as HTMLElement;
       expect(card.className).toMatch(/sm:grid-cols-\[15rem_minmax\(0,1fr\)_auto\]/);
       expect(card.className).toMatch(/lg:grid-cols-\[20rem_minmax\(0,1fr\)_auto\]/);
-      expect(card.parentElement!.className.split(/\s+/)).toContain('max-w-4xl');
+      // PR #52: the list spans the whole row (no 56rem cap); from xl the picture grows to 360 px.
+      expect(card.parentElement!.className.split(/\s+/)).toContain('w-full');
+      expect(card.parentElement!.className).not.toMatch(/max-w-/);
+      expect(card.className).toMatch(/xl:grid-cols-\[22\.5rem_minmax\(0,1fr\)_auto\]/);
+      expect(classes).toContain('xl:w-[22.5rem]');
     }
     // The picture comes first, so it sits at the writing start.
     expect(preview.parentElement!.firstElementChild).toBe(preview);

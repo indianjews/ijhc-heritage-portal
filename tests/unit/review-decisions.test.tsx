@@ -60,13 +60,22 @@ function renderQueue(items = [queueItem()]) {
 const card = () => screen.getByRole('group', { name: HE['review4.decisions'].replace('{title}', TITLE) });
 
 describe('a /review queue card, in Hebrew', () => {
-  it('Approve is text; Move to bin and Reject are icon-only, named, with tooltips, 44px', () => {
+  it('Approve is text; Move to bin and Reject are icon-only, named, with tooltips; all three the same white 52×44 tile', () => {
     renderQueue();
     const group = card();
     const approve = within(group).getByRole('button', { name: `${HE['review4.approve']}: ${TITLE}` });
     expect(approve).toHaveTextContent(HE['review4.approve']);
     expect(approve.className).toMatch(/min-h-11/);
-    expect(approve.className).toMatch(/bg-positive/);
+    // PR #52: calm green on white, a compact label, no solid fill.
+    expect(approve.className).toMatch(/text-\[#166534\]/);
+    expect(approve.className).toMatch(/text-xs/);
+    expect(approve.className).not.toMatch(/bg-positive/);
+    const tiles = within(group).getAllByRole('button');
+    for (const tile of tiles) {
+      const c = tile.className.split(/\s+/);
+      expect(c).toEqual(expect.arrayContaining(['h-11', 'min-h-11', 'w-[3.25rem]', 'min-w-11', 'rounded-md', 'bg-white', 'border', 'border-[#6f8bbf]']));
+      expect(c).not.toContain('rounded-full');
+    }
 
     const bin = within(group).getByRole('button', { name: `${HE['review4.bin']}: ${TITLE}` });
     expect(bin).toHaveAttribute('title', HE['review4.bin']);
@@ -77,7 +86,7 @@ describe('a /review queue card, in Hebrew', () => {
     const red = within(group).getByRole('button', { name: `${HE['review4.reject']}: ${TITLE}` });
     expect(red).toHaveAttribute('title', HE['review4.reject']);
     expect(red.textContent).toBe('');
-    expect(red.className).toMatch(/text-critical/); expect(red.className).toMatch(/border-critical/);
+    expect(red.className).toMatch(/text-\[#9f1239\]/); expect(red.className).not.toMatch(/border-critical|bg-critical/);
     expect(red.className).toMatch(/min-w-11/);
     // No banned focus suppression on any control.
     expect(group.outerHTML).not.toMatch(/outline-none/);
@@ -138,12 +147,7 @@ describe('a /review queue card, in Hebrew', () => {
     expect(screen.getByText(HE['review4.binned'].replace('{title}', TITLE))).toBeInTheDocument();
   });
 
-  it('Approve opens the one-item approval table; a card the contributor asked to delete cannot be approved from here', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { items: [], vocabulary: [] } })));
-    const { unmount } = renderQueue();
-    fireEvent.click(within(card()).getByRole('button', { name: new RegExp(HE['review4.approve']) }));
-    await waitFor(() => expect(fetchMock.mock.calls[0][0]).toMatch(new RegExp(`^/api/items/bulk-review\\?.*${ID}`)));
-    unmount();
+  it('a card the contributor asked to delete cannot be approved from here', () => {
     renderQueue([queueItem({ contributor_delete_requested: true, contributor_delete_note: 'נא למחוק' } as Partial<ReviewQueueItem>)]);
     const approve = within(card()).getByRole('button', { name: new RegExp(HE['review4.approve']) });
     expect(approve).toBeDisabled();
@@ -242,5 +246,89 @@ describe('POST /api/items/[id]/reject — the record as stored, only the status 
     m.detail = { id: ID, title: 'T', status: 'rejected', reviewed_by: null, deleted_at: null, keywords: [], fields: [], access: 'public' };
     m.review.mockResolvedValue({ ok: false, code: 'invalid_transition', message: 'no' });
     expect((await call()).status).toBe(409);
+  });
+});
+
+// ── PR #52: Approve asks first — with or without the AI's suggestions ─────────
+describe('the Approve dialog on a /review card', () => {
+  const loaded = (over: Record<string, unknown> = {}, aiPreview: unknown = null) => new Response(JSON.stringify({ ok: true, data: {
+    items: [{
+      item: { id: ID, title: TITLE, description: 'Contributor words', category: 'documents', community: 'cochin', provenance: null, language: null,
+        period: null, origin_place: null, access: 'public', keywords: ['Wedding'], fields: [{ field_key: 'maker', value: 'Expert', source: 'human' }, { field_key: 'material', value: 'AI said', source: 'ai' }],
+        contributor_delete_requested: false, ...over },
+      familyIds: ['f1'], candidates: [], suggestedCategory: 'material_culture', aiPreview,
+    }],
+    vocabulary: [{ id: 't', term: 'Wedding', variants: [] }],
+  } }));
+  const approved = (withAi = false) => new Response(JSON.stringify({ ok: true, data: { results: [{ id: ID, status: 200, ok: true, ...(withAi ? { aiFilled: ['period'] } : {}) }] } }));
+  const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST').map(([, init]) => JSON.parse((init as RequestInit).body as string));
+  const open = async () => {
+    const approve = within(card()).getByRole('button', { name: new RegExp(HE['review4.approve']) });
+    approve.focus();
+    fireEvent.click(approve);
+    const dialog = screen.getByRole('dialog', { name: HE['approve.title'] });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    return { approve, dialog };
+  };
+
+  it('with AI suggestions: shows what would be added, then “with” sends adoptAi flags and the card leaves, announced', async () => {
+    fetchMock.mockResolvedValueOnce(loaded({}, { period: '1950s', originPlace: 'Bombay', keywords: ['Wedding'] })).mockResolvedValueOnce(approved(true));
+    renderQueue();
+    const { dialog } = await open();
+    const preview = await within(dialog).findByRole('region', { name: HE['approve.aiHeading'] });
+    expect(within(preview).getByText('1950s')).toBeInTheDocument();
+    expect(within(preview).getByText('Bombay')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: HE['review4.cancel'] })).toHaveFocus();
+    const withAi = within(dialog).getByRole('button', { name: HE['approve.withAi'] });
+    expect(within(dialog).getByRole('button', { name: HE['approve.withoutAi'] })).toBeEnabled();
+    expect(within(dialog).queryByRole('combobox')).toBeNull(); // it has a category
+    fireEvent.click(withAi);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const [body] = posts();
+    expect(body).toMatchObject({ adoptAiCategory: true, adoptAiOtherFields: true });
+    // The browser sends the record as it stands (human fields only), never the AI's values.
+    expect(body.items[0]).toMatchObject({ id: ID, review: { description: 'Contributor words', category: 'documents', keywords: ['Wedding'], familyIds: ['f1'], fields: [{ key: 'maker', value: 'Expert' }] } });
+    expect(JSON.stringify(body)).not.toContain('1950s');
+    expect(screen.getByText(HE['approve.doneWithAi'].replace('{title}', TITLE))).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('group', { name: HE['review4.decisions'].replace('{title}', TITLE) })).toBeNull();
+  });
+
+  it('without AI suggestions: no flags; a record with no category asks for one right here', async () => {
+    fetchMock.mockResolvedValueOnce(loaded({ category: null }, { description: 'AI words' })).mockResolvedValueOnce(approved());
+    renderQueue();
+    const { dialog } = await open();
+    const without = await within(dialog).findByRole('button', { name: HE['approve.withoutAi'] });
+    expect(without).toBeDisabled();
+    // "With AI" can use the reading's category; "without" needs the reviewer's.
+    expect(within(dialog).getByRole('button', { name: HE['approve.withAi'] })).toBeEnabled();
+    const category = within(dialog).getByRole('combobox', { name: HE['approve.category'] });
+    expect(category).toHaveAccessibleDescription(HE['approve.categoryAiHint'].replace('{category}', HE['category.material_culture']));
+    fireEvent.change(category, { target: { value: 'oral_histories' } });
+    fireEvent.click(without);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ adoptAiCategory: false, adoptAiOtherFields: false, items: [{ review: { category: 'oral_histories', description: 'Contributor words' } }] });
+    await waitFor(() => expect(screen.getByText(HE['approve.done'].replace('{title}', TITLE))).toBeInTheDocument());
+  });
+
+  it('no AI suggestions: a short note and one “Approve item”; Escape cancels and focus returns', async () => {
+    fetchMock.mockResolvedValueOnce(loaded({}, null));
+    renderQueue();
+    const { approve, dialog } = await open();
+    expect(await within(dialog).findByText(HE['approve.noAi'])).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: HE['approve.withAi'] })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: HE['approve.approveItem'] })).toBeEnabled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts()).toHaveLength(0);
+    await waitFor(() => expect(approve).toHaveFocus());
+  });
+
+  it('a refusal stays in the dialog, announced; the card stays', async () => {
+    fetchMock.mockResolvedValueOnce(loaded({}, null)).mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { results: [{ id: ID, ok: false, error: { code: 'deletion_requested', message: 'refused' } }] } })));
+    renderQueue();
+    const { dialog } = await open();
+    fireEvent.click(await within(dialog).findByRole('button', { name: HE['approve.approveItem'] }));
+    expect(await within(dialog).findByText('refused')).toHaveAttribute('role', 'alert');
+    expect(card()).toBeInTheDocument();
   });
 });

@@ -116,3 +116,39 @@ export function fillFromAi(
 
   return { review: next, filled };
 }
+
+/**
+ * What "Approve with AI suggestions" would add to this record — exactly what
+ * the server's fill would write, computed the same way from the same reading
+ * (empty fields only, known tags only). Shown to the reviewer before they
+ * choose; null when the reading would add nothing.
+ */
+export interface AiPreview {
+  category?: string;
+  description?: string;
+  community?: string;
+  language?: string;
+  period?: string;
+  originPlace?: string;
+  keywords?: string[];
+  fields?: { key: string; value: string }[];
+}
+
+export function aiPreviewFor(
+  review: Record<string, unknown>,
+  source: AiFillSource,
+  vocabulary: Pick<VocabularyTerm, 'term' | 'variants'>[],
+): AiPreview | null {
+  const { review: next, filled } = fillFromAi(review, source, vocabulary, { adoptAiCategory: true, adoptAiOtherFields: true });
+  if (!filled.length) return null;
+  const preview: AiPreview = {};
+  for (const key of filled) {
+    if (key === 'keywords') preview.keywords = next.keywords as string[];
+    else if (key.startsWith('fields.')) {
+      const fieldKey = key.slice('fields.'.length);
+      const field = (next.fields as { key: string; value: string }[]).find((f) => f.key === fieldKey);
+      if (field) (preview.fields ??= []).push(field);
+    } else (preview as Record<string, unknown>)[key] = next[key];
+  }
+  return preview;
+}

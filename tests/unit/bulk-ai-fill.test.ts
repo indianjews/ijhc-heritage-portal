@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { fillFromAi, suggestedCategoryOf, usableReading, type AiFillSource } from '@/lib/items/bulk-ai-fill';
+import { aiPreviewFor, fillFromAi, suggestedCategoryOf, usableReading, type AiFillSource } from '@/lib/items/bulk-ai-fill';
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(), item: vi.fn(), review: vi.fn(), ensure: vi.fn(), vocabulary: vi.fn(), candidates: vi.fn(),
@@ -179,6 +179,29 @@ describe('POST /api/items/bulk-review with AI fill', () => {
     expect(data.items.map((row: { suggestedCategory: string | null }) => row.suggestedCategory)).toEqual(['material_culture', null]);
     // The browser still gets no reading text it does not need.
     expect(data.items[0].item.analysis).toEqual({ keywords: reading()!.keywords });
+  });
+});
+
+describe('the Approve dialog’s preview (PR #52)', () => {
+  it('aiPreviewFor names exactly what “with AI suggestions” would write — empty fields only, known tags only', () => {
+    const preview = aiPreviewFor({ ...emptyReview(), description: 'Mine' }, { analysis: reading(), fields: aiFields }, VOCAB);
+    expect(preview).toMatchObject({ category: 'material_culture', community: 'bene_israel', language: 'Marathi', period: '1950s', originPlace: 'Bombay', keywords: ['Wedding', 'Synagogue'] });
+    expect(preview).not.toHaveProperty('description'); // it has text: never replaced
+    expect(aiPreviewFor(emptyReview(), { analysis: reading({ off_topic: true }), fields: [] }, VOCAB)).toBeNull();
+    expect(aiPreviewFor(emptyReview(), { analysis: null, fields: [] }, VOCAB)).toBeNull();
+  });
+
+  it('GET adds each row’s preview, computed on the server from a fresh read; nothing when the reading adds nothing', async () => {
+    vi.resetAllMocks();
+    mocks.actor.mockResolvedValue({ id: 'expert', role: 'volunteer' });
+    mocks.vocabulary.mockResolvedValue(VOCAB);
+    mocks.candidates.mockResolvedValue([]);
+    mocks.item.mockImplementation(async (itemId: string) => itemId === id
+      ? { ...detail(), description: null, category: null, keywords: [], access: 'public' }
+      : { ...detail({ id: other, analysis: null }), keywords: [], access: 'public' });
+    const { data } = await (await batch.GET(new NextRequest(`https://example.test/api/items/bulk-review?id=${id}&id=${other}`))).json();
+    expect(data.items[0].aiPreview).toMatchObject({ category: 'material_culture', description: 'A wedding in Bombay, 1954.', keywords: ['Wedding', 'Synagogue'] });
+    expect(data.items[1].aiPreview).toBeNull();
   });
 });
 
