@@ -96,3 +96,29 @@ describe('the script stays inside its lane', () => {
     expect(source.indexOf("if (options.dryRun)")).toBeLessThan(source.indexOf('.update('));
   });
 });
+
+describe('the manual GitHub Actions workflow', () => {
+  const workflow = fs.readFileSync('.github/workflows/backfill-relevance.yml', 'utf8');
+  const runBlocks = [...workflow.matchAll(/^ {8}run: \|\n((?: {10}.*\n|\n)+)/gm)].map((m) => m[1]);
+  it('runs only by hand, with read-only permissions, and never two at once', () => {
+    expect(workflow).toMatch(/^on:\n  workflow_dispatch:\n/m);
+    expect(workflow).not.toMatch(/^\s+(push|pull_request|pull_request_target|schedule|workflow_run):/m);
+    expect(workflow).toMatch(/^permissions:\n  contents: read\n/m);
+    expect(workflow).toMatch(/concurrency:\n  group: backfill-relevance\n  cancel-in-progress: false/);
+  });
+  it('safe defaults: a dry run of the review queue, five records', () => {
+    expect(workflow).toMatch(/dry_run:[\s\S]*?type: boolean\n\s+default: true/);
+    expect(workflow).toMatch(/status:[\s\S]*?options: \[pending, all\]\n\s+default: pending/);
+    expect(workflow).toMatch(/limit:[\s\S]*?default: '5'/);
+    expect(workflow).toMatch(/delay_ms:[\s\S]*?default: '1200'/);
+  });
+  it('inputs and secrets reach the shell only through env:, never interpolated into a command', () => {
+    expect(runBlocks.length).toBeGreaterThanOrEqual(4);
+    for (const block of runBlocks) expect(block).not.toContain('${{');
+    expect(workflow).toContain('SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}');
+    expect(workflow).toContain('npx tsx scripts/backfill-relevance.ts "${args[@]}" 2>&1 | tee backfill-relevance.log');
+  });
+  it('keeps the log for 30 days, whatever happened', () => {
+    expect(workflow).toMatch(/if: always\(\)\n\s+uses: actions\/upload-artifact@v4[\s\S]*?path: backfill-relevance.log[\s\S]*?retention-days: 30/);
+  });
+});

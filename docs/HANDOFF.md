@@ -4,14 +4,15 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 25.12.2026 (PR #53)
+Updated: 25.12.2026 (PR #54)
 
 ## Current status
 
-- **`master`:** PRs #18–#52 are merged. The next PR (`features/backfill-relevance`: a one-time CLI that
-  scores older readings for 0057; no UI, route or migration) is open as PR #53.
-- **After 0057 is applied:** run `scripts/backfill-relevance.ts` once (dry run, then `--limit=5`, then the
-  rest; `docs/RUNBOOK.md`) so older records get relevance scores on `/review`.
+- **`master`:** PRs #18–#53 are merged. The next PR (`features/backfill-relevance-workflow`: a manual GitHub
+  Actions workflow for the relevance backfill; no app change, no migration) is open as PR #54.
+- **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
+  (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
+  locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -45,7 +46,16 @@ Updated: 25.12.2026 (PR #53)
 
 ## Last 5 PRs
 
-- **PR #53 — One-time backfill of the AI relevance score for older readings** *(open)*
+- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(open)*
+  - `.github/workflows/backfill-relevance.yml`: `workflow_dispatch` only; inputs `dry_run` (default true), `status`
+    (pending/all), `limit` (default 5; empty = all), `delay_ms` (default 1200). Inputs and secrets reach the shell
+    only through `env:` and are validated first (limit empty or 1–999999, delay 0–60000); secrets checked with a
+    named error (`GEMINI_API_KEY` not needed for a dry run). `permissions: contents: read`, checkout without
+    credentials, Node 22, `npm ci`, concurrency `backfill-relevance` (no cancel), 180-minute timeout.
+  - The log (stdout + stderr) is teed and uploaded as `backfill-relevance-log-<run id>` (`if: always()`, 30 days):
+    the ids for an undo. Needs repository secrets NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+    GEMINI_API_KEY. Not run from here (Actions cannot be triggered from this environment).
+- **PR #53 — One-time backfill of the AI relevance score for older readings**
   - `scripts/backfill-relevance.ts` (+ pure `backfill-relevance-lib.ts`, unit-tested): `--status=pending|all`,
     `--dry-run`, `--limit=N`, `--delay-ms=N`. Scores only the reading the screens show (newest of the primary
     file), only a finished real one without a score; writes the five `ai_relevance_*` columns guarded by
@@ -94,19 +104,6 @@ Updated: 25.12.2026 (PR #53)
     `/review` as pending. Anyone else's draft is 404 on every route and in the workbench page; the staff
     page redirects them to My Space. RLS (owner policies, no grants), routes (`stagingActor`, `mayUseDraft`,
     `draftCreator` before service-role work) and pages agree. Tested on scratch Postgres 16.
-- **PR #49 — AI relevance score for reviewers (advisory), from the existing reading**
-  - Stored on **`ai_analyses`, not `items`** (owner's decision, `docs/decisions-relevance.md`: AGENTS rule 1, and
-    anon reads every column of a published `items` row). `0057`: five `ai_relevance_*` columns + one CHECK (score
-    0–100, decision = the score's band, 6 communities, reasons ≤ 160). Tested on scratch Postgres 16.
-  - Same Gemini call: `RELEVANCE_RUBRIC` in the system instruction, an optional `relevance` object in the response
-    schema; `normalizeRelevance` clamps, derives the decision from the score, defaults the community to None,
-    and returns null (logged) when missing/malformed — the reading never fails for it; `raw` never holds it.
-  - Saved by `readInBackground` (queue, send-without-waiting, Read again; refreshed or cleared each reading) and by
-    `createItem` for the live `/upload` reading, which crosses the browser only sealed (`relevance-seal.ts`).
-    Before 0057 both drop the score and keep the reading; the queue query retries without the columns.
-  - UI: a strip on `/review` cards (score · band with icon — green/amber/crimson ≥ 7.9:1 — community, reason in the
-    reader's language), an "AI Relevance Assessment" card on `/review/[id]` (quiet note when none), and an
-    "AI relevance" filter (Suitable / Needs check / Low relevance / Not assessed yet). Never decides anything.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
