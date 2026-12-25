@@ -4,12 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 24.12.2026 (PR #51)
+Updated: 25.12.2026 (PR #52)
 
 ## Current status
 
-- **`master`:** PRs #18–#50 are merged. The next PR (`features/workbench-panes`: the Advanced Upload
-  workbench's three panes upgraded; no migration) is open as PR #51.
+- **`master`:** PRs #18–#51 are merged. The next PR (`features/review-approve-dialog`: /review cards —
+  small white decision tiles, full-width list, an Approve dialog with or without AI suggestions; no
+  migration) is open as PR #52.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -43,7 +44,20 @@ Updated: 24.12.2026 (PR #51)
 
 ## Last 5 PRs
 
-- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags** *(open)*
+- **PR #52 — /review cards: small white decision tiles, full-width list, Approve with or without AI suggestions** *(open)*
+  - Cards (list and grid): Reject, bin and Approve are one 52×44 white tile each (`CARD_TILE`: 1 px #6f8bbf edge,
+    3.43:1 on white / 3.04:1 on the card; `rounded-md`; colour on the icon/label only — #166534, #1b2a4a,
+    #9f1239, all ≥ 6:1). Approve stacks a small check over a `text-xs` label. Still ≥ 44 px targets; the
+    `/review/[id]` workbench keeps its larger buttons.
+  - List: no `max-w-4xl` cap — cards fill the row (measured: 1232/1232 px at 1280, 358/358 at 390); the picture
+    grows to 360 px from `xl`; from `lg` the summary and source sit side by side (378 px each at 1280).
+  - Approve opens `approve-dialog.tsx`: the server's `aiPreview` (GET bulk-review, `aiPreviewFor` = exactly what
+    the fill would write — empty fields only, known tags only) → "Approve with AI suggestions" (adoptAi flags
+    true; the server fills from a fresh read) or "Approve without AI suggestions" (flags false; the record as it
+    stands); none to add → one "Approve item". A record with no category gets a picker in the dialog ("with AI"
+    may use the reading's). Same POST, same checks; the deletion-request rule unchanged. No AI title exists to
+    suggest (`ai_analyses` has none). `/review/[id]` unchanged: it already adopts per field.
+- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags**
   - Pane 1: no Move up/down (order means nothing; the engine's `reorder` op stays). Arrow keys on a row (never in
     a field): ↓ next, ↑ previous but not out of a folder from its first item, toward the folder (→ rtl / ← ltr)
     closes it and returns to it, away on a folder opens it and goes to its first item; each move selects and
@@ -92,16 +106,6 @@ Updated: 24.12.2026 (PR #51)
     top-end corner; the Reject → recycle bin → Approve group anchored to the bottom (`mt-auto`), 66 px
     of free space between them on desktop list, 69 px in the grid. Same in grid view (body/rail row
     `items-stretch`). Tab order unchanged. No migration.
-- **PR #47 — /review cards: Select at the top-end corner, Reject → recycle bin → Approve, a larger preview**
-  - Each card: the picture first and never squeezed (`shrink-0`, 4:3; list 112 px on phones, 144 px from `sm`;
-    grid full width on top), a compact middle (`space-y-1.5`, frames `px-2.5 py-1.5`, summary two lines in
-    both views, "Show all" unchanged) and a slim rail at the writing end: Select (44×44, named "Select:
-    <title>") at its top corner, then Reject, the recycle bin and Approve (`compact`), top to bottom and in
-    tab order. The deletion-request note moved into the middle (still `del-<id>`, still Approve's
-    description). List cards are a CSS grid: on phones the picture sits above the words and the rail runs
-    down the end side (words ~228 px wide at 390 px); from `sm`, one row.
-  - The bin button (cards, `/review/[id]`, `/review/duplicates`) shows `RecycleBinIcon`: a bin with two
-    recycling arrows, drawn in lucide's grid (lucide has no such glyph). No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

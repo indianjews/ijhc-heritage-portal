@@ -18,12 +18,22 @@ import { cn } from '@/lib/utils';
  *   card surface; a 2px red edge), named the same way. It never rejects by
  *   itself: it opens a dialog.
  *
+ * On a /review queue card (PR #52, `compact`) all three are the same small
+ * white tile instead: 52×44 px, white, a thin soft-blue edge (#6f8bbf: 3.43:1
+ * on white, 3.04:1 on the card surface), gentle corners (rounded-md), and the
+ * meaning carried by calm colour on the icon and label — Approve green
+ * #166534 (7.1:1), the bin indigo #1b2a4a (14.2:1), Reject muted crimson
+ * #9f1239 (8.0:1); all ≥ 6:1 on the hover tint too. Approve stacks a small
+ * check over a text-xs label so it fits the same width.
+ *
  * All are at least 44×44px. The dialog (`DecisionDialog`) is a real
  * `role="dialog"`: focus moves to Cancel (the safe answer), Tab stays inside,
  * Escape closes it, and focus returns to the button that opened it.
  */
 
 const ICON = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border transition-colors disabled:pointer-events-none disabled:opacity-50';
+/** The card tile (PR #52): one size and one surface for all three decisions. */
+export const CARD_TILE = 'inline-flex h-11 min-h-11 w-[3.25rem] min-w-11 shrink-0 items-center justify-center rounded-md border border-[#6f8bbf] bg-white transition-colors hover:bg-[#eef4fb] disabled:pointer-events-none disabled:opacity-50';
 
 export function ApproveButton({ onClick, disabled, busy, children, describedBy, compact = false }: {
   onClick: () => void; disabled?: boolean; busy?: boolean; children: ReactNode; describedBy?: string;
@@ -31,10 +41,11 @@ export function ApproveButton({ onClick, disabled, busy, children, describedBy, 
   compact?: boolean;
 }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-describedby={describedBy} data-decision="approve"
-      className={cn('inline-flex min-h-11 items-center rounded-full bg-positive font-medium text-paper transition-colors hover:bg-positive/90 disabled:pointer-events-none disabled:opacity-50',
-        compact ? 'gap-1 px-3 text-sm' : 'gap-2 px-5')}>
-      {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
+    <button type="button" onClick={onClick} disabled={disabled} aria-describedby={describedBy} data-decision="approve" data-tile={compact ? '' : undefined}
+      className={compact
+        ? cn(CARD_TILE, 'flex-col gap-0.5 px-1 text-xs font-medium leading-none text-[#166534]')
+        : 'inline-flex min-h-11 items-center gap-2 rounded-full bg-positive px-5 font-medium text-paper transition-colors hover:bg-positive/90 disabled:pointer-events-none disabled:opacity-50'}>
+      {busy ? <Loader2 size={compact ? 14 : 16} className="animate-spin" aria-hidden /> : <Check size={compact ? 14 : 16} strokeWidth={compact ? 2.5 : 2} aria-hidden />}
       {children}
     </button>
   );
@@ -67,24 +78,24 @@ export function RecycleBinIcon({ size = 20, className }: { size?: number; classN
 }
 
 /** Icon only. `label` is the full accessible name (with the item's title on a queue card); `hint` the tooltip. */
-export function BinIconButton({ label, hint, onClick, disabled, busy }: {
-  label: string; hint: string; onClick: () => void; disabled?: boolean; busy?: boolean;
+export function BinIconButton({ label, hint, onClick, disabled, busy, compact = false }: {
+  label: string; hint: string; onClick: () => void; disabled?: boolean; busy?: boolean; compact?: boolean;
 }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={hint} data-decision="bin"
-      className={cn(ICON, 'border-control bg-paper text-ink hover:bg-paper-2')}>
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={hint} data-decision="bin" data-tile={compact ? '' : undefined}
+      className={compact ? cn(CARD_TILE, 'text-[#1b2a4a]') : cn(ICON, 'border-control bg-paper text-ink hover:bg-paper-2')}>
       {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <RecycleBinIcon size={20} />}
     </button>
   );
 }
 
-export function RejectIconButton({ label, hint, onClick, disabled, busy }: {
-  label: string; hint: string; onClick: () => void; disabled?: boolean; busy?: boolean;
+export function RejectIconButton({ label, hint, onClick, disabled, busy, compact = false }: {
+  label: string; hint: string; onClick: () => void; disabled?: boolean; busy?: boolean; compact?: boolean;
 }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={hint} data-decision="reject"
-      className={cn(ICON, 'border-2 border-critical bg-paper text-critical hover:bg-critical/8')}>
-      {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <X size={20} strokeWidth={2.75} aria-hidden />}
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={hint} data-decision="reject" data-tile={compact ? '' : undefined}
+      className={compact ? cn(CARD_TILE, 'text-[#9f1239]') : cn(ICON, 'border-2 border-critical bg-paper text-critical hover:bg-critical/8')}>
+      {busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <X size={compact ? 18 : 20} strokeWidth={compact ? 2.25 : 2.75} aria-hidden />}
     </button>
   );
 }

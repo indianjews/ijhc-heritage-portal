@@ -6,10 +6,10 @@ import { useMessages } from '@/lib/i18n/provider';
 import { categoryKey } from '@/lib/i18n/labels';
 import { CATEGORIES, type ItemDetail, type ItemCategory, type AccessLevel } from '@/lib/types';
 import { ACCESS_LEVELS } from '@/lib/access';
-import { fieldDef } from '@/lib/fields/registry';
 import { AlertOctagon } from 'lucide-react';
 import type { ReviewCandidate } from '@/lib/items/queries';
 import { normaliseChosen, resolveTerms, type VocabularyTerm } from '@/lib/vocabulary/thesaurus';
+import { approvalReview } from '@/lib/items/approval-body';
 
 type Row = { item: ItemDetail; familyIds: string[]; candidates: ReviewCandidate[]; category: ItemCategory | ''; access: AccessLevel; keywords: string[]; suggestedCategory: ItemCategory | null };
 const button = 'min-h-11 rounded-full border border-rule-strong bg-paper px-5 font-medium focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50';
@@ -56,14 +56,7 @@ export function ReviewBulkTable({ ids, close, completed }: { ids: string[]; clos
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adoptAiCategory: true, adoptAiOtherFields, items: eligible.map(row => ({
           id: row.item.id,
-          review: {
-            title: row.item.title, description: row.item.description, category: row.category || null,
-            community: row.item.community, provenance: row.item.provenance, language: row.item.language,
-            period: row.item.period, originPlace: row.item.origin_place, access: row.access,
-            keywords: row.keywords, familyIds: row.familyIds,
-            fields: row.item.fields.filter(field => field.source !== 'ai' && !fieldDef(field.field_key)?.column)
-              .map(field => ({ key: field.field_key, value: field.value })),
-          },
+          review: approvalReview(row, { category: row.category, access: row.access, keywords: row.keywords }),
         })) }),
       });
       const body = await response.json();

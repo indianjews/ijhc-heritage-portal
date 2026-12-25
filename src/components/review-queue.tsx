@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AlertOctagon, AlertTriangle, Copy } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
+import { ApproveDialog } from './approve-dialog';
 import { FilePreview } from './file-preview';
 import { ReadingBadge, readingKindKey, readingReasonKey } from './reading-status';
 import { ReviewBulkTable } from './review-bulk-table';
@@ -39,14 +40,16 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
   // Items whose contributor asked for deletion (0052): first in the queue, and one click to see only them.
   const [deletionsOnly, setDeletionsOnly] = useState(false);
   /*
-   * Deciding from a card (24.12.2026). Approve opens the one-item approval
-   * table (the same checks as "Approve selected": category confirmed, never
-   * a flagged item); Reject and Move to bin ask first in a dialog naming the
+   * Deciding from a card (24.12.2026). Approve opens a dialog (PR #52,
+   * approve-dialog.tsx): what the AI would add, then "with" or "without AI
+   * suggestions" — the same server checks as "Approve selected", never a
+   * flagged item; Reject and Move to bin ask first in a dialog naming the
    * item. Reject goes to /api/items/[id]/reject, which rejects the record as
    * stored; the bin to the existing DELETE. A decided card leaves the list,
    * the outcome is announced, and focus moves to that announcement.
    */
   const [asking, setAsking] = useState<{ kind: 'reject' | 'bin'; item: QueueItem } | null>(null);
+  const [approving, setApproving] = useState<QueueItem | null>(null);
   const [asked, setAsked] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [outcome, setOutcome] = useState<string | null>(null);
   const outcomeRef = useRef<HTMLParagraphElement>(null);
@@ -151,6 +154,14 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
     <p ref={outcomeRef} tabIndex={-1} role="status" className={outcome ? 'rounded-lg border-s-[3px] border-positive bg-paper-2 px-4 py-2.5 font-medium' : 'sr-only'}>{outcome}</p>
     {asking && <DecisionDialog kind={asking.kind} itemTitle={asking.item.title} busy={asked.busy} error={asked.error}
       onConfirm={() => void confirmAsked()} onClose={() => { setAsking(null); setAsked({ busy: false, error: null }); }} />}
+    {approving && <ApproveDialog itemId={approving.id} itemTitle={approving.title} onClose={() => setApproving(null)}
+      onApproved={message => {
+        const id = approving.id;
+        setDone(previous => [...new Set([...previous, id])]);
+        setSelected(previous => previous.filter(selectedId => selectedId !== id));
+        setApproving(null);
+        setOutcome(message);
+      }} />}
     {batch && <ReviewBulkTable ids={batch} close={() => setBatch(null)} completed={ids => { setDone(previous => [...new Set([...previous, ...ids])]); setSelected(previous => previous.filter(id => !ids.includes(id))); }} />}
     {/*
       Cards (24.12.2026): the content summary and the source each in their own frame, and the
@@ -164,7 +175,11 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       writing end (left in Hebrew, right in English) spanning the card's height: "Select" pinned to its
       top corner, the Reject → recycle bin → Approve group anchored to its bottom. 44 px targets.
     */}
-    <ul className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'max-w-4xl space-y-2.5'}>{visible.map(item => {
+    {/*
+      PR #52: list cards span the whole row (no 56rem cap), the rail at the far end; the space goes to a
+      larger picture (360 px from xl) and, from lg, the summary and the source side by side, so lines stay short.
+    */}
+    <ul className={view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'w-full space-y-2.5'} data-queue-view={view}>{visible.map(item => {
       const body = (
       <div className={`min-w-0 flex-1 space-y-1.5 ${view === 'list' ? 'col-start-1 row-start-2 sm:col-start-2 sm:row-start-1' : ''}`}>
         <Link href={`/review/${item.id}`} className="inline-flex min-h-11 items-center break-words font-display text-lg leading-snug underline-offset-4 hover:underline focus-visible:outline-2">{item.title}</Link>
@@ -189,8 +204,11 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
         {item.aiReading && <p className="text-sm leading-snug text-muted">{t(readingReasonKey(item.aiReading.reasonKey))}</p>}
         {/* The AI relevance score (0057): advisory, reviewers only; nothing when there is none. */}
         <RelevanceStrip relevance={relevanceOf(item.analysis)} />
-        <SummaryFrame item={item} />
-        <SourceFrame item={item} />
+        {/* In the list, from lg: the summary and the source side by side (one alone takes the width). */}
+        <div data-frames className={view === 'list' ? 'flex flex-col gap-1.5 lg:flex-row lg:items-stretch lg:*:min-w-0 lg:*:flex-1' : 'space-y-1.5'}>
+          <SummaryFrame item={item} />
+          <SourceFrame item={item} />
+        </div>
         <p className="break-words text-sm leading-snug text-muted" dir="auto">{[...new Set([...item.contributor_keywords, ...(item.analysis?.keywords ?? [])])].join(', ')}</p>
         {item.contributor_delete_requested && item.contributor_delete_note && <DeletionRequestStrip note={item.contributor_delete_note} t={t} />}
         {flaggedIds.has(item.id) && <p id={`del-${item.id}`} className="text-sm text-critical">{t('del.noBulk')}</p>}
@@ -204,11 +222,11 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
           </label>
           {/* Anchored to the bottom of the rail, away from Select at the top. */}
           <div role="group" aria-label={t('review4.decisions', { title: item.title })} data-decision-column className="mt-auto flex flex-col items-center gap-1.5">
-            <RejectIconButton label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking)}
+            <RejectIconButton compact label={`${t('review4.reject')}: ${item.title}`} hint={t('review4.reject')} disabled={Boolean(batch) || Boolean(asking) || Boolean(approving)}
               onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'reject', item }); }} />
-            <BinIconButton label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking)}
+            <BinIconButton compact label={`${t('review4.bin')}: ${item.title}`} hint={t('review4.bin')} disabled={Boolean(batch) || Boolean(asking) || Boolean(approving)}
               onClick={() => { setOutcome(null); setAsked({ busy: false, error: null }); setAsking({ kind: 'bin', item }); }} />
-            <ApproveButton compact onClick={() => setBatch([item.id])} disabled={Boolean(batch) || Boolean(asking) || flaggedIds.has(item.id)}
+            <ApproveButton compact onClick={() => { setOutcome(null); setApproving(item); }} disabled={Boolean(batch) || Boolean(asking) || Boolean(approving) || flaggedIds.has(item.id)}
               describedBy={flaggedIds.has(item.id) ? `del-${item.id}` : undefined}>
               {t('review4.approve')}<span className="sr-only">: {item.title}</span>
             </ApproveButton>
@@ -218,8 +236,8 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       return <li key={item.id} data-queue-card className={`card min-w-0 overflow-hidden ${view === 'list'
       // Phone: the picture above the words, the rail down the whole end side; from sm, one row.
       // From sm the picture has its own wide track (240/288/320 px) and the words a narrower one.
-      ? 'grid grid-cols-[1fr_auto] items-start gap-x-2.5 gap-y-2 p-3 sm:grid-cols-[15rem_minmax(0,1fr)_auto] sm:gap-x-3 md:grid-cols-[18rem_minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)_auto]' : 'flex flex-col'}`}>
-      <div data-queue-preview className={view === 'list' ? 'col-start-1 row-start-1 aspect-[4/3] w-28 shrink-0 justify-self-start overflow-hidden rounded-lg bg-paper-2 sm:w-60 md:w-72 lg:w-80' : 'aspect-[4/3] w-full shrink-0 overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
+      ? 'grid w-full grid-cols-[1fr_auto] items-start gap-x-2.5 gap-y-2 p-3 sm:grid-cols-[15rem_minmax(0,1fr)_auto] sm:gap-x-3 md:grid-cols-[18rem_minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)_auto] xl:grid-cols-[22.5rem_minmax(0,1fr)_auto] xl:gap-x-4' : 'flex flex-col'}`}>
+      <div data-queue-preview className={view === 'list' ? 'col-start-1 row-start-1 aspect-[4/3] w-28 shrink-0 justify-self-start overflow-hidden rounded-lg bg-paper-2 sm:w-60 md:w-72 lg:w-80 xl:w-[22.5rem]' : 'aspect-[4/3] w-full shrink-0 overflow-hidden bg-paper-2'}><FilePreview file={item.file} alt={item.title} still /></div>
       {view === 'list' ? <>{body}{rail}</> : <div className="flex min-w-0 flex-1 items-stretch gap-2.5 p-3">{body}{rail}</div>}
     </li>;
     })}</ul>
