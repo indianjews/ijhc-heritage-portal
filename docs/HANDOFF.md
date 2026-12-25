@@ -9,7 +9,7 @@ Updated: 25.12.2026 (PR #54)
 ## Current status
 
 - **`master`:** PRs #18–#53 are merged. The next PR (`features/backfill-relevance-workflow`: a manual GitHub
-  Actions workflow for the relevance backfill; no app change, no migration) is not opened yet.
+  Actions workflow for the relevance backfill; no app change, no migration) is open as PR #54.
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
   (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
   locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
@@ -46,7 +46,7 @@ Updated: 25.12.2026 (PR #54)
 
 ## Last 5 PRs
 
-- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(not opened yet)*
+- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(open)*
   - `.github/workflows/backfill-relevance.yml`: `workflow_dispatch` only; inputs `dry_run` (default true), `status`
     (pending/all), `limit` (default 5; empty = all), `delay_ms` (default 1200). Inputs and secrets reach the shell
     only through `env:` and are validated first (limit empty or 1–999999, delay 0–60000); secrets checked with a
