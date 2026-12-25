@@ -4,13 +4,14 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 25.12.2026 (PR #52)
+Updated: 25.12.2026 (PR #53)
 
 ## Current status
 
-- **`master`:** PRs #18–#51 are merged. The next PR (`features/review-approve-dialog`: /review cards —
-  small white decision tiles, full-width list, an Approve dialog with or without AI suggestions; no
-  migration) is open as PR #52.
+- **`master`:** PRs #18–#52 are merged. The next PR (`features/backfill-relevance`: a one-time CLI that
+  scores older readings for 0057; no UI, route or migration) is open as PR #53.
+- **After 0057 is applied:** run `scripts/backfill-relevance.ts` once (dry run, then `--limit=5`, then the
+  rest; `docs/RUNBOOK.md`) so older records get relevance scores on `/review`.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -44,7 +45,16 @@ Updated: 25.12.2026 (PR #52)
 
 ## Last 5 PRs
 
-- **PR #52 — /review cards: small white decision tiles, full-width list, Approve with or without AI suggestions** *(open)*
+- **PR #53 — One-time backfill of the AI relevance score for older readings** *(open)*
+  - `scripts/backfill-relevance.ts` (+ pure `backfill-relevance-lib.ts`, unit-tested): `--status=pending|all`,
+    `--dry-run`, `--limit=N`, `--delay-ms=N`. Scores only the reading the screens show (newest of the primary
+    file), only a finished real one without a score; writes the five `ai_relevance_*` columns guarded by
+    `is null`; never `items`, never a new row (records with none are counted and left).
+  - Reuses `RELEVANCE_RUBRIC`, the schema fragment, `normalizeRelevance`, `relevanceColumns`, `GEMINI_MODEL`
+    and `meteredClient` (spend cap stops the run). Little text → a small picture from Storage. 429/5xx retried.
+  - Loads `server-only` modules from plain Node through `scripts/server-only-shim.cjs` (resolved for this
+    process only). Not run against production from here: no credentials in this environment.
+- **PR #52 — /review cards: small white decision tiles, full-width list, Approve with or without AI suggestions**
   - Cards (list and grid): Reject, bin and Approve are one 52×44 white tile each (`CARD_TILE`: 1 px #6f8bbf edge,
     3.43:1 on white / 3.04:1 on the card; `rounded-md`; colour on the icon/label only — #166534, #1b2a4a,
     #9f1239, all ≥ 6:1). Approve stacks a small check over a `text-xs` label. Still ≥ 44 px targets; the
@@ -97,15 +107,6 @@ Updated: 25.12.2026 (PR #52)
   - UI: a strip on `/review` cards (score · band with icon — green/amber/crimson ≥ 7.9:1 — community, reason in the
     reader's language), an "AI Relevance Assessment" card on `/review/[id]` (quiet note when none), and an
     "AI relevance" filter (Suitable / Needs check / Low relevance / Not assessed yet). Never decides anything.
-- **PR #48 — /review cards, image first: a 320 px list preview, a narrower text column, the decisions anchored bottom**
-  - List view: the picture gets its own grid track — `15rem`/`18rem`/`20rem` at sm/md/lg (240/288/320 px,
-    4:3, `shrink-0`), the words `minmax(0,1fr)`, the list capped at `max-w-4xl`. Measured at 1280 px
-    (Hebrew): card 896×280, picture 320×240, words 448 px (was 144 px vs 780 px). Phones unchanged (390 px:
-    picture 112×84 above the words, words 228 px).
-  - The rail spans the card (`self-stretch flex-col justify-between`): Select (44×44) pinned to the
-    top-end corner; the Reject → recycle bin → Approve group anchored to the bottom (`mt-auto`), 66 px
-    of free space between them on desktop list, 69 px in the grid. Same in grid view (body/rail row
-    `items-stretch`). Tab order unchanged. No migration.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,

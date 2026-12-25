@@ -688,6 +688,32 @@ of up to ten words in English and in Hebrew. No extra call. **Advisory only:** n
   is ignored. Rotating the service-role key only voids seals of uploads in flight (they save without a score).
 - **Older items** have no score until read again.
 
+### Backfilling the score for older readings (one time, manual)
+
+`scripts/backfill-relevance.ts` scores readings made before 0057. Needs `NEXT_PUBLIC_SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` in the shell (or `.env.local`, which never overrides them).
+
+```bash
+npx tsx scripts/backfill-relevance.ts --dry-run      # counts only: no model call, no write
+npx tsx scripts/backfill-relevance.ts --limit=5      # a small real run; check the five cards on /review
+npx tsx scripts/backfill-relevance.ts                # the review queue (--status=all adds approved records)
+```
+
+- Scores only the reading the screens show, only when it finished, by the real model, with no score; the
+  update is guarded by `ai_relevance_score is null`, so a rerun or a parallel reading never overwrites.
+- Writes the five `ai_relevance_*` columns only: never `items`, never another column, never a new row.
+  Records with no reading row, a queued/running or failed reading, or a simulated (`mock`) one are counted
+  and left alone (a reading scores itself when it runs).
+- One small call per record (the same rubric, schema, normaliser and model as the reading), through the
+  metered client: the daily spend cap applies and stops the run. `--delay-ms` (default 1200) spaces the
+  calls; 429/5xx are retried after 2, 4 and 8 s; other failures are logged by id and the run goes on.
+- A record with almost no text also sends a small picture of itself (poster, preview, or an original image
+  ≤ 4 MB) from Storage.
+- Undo (scores only, nothing else is touched): `update public.ai_analyses set ai_relevance_score = null,
+  ai_relevance_decision = null, ai_relevance_community = null, ai_relevance_reason = null,
+  ai_relevance_reason_he = null where item_id in (…);` with the record ids the run printed (one per
+  `[n/N] <id> →` line; keep the output: `… | tee backfill-relevance.log`).
+
 ## Draft uploads and permitted uploaders (0058)
 
 Collection Upload (`/archive-upload`) now has one "Add files" window (this device, or a Google Drive link for

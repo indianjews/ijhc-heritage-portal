@@ -56,8 +56,10 @@ describe('/api/analyze → the contributor’s browser', () => {
     }));
     const text = await response.text();
     expect(response.status).toBe(200);
-    for (const secret of ['"relevance"', 'ai_relevance', '91', 'Paradesi', 'פרדסי', 'ACCEPT']) expect(text).not.toContain(secret);
     const body = JSON.parse(text);
+    // Searched with the seal taken out: it is random ciphertext and may contain "91" by chance (a flake fixed in PR #53).
+    const clear = JSON.stringify({ ...body, data: { ...body.data, relevanceSeal: '<seal>' } });
+    for (const secret of ['"relevance"', 'ai_relevance', '91', 'Paradesi', 'פרדסי', 'ACCEPT']) expect(clear).not.toContain(secret);
     expect(body.data.analysis.summary).toBe('A ketubah.');
     expect(openRelevanceSeal(body.data.relevanceSeal, PATH)).toEqual(relevance);
   });
