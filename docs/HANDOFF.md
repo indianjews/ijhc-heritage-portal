@@ -9,7 +9,7 @@ Updated: 25.12.2026 (PR #53)
 ## Current status
 
 - **`master`:** PRs #18–#52 are merged. The next PR (`features/backfill-relevance`: a one-time CLI that
-  scores older readings for 0057; no UI, route or migration) is not opened yet.
+  scores older readings for 0057; no UI, route or migration) is open as PR #53.
 - **After 0057 is applied:** run `scripts/backfill-relevance.ts` once (dry run, then `--limit=5`, then the
   rest; `docs/RUNBOOK.md`) so older records get relevance scores on `/review`.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
@@ -45,7 +45,7 @@ Updated: 25.12.2026 (PR #53)
 
 ## Last 5 PRs
 
-- **PR #53 — One-time backfill of the AI relevance score for older readings** *(not opened yet)*
+- **PR #53 — One-time backfill of the AI relevance score for older readings** *(open)*
   - `scripts/backfill-relevance.ts` (+ pure `backfill-relevance-lib.ts`, unit-tested): `--status=pending|all`,
     `--dry-run`, `--limit=N`, `--delay-ms=N`. Scores only the reading the screens show (newest of the primary
     file), only a finished real one without a score; writes the five `ai_relevance_*` columns guarded by
