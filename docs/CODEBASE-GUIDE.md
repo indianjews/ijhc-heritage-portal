@@ -432,7 +432,8 @@ src/lib/
 supabase/migrations/          0001…0049, applied in order. Never edit an applied migration.
 tests/unit/                   Vitest (≈900 tests). tests/e2e/ Playwright (permissions, admin).
 .github/workflows/ai-queue.yml  DISABLED: the former every-10-minutes trigger. The queue is now called by a Supabase pg_cron + pg_net job (set up in Supabase, not in this repo; RUNBOOK)
-scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, guides/capture
+scripts/                      deploy, backup, seed, translate-ui, backfill-checksums, backfill-relevance (PR #53: one-time
+                              0057 scores for older readings; pure helpers in backfill-relevance-lib.ts; RUNBOOK), guides/capture
 docs/                         RUNBOOK (incidents), decisions-2010 (Inon's decisions), phase reports
 ```
 

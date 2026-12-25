@@ -6,6 +6,8 @@ Each entry is at most 2 lines, in this format:
 When this file reaches 30 entries, the oldest 10 are folded into one paragraph
 in `docs/MILESTONES.md` (see `CLAUDE.md`).
 
+- **PR #48 (/review cards, image first: a 320 px list preview, a narrower text column, decisions anchored bottom):** list cards a CSS grid with the picture in its own track (240/288/320 px), the words narrower, Select pinned to the rail's top and the decisions to its bottom (`mt-auto`); body/rail built once and placed per view.
+  **Guardrail / Do NOT:** let a flex row squeeze the text on phones; duplicate the card JSX per view; cap list cards with `max-w-4xl` again (PR #52 spends the width on the picture and side-by-side frames instead).
 - **PR #47 (/review cards: Select at the top-end corner; Reject → recycle bin → Approve; a larger preview):** the picture first and never squeezed; a slim rail at the writing end with Select (44×44, "Select: <title>") on top and the decisions below, in tab order; `RecycleBinIcon` (a bin with recycling arrows, drawn in lucide's grid) on cards, `/review/[id]` and `/review/duplicates`.
   **Guardrail / Do NOT:** use lucide's plain trash icon for the bin (it reads "delete forever"); put the deletion-request note outside the card middle (Approve's description points at `del-<id>`); let the list layout squeeze text on phones (CSS grid, not flex).
 - **PR #46 (posters for videos and PDFs; "Generate preview"; museum cover cards):** `0056` `item_files.thumbnail_path` (CHECK `thumbnails/…`); a browser-only maker (video frame, PDF page 1 via `pdfjs-dist` with the worker in `/vendor/`, `useWasm: false`) on every upload path; posters signed and re-checked server-side; "Generate preview" on `/review/[id]`; `MediaCover` when there is none.
