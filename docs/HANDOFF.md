@@ -10,7 +10,7 @@ Updated: 25.12.2026 (PR #52)
 
 - **`master`:** PRs #18–#51 are merged. The next PR (`features/review-approve-dialog`: /review cards —
   small white decision tiles, full-width list, an Approve dialog with or without AI suggestions; no
-  migration) is not opened yet.
+  migration) is open as PR #52.
 - **`0058` (PR #50) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`) with the deploy:
   without it a permitted (windowed) uploader can start a draft but cannot open it; staff are unaffected.
 - **`0057` (PR #49) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of
@@ -44,7 +44,7 @@ Updated: 25.12.2026 (PR #52)
 
 ## Last 5 PRs
 
-- **PR #52 — /review cards: small white decision tiles, full-width list, Approve with or without AI suggestions** *(not opened yet)*
+- **PR #52 — /review cards: small white decision tiles, full-width list, Approve with or without AI suggestions** *(open)*
   - Cards (list and grid): Reject, bin and Approve are one 52×44 white tile each (`CARD_TILE`: 1 px #6f8bbf edge,
     3.43:1 on white / 3.04:1 on the card; `rounded-md`; colour on the icon/label only — #166534, #1b2a4a,
     #9f1239, all ≥ 6:1). Approve stacks a small check over a `text-xs` label. Still ≥ 44 px targets; the
