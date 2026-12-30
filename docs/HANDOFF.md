@@ -4,12 +4,12 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 25.12.2026 (PR #54)
+Updated: 30.12.2026 (PR #55)
 
 ## Current status
 
-- **`master`:** PRs #18–#53 are merged. The next PR (`features/backfill-relevance-workflow`: a manual GitHub
-  Actions workflow for the relevance backfill; no app change, no migration) is open as PR #54.
+- **`master`:** PRs #18–#54 are merged. The next PR (`features/review-bulk-reject-pagination`: bulk Reject and
+  bulk recycle bin on /review, pagination above the cards too; no migration) is not opened yet.
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
   (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
   locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
@@ -46,7 +46,21 @@ Updated: 25.12.2026 (PR #54)
 
 ## Last 5 PRs
 
-- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(open)*
+- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too** *(not opened yet)*
+  - The selection bar holds Approve selected (the table, unchanged), **Reject selected** and **Move selected to
+    the recycle bin**, in a named group, as PR #52's calm white buttons (#6f8bbf edge, crimson / indigo text).
+    Each opens `bulk-decision-dialog.tsx` (an alertdialog: count, first 8 titles, Cancel focused, Escape closes,
+    focus back); the bin takes one optional reason for all, Reject none (as on the card).
+  - `POST /api/items/bulk-decide` runs the single decisions per record — `rejectStoredRecord`, and the bin route's
+    core now shared as `binStoredRecord` — with every gate (`getCurrentVolunteer`, `reviewGuard`, RLS) and the same
+    records (`review_item` events; `deleted_by`/`deleted_reason`). One failure never stops the rest; the screen
+    removes what succeeded, clears the selection and announces "Rejected 2 of 3. 1 could not be processed: <title> —
+    <reason>" in the status line.
+  - One pager rendered twice: above the cards and below, on the same page state (still React state, not a URL
+    parameter, as before); `<nav>` labels "Pagination (top)" / "(bottom)" ("דפדוף בעמודים (למעלה/למטה)"); a filter
+    change resets both to page one. Measured: ≥ 44 px targets, no horizontal overflow at 1280 and 390 px, he and en.
+  - Selection still skips cards whose contributor asked for deletion (they are opened one by one).
+- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)**
   - `.github/workflows/backfill-relevance.yml`: `workflow_dispatch` only; inputs `dry_run` (default true), `status`
     (pending/all), `limit` (default 5; empty = all), `delay_ms` (default 1200). Inputs and secrets reach the shell
     only through `env:` and are validated first (limit empty or 1–999999, delay 0–60000); secrets checked with a
@@ -91,19 +105,6 @@ Updated: 25.12.2026 (PR #54)
     bilingual concept groups; in the browser, no model call). Saves keep new tags as typed; on publish an expert's
     new tags join the vocabulary (`ensureKeywords`, as on `/review`), a permitted uploader's become their own words
     + suggestions for experts (no new permission).
-- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)**
-  - `/archive-upload`: no intro under the h1; ONE "Add files" window (experts: two pressed buttons —
-    this device / a Google Drive link — both panels mounted, `#drive-import` opens Drive); the year and
-    "Date unknown" on one row; the compact attribution beside the consent (2 columns from md); the
-    filename-grouping rules moved out of the intro and the panels into a closed `<details>` at the bottom.
-    The grouping itself is untouched.
-  - Drafts split by role (owner's decision, `docs/decisions-own-drafts.md`; **0058**): staff see every draft
-    on `/archive-upload/drafts` ("Draft uploads / העלאות טיוטה", archive menu); anyone who may use
-    Collection Upload sees their own in My Space (`#my-drafts`). A pending account inside its window may
-    now organise ITS OWN drafts (local files only; no attribution; no Drive), and publish them into
-    `/review` as pending. Anyone else's draft is 404 on every route and in the workbench page; the staff
-    page redirects them to My Space. RLS (owner policies, no grants), routes (`stagingActor`, `mayUseDraft`,
-    `draftCreator` before service-role work) and pages agree. Tested on scratch Postgres 16.
 ## Known gaps / open items
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
