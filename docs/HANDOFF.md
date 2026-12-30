@@ -51,7 +51,7 @@ Updated: 30.12.2026 (PR #56)
 
 ## Last 5 PRs
 
-- **PR #56 — Text in this item on /portal/[id]; reviewer translations without a button** *(not opened yet)*
+- **PR #56 — Text in this item on /portal/[id]; reviewer translations without a button** *(open)*
   - 0059: `items.item_text`/`item_text_lang` (public, set only by a reviewer through `review_item_with_text`),
     `item_translations` field `item_text`, `ai_analyses.translations` (experts only). Decision:
     `docs/decisions-item-text.md`.
