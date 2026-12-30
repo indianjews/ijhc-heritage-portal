@@ -56,6 +56,8 @@ export async function GET(request: NextRequest) {
           category: item.category, community: item.community, provenance: item.provenance,
           language: item.language, period: item.period, origin_place: item.origin_place,
           access: item.access, keywords: item.keywords, contributor_keywords: item.contributor_keywords,
+          // The item's own text (0059), when it has one: kept by either approval choice.
+          item_text: item.item_text ?? null, item_text_lang: item.item_text_lang ?? null,
           fields: item.fields, analysis: item.analysis ? { keywords: item.analysis.keywords } : null,
           // A contributor asked for deletion (0052): shown, never approved in bulk.
           contributor_delete_requested: Boolean(item.contributor_delete_requested),

@@ -264,7 +264,10 @@ export async function POST(request: NextRequest) {
        * to the contributor's browser. It leaves only as a sealed, path-bound
        * string the browser cannot read or alter, which /api/items opens.
        */
-      const { relevance, ...reading } = analysis;
+      // The reading's translations (0059) are for reviewers too, and a browser never supplies them: dropped here,
+      // made for a live upload when a reviewer first opens it (auto-translation on /review/[id]).
+      const { relevance, translations: _translations, ...reading } = analysis;
+      void _translations;
       const relevanceSeal = relevance ? sealRelevance(parsed.data.path, relevance) : null;
 
       return ok({

@@ -13,7 +13,7 @@ import { publicationRecipients } from '@/lib/mail/recipients';
 import { readWatchers } from '@/lib/mail/watchers';
 import { siteUrl } from '@/lib/site';
 import { getCurrentVolunteer } from '@/lib/supabase/server';
-import { translateRecord, verifyRecord } from '@/lib/translate';
+import { translateItemText, translateRecord, verifyRecord } from '@/lib/translate';
 import { ensureKeywords, setItemFamilies } from '@/lib/vocabulary/mutations';
 import { CATEGORIES, COMMUNITIES } from '@/lib/types';
 
@@ -37,6 +37,9 @@ const Body = z.object({
   originPlace: z.string().trim().max(200).nullable(),
   access: z.enum(ACCESS_LEVELS as [string, ...string[]]),
   familyIds: z.array(z.string().uuid()).max(12).optional(),
+  /** The text written in the item (0059). Absent: unchanged; null or blank: cleared. */
+  itemText: z.string().max(60000).nullable().optional(),
+  itemTextLang: z.string().trim().max(40).nullable().optional(),
   /**
    * The record's tree fields, complete. Absent keys are removed, which is how a
    * reviewer says "the item does not carry this" — see reviewItem.
@@ -96,6 +99,7 @@ export async function reviewRecord(request: NextRequest, id: string, options: { 
       originPlace: body.originPlace,
       access: body.access as never,
       fields: body.fields ?? [],
+      ...(body.itemText !== undefined ? { itemText: { text: body.itemText?.trim() || null, lang: body.itemText?.trim() ? body.itemTextLang ?? null : null } } : {}),
       aiFilled: options.aiFilled,
     });
 
@@ -130,6 +134,8 @@ export async function reviewRecord(request: NextRequest, id: string, options: { 
       after(async () => {
         try {
           await translateRecord(id);
+          // The text written in the item (0059), into every language but its own — English included.
+          await translateItemText(id).catch((error) => console.error('[review] item text not translated', error));
 
           /*
            * And then check that it worked.

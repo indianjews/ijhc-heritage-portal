@@ -4,12 +4,15 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 30.12.2026 (PR #55)
+Updated: 30.12.2026 (PR #56, after #55 merged)
 
 ## Current status
 
-- **`master`:** PRs #18–#54 are merged. The next PR (`features/review-bulk-reject-pagination`: bulk Reject and
-  bulk recycle bin on /review, pagination above the cards too; no migration) is open as PR #55.
+- **`master`:** PRs #18–#55 are merged. The next PR (`features/ocr-translation`: the text in an item on
+  `/portal/[id]` and reviewer translations without a button; migration 0059) is open as PR #56, with master
+  (#55) merged in.
+- **`0059` (PR #56) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of the
+  deploy: without it readings save without translations and item text is not saved (the decision still is).
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
   (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
   locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
@@ -19,7 +22,7 @@ Updated: 30.12.2026 (PR #55)
   the deploy: without it readings save as before and no score shows.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
-- **Latest migration:** `0058_own_staging_drafts.sql` (PR #50), after `0057_item_relevance_score.sql` (PR #49) and `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
+- **Latest migration:** `0059_item_text_and_reading_translations.sql` (PR #56), after `0058_own_staging_drafts.sql` (PR #50), after `0057_item_relevance_score.sql` (PR #49) and `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -46,7 +49,23 @@ Updated: 30.12.2026 (PR #55)
 
 ## Last 5 PRs
 
-- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too** *(open)*
+- **PR #56 — Text in this item on /portal/[id]; reviewer translations without a button** *(open)*
+  - 0059: `items.item_text`/`item_text_lang` (public, set only by a reviewer through `review_item_with_text`),
+    `item_translations` field `item_text`, `ai_analyses.translations` (experts only). Decision:
+    `docs/decisions-item-text.md`.
+  - The reading prompt also returns Hebrew/English of its summary and OCR text (same call;
+    `src/lib/ai/reading-translations.ts`, fingerprinted so a corrected text shows no stale line), stored by the
+    queued path only; the live `/upload` path drops it.
+  - `/review/[id]`: `ReviewerTranslation` ("In your language", "הצג מקור" `aria-pressed`); missing fields are
+    made once per item and language (`/api/items/[id]/reviewer-translation`, `translateRecordInto`, metered;
+    a quiet status past the cap). `ItemTextEditor`: "Use the text read from the file", edit, remove; sent with
+    the decision only when changed. `/review` cards show the cached summary translation with the same toggle.
+  - The Approve dialog's "with AI suggestions" fills and previews an empty item text (`fillFromAi`); "without"
+    never does; both keep existing text. Publication translates the item text into every language but its
+    own (`translateItemText`).
+  - `/portal/[id]`: `ItemTextSection`, `<h2>` "Text in this item", the visitor's language first, the original in
+    `<details>` with `lang`/`dir="auto"`; nothing without item text.
+- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too**
   - The selection bar holds Approve selected (the table, unchanged), **Reject selected** and **Move selected to
     the recycle bin**, in a named group, as PR #52's calm white buttons (#6f8bbf edge, crimson / indigo text).
     Each opens `bulk-decision-dialog.tsx` (an alertdialog: count, first 8 titles, Cancel focused, Escape closes,
@@ -91,21 +110,15 @@ Updated: 30.12.2026 (PR #55)
     stands); none to add → one "Approve item". A record with no category gets a picker in the dialog ("with AI"
     may use the reading's). Same POST, same checks; the deletion-request rule unchanged. No AI title exists to
     suggest (`ai_analyses` has none). `/review/[id]` unchanged: it already adopts per field.
-- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags**
-  - Pane 1: no Move up/down (order means nothing; the engine's `reorder` op stays). Arrow keys on a row (never in
-    a field): ↓ next, ↑ previous but not out of a folder from its first item, toward the folder (→ rtl / ← ltr)
-    closes it and returns to it, away on a folder opens it and goes to its first item; each move selects and
-    scrolls into view. From `lg` each pane is a sticky, viewport-high box that scrolls on its own.
-  - Pane 2: "Enlarge / הגדלת התצוגה" in the frame's corner and double-click (one click still plays a video) open
-    a wide `Modal` (~90%) for images, videos, PDFs and audio; Escape closes; focus returns; the trap reaches players.
-  - Pane 3: the inherit option reads "Inherit from parent / <the parent's category>" and names its folder; "None (AI
-    will decide) / ללא (ה-AI יחליט)" is its own value (`AI_DECIDES`, stored in the existing text column, stops an
-    inherited category, publishes none). Tags: any text, as a combobox with similar existing terms in Hebrew and
-    English as you type (`lib/vocabulary/similar.ts`: exact/prefix/typo over all names and translations + curated
-    bilingual concept groups; in the browser, no model call). Saves keep new tags as typed; on publish an expert's
-    new tags join the vocabulary (`ensureKeywords`, as on `/review`), a permitted uploader's become their own words
-    + suggestions for experts (no new permission).
 ## Known gaps / open items
+
+- **PR #56 gaps:**
+  - The nightly translation sweep (`/api/cron/translate`) does not cover the item text; it is translated on
+    publication only. A failed attempt is logged, and re-saving the record retries.
+  - A reviewer working in Hindi, Marathi or Malayalam gets no automatic card; the manual TranslationDeck
+    still serves them.
+  - Readings made before 0059 have no `translations`, so their summaries show untranslated on `/review`
+    until the record is opened (opening translates the record fields, not the summary).
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
   contributors included; without the administrators' pending-item permission (off by

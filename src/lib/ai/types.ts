@@ -1,4 +1,5 @@
 import type { Relevance } from '@/lib/ai/relevance';
+import type { ReadingTranslations } from '@/lib/ai/reading-translations';
 import type { FieldSuggestion } from '@/lib/fields/suggestions';
 import type { Community, EvidenceLedger, ItemCategory } from '@/lib/types';
 
@@ -127,6 +128,12 @@ export interface AnalysisResult {
    * contributor's browser: /api/analyze seals it (relevance-seal.ts).
    */
   relevance?: Relevance | null;
+  /**
+   * Hebrew and English of the summary and the OCR text, from this same reading
+   * (0059). For reviewers only: stored on ai_analyses.translations by the
+   * server-side reading; never taken from a browser.
+   */
+  translations?: ReadingTranslations | null;
   raw: unknown;
 }
 

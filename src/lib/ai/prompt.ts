@@ -1,4 +1,5 @@
 import { RELEVANCE_RUBRIC } from '@/lib/ai/relevance';
+import { READING_TRANSLATION_RULE } from '@/lib/ai/reading-translations';
 import { MODEL_FIELDS, FIELD_GROUPS, GROUP_ORDER, type FieldGroupKey } from '@/lib/fields/registry';
 import { SUGGESTION_THRESHOLD } from '@/lib/fields/suggestions';
 import type { VocabularyBranch } from '@/lib/vocabulary/thesaurus';
@@ -144,6 +145,7 @@ export function buildInstructions(
     'Name places, communities and institutions freely here, but do not name a private person the item itself does not name. When the item gives a person only as initials, do not expand them into a full name unless a source you actually found states it.',
     '',
     RELEVANCE_RUBRIC,
+    READING_TRANSLATION_RULE,
     '',
     ...languageRules(language),
   ].join('\n');

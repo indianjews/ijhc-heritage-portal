@@ -51,9 +51,9 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 
 | Table | Role in the system |
 |---|---|
-| `items` | the public record; `status` pending/accepted/rejected/shadow_gallery; `category` NULL ⇒ never public; `deleted_at` = bin; `archive_batch_id`; owner = `coalesce(attributed_user_id, uploaded_by)` (0052); `contributor_delete_*` = a pending item's deletion request, cleared by trigger on the decision |
+| `items` | the public record; `status` pending/accepted/rejected/shadow_gallery; `category` NULL ⇒ never public; `deleted_at` = bin; `archive_batch_id`; owner = `coalesce(attributed_user_id, uploaded_by)` (0052); `contributor_delete_*` = a pending item's deletion request, cleared by trigger on the decision; `item_text`/`item_text_lang` (0059) = the words written in the item, adopted by a reviewer, published with the record |
 | `item_files` | files; `checksum` SHA-256 (server-computed is truth); `backed_up_at`; `thumbnail_path` (0056: a browser-made poster of a video/PDF) |
-| `ai_analyses` | machine reading per file: `queued`/`pending`/`succeeded`/`failed`, `error`, `retry_count`, `last_retry_at` (= queue claim lease); `ai_relevance_*` (0057, advisory relevance score, reviewers only) |
+| `ai_analyses` | machine reading per file: `queued`/`pending`/`succeeded`/`failed`, `error`, `retry_count`, `last_retry_at` (= queue claim lease); `ai_relevance_*` (0057, advisory relevance score, reviewers only); `translations` (0059, the reading's own Hebrew/English of its summary and OCR text, reviewers only) |
 | `item_fields` | catalogue values with `source` contributor/ai/expert |
 | `item_events` | audit trail (edited, published, reading_requeued, …) |
 | `share_links`, `share_link_items` | family share links (0053): random token, owner, single/selection/tags (AND/OR), `revoked_at`; anon has no access, owners read their own, the server writes. Account flags on `profiles`: `sharing_blocked`, `unapproved_sharing_mode` + `_expires_at` (administrators only) |
@@ -71,7 +71,7 @@ Who-can-do-what changes need the Center's approval, recorded in `docs/`
 | feedback | `record_comments` (+ view `public_record_comments`), `record_corrections`, `record_reports` (private) |
 | other | `item_translations`, `item_duplicates`, `review_drafts`, `archive_languages` |
 
-Key functions (RPC / triggers): `review_item` (atomic decision),
+Key functions (RPC / triggers): `review_item` (atomic decision; `review_item_with_text`, 0059, = the same plus the item text),
 `claim_reading_retry` (nightly retry claim), `flag_item_duplicates` /
 `resolve_item_duplicate`, `decide_record_correction`, `merge_keyword` (one
 transaction), `cancel_archive_batch` (admin), `increment_ai_daily_spend`,
@@ -216,3 +216,4 @@ Optional local tooling: `OBSIDIAN_VAULT_PATH`.
 16. A poster (`item_files.thumbnail_path`, 0056) is drawn in the uploader's browser — never on the server — and trusted only after the server reads it back (a JPEG/WebP of at most 500 KB, under `thumbnails/`, for a video or PDF). It is served only through `/api/files/[id]?poster` or the share route's `?poster`, after exactly the checks its file gets, so a pending record's poster is never public. Whatever removes a file's bytes (destroy, a refused or skipped duplicate, a cancelled batch) removes its poster too.
 17. The AI relevance score (0057) comes from the same reading as everything else (no extra model call), lives on `ai_analyses` — never `items`, whose published rows anon can read — and is advisory: nothing reads it to approve, reject or change a record. Only experts and administrators see it (RLS; `/review`, `/review/[id]`). The live reading's score reaches `/api/items` only through a server-sealed, path-bound token, never in the clear. Decision record: `docs/decisions-relevance.md`.
 18. Staging drafts split by role (0058, `docs/decisions-own-drafts.md`): staff (`is_volunteer()`) read and edit every draft; anyone else only a draft with `created_by = auth.uid()` while `can_archive_upload()` is true, and never sets an attribution or starts one from Drive. The same rule is enforced in RLS, in every `/api/staging/*` route (`stagingActor` + `mayUseDraft`; another's draft answers 404) and in the pages (`/archive-upload/drafts` staff only; the workbench checks the creator).
+19. The text in an item (0059, `docs/decisions-item-text.md`): `items.item_text` is public with the record and is set **only** by a reviewer's decision (`review_item_with_text`): "Use the text read", an edit or typing on `/review/[id]`, or the Approve dialog's "with AI suggestions" when the record has none; never by a reading on its own. The reading's text and its translations (`ai_analyses.ocr_text`/`transcript`/`translations`, `item_translations` field `transcript`) stay experts-only; `/portal`, `/my-space` and `/share` never read `ai_analyses`. Reviewer translations are made at most once per item and language, on opening `/review/[id]`, metered; the `/review` list never calls the model.

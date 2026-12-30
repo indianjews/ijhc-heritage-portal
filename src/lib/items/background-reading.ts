@@ -146,8 +146,11 @@ export async function readInBackground(job: PendingReading, startedAt = Date.now
         if (file.analysisId) query = query.eq('id', file.analysisId).eq('retry_count', file.retryCount!).eq('last_retry_at', file.lastRetryAt!);
         return query;
       };
-      let { error: completionError, count: completed } = await complete({ ...values, ...relevance });
-      // Before 0057: the reading is saved without its score.
+      // The reading's own Hebrew and English (0059), refreshed too: null when this reading gave none.
+      const translations = { translations: analysis.translations ?? null };
+      let { error: completionError, count: completed } = await complete({ ...values, ...relevance, ...translations });
+      // Before 0059, then before 0057: the reading is saved without what the database cannot hold yet.
+      if (completionError && isMigrationMissing(completionError)) ({ error: completionError, count: completed } = await complete({ ...values, ...relevance }));
       if (completionError && isMigrationMissing(completionError)) ({ error: completionError, count: completed } = await complete(values));
       if (completionError) throw completionError;
       // A newer lease owns this reading now: do not append stale field

@@ -7,6 +7,7 @@ import { AlertOctagon, AlertTriangle, ChevronLeft, ChevronRight, Copy, X } from 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
 import { ApproveDialog } from './approve-dialog';
+import { readingTranslation } from '@/lib/ai/reading-translations';
 import { BulkDecisionDialog } from './bulk-decision-dialog';
 import { RecycleBinIcon } from './review-decision-buttons';
 import { FilePreview } from './file-preview';
@@ -340,7 +341,13 @@ function SummaryFrame({ item }: { item: QueueItem }) {
   const text = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
-  const snippet = queueSnippet(item);
+  const [original, setOriginal] = useState(false);
+  const written = queueSnippet(item);
+  // PR #56: the reading's own translation of its summary into the reviewer's language (no call), while it still matches.
+  const translated = item.analysis?.summary && written === item.analysis.summary.trim()
+    ? readingTranslation((item.analysis as { translations?: unknown }).translations, t('review6.reasonLang'), 'summary', item.analysis.summary)
+    : null;
+  const snippet = translated && !original ? translated : written;
   /*
    * "Show all" only when the clamp actually hides something: measured on the
    * rendered text (and again when the card's width changes), never guessed
@@ -358,7 +365,13 @@ function SummaryFrame({ item }: { item: QueueItem }) {
   }, [snippet, open]);
   if (!snippet) return null;
   return <div data-summary-frame className="rounded-lg border border-rule-strong border-s-[3px] border-s-accent/70 bg-paper px-2.5 py-1.5">
-    <p className="text-xs font-medium text-muted">{t('review4.summary')}</p>
+    <div className="flex flex-wrap items-center gap-x-2">
+      <p className="me-auto text-xs font-medium text-muted">{t('review4.summary')}</p>
+      {translated && <button type="button" aria-pressed={original} onClick={() => setOriginal(!original)} data-summary-original
+        className="-my-1.5 inline-flex min-h-11 items-center text-xs font-medium text-accent underline underline-offset-2">
+        {t('autotr.showOriginal')}
+      </button>}
+    </div>
     <p ref={text} id={`${id}-summary`} className={`mt-0.5 break-words text-sm leading-snug text-ink ${open ? '' : 'line-clamp-2'}`} dir="auto">{snippet}</p>
     {(clipped || open) && <button type="button" aria-expanded={open} aria-controls={`${id}-summary`} onClick={() => setOpen(!open)}
       className="-my-1.5 inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-2">

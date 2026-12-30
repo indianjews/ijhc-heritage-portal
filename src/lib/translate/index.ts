@@ -1,5 +1,6 @@
 import 'server-only';
-import { meteredClient } from '@/lib/ai/spend';
+import { isSpendCapReached, meteredClient } from '@/lib/ai/spend';
+import { isMigrationMissing } from '@/lib/batches/errors';
 import { GoogleGenAI, Type } from '@google/genai';
 import { GEMINI_TRANSLATE_MODEL, geminiApiKey } from '@/lib/env';
 import { createAdminSupabase } from '@/lib/supabase/admin';
@@ -79,6 +80,8 @@ export interface Rendered {
   /** The allowance is gone. Distinct from "it failed", because it will fail
    *  again for the next thirty seconds too. */
   quota?: boolean;
+  /** The archive's daily AI spend cap is reached (0045); try again tomorrow. */
+  cap?: boolean;
 }
 
 interface Translatable {
@@ -90,6 +93,8 @@ interface Translatable {
   period?: string | null;
   origin_place?: string | null;
   transcript?: string | null;
+  /** The adopted text in the item (0059); public like the title. */
+  item_text?: string | null;
 }
 
 /**
@@ -208,8 +213,10 @@ export async function translateItem(
     // a reader asking for Hebrew got a 500 instead of a record. Whatever is
     // already stored is still good, and the rest is shown in the original.
     const quota = error instanceof QuotaExhausted;
-    if (!quota) console.error('[translate] the translator could not be reached', error);
-    return { lang, values: plan.ready, machine: false, unavailable: true, quota };
+    // The archive's own daily spend cap (0045) is a reason, not a fault: said, not logged as an error.
+    const cap = isSpendCapReached(error);
+    if (!quota && !cap) console.error('[translate] the translator could not be reached', error);
+    return { lang, values: plan.ready, machine: false, unavailable: true, quota, ...(cap ? { cap: true } : {}) };
   }
 
   const rows = plan.translate
@@ -531,21 +538,20 @@ async function oneCallEach(
  * still volunteer-only when it is read back: `item_translations` keeps its
  * transcript rows behind `is_volunteer()` (migration 0024).
  */
-export async function translateRecord(
-  itemId: string,
-  options: { deadline?: number } = {},
-): Promise<Sweep> {
+/**
+ * One record as the translator needs it: its published fields (with the
+ * adopted item text, 0059, when the database has the column) and the text read
+ * from its file — the newest reading, corrected first. Service role: callers
+ * have already checked who is asking. Null when there is no such record.
+ */
+export async function loadTranslatable(itemId: string): Promise<Translatable | null> {
   const admin = createAdminSupabase();
-
-  const { data: item, error } = await admin
-    .from('items')
-    .select('id, language, title, description, provenance, period, origin_place')
-    .eq('id', itemId)
-    .is('deleted_at', null)
-    .maybeSingle();
-
+  const read = (columns: string) => admin.from('items').select(columns).eq('id', itemId).is('deleted_at', null).maybeSingle();
+  const base = 'id, language, title, description, provenance, period, origin_place';
+  let { data: item, error } = await read(`${base}, item_text`);
+  if (error && isMigrationMissing(error)) ({ data: item, error } = await read(base));
   if (error) throw error;
-  if (!item) return { made: [], quota: false };
+  if (!item) return null;
 
   const { data: analysis } = await admin
     .from('ai_analyses')
@@ -555,14 +561,50 @@ export async function translateRecord(
     .limit(1)
     .maybeSingle();
 
-  return translateItemEverywhere(
-    {
-      ...(item as Record<string, unknown>),
-      id: item.id as string,
-      transcript: analysis?.transcript_corrected ?? analysis?.transcript ?? analysis?.ocr_text_corrected ?? analysis?.ocr_text ?? null,
-    },
-    options,
-  );
+  const row = item as unknown as Record<string, unknown>;
+  return {
+    ...row,
+    id: row.id as string,
+    transcript: analysis?.transcript_corrected ?? analysis?.transcript ?? analysis?.ocr_text_corrected ?? analysis?.ocr_text ?? null,
+  };
+}
+
+export async function translateRecord(
+  itemId: string,
+  options: { deadline?: number } = {},
+): Promise<Sweep> {
+  const item = await loadTranslatable(itemId);
+  if (!item) return { made: [], quota: false };
+  return translateItemEverywhere(item, options);
+}
+
+/**
+ * One record into ONE language, for the reviewer reading it now (PR #56):
+ * what is missing or stale for that language is made in one call and cached;
+ * what is cached costs nothing; text already in that language is left alone.
+ * Through the metered client, so the daily cap applies (`cap` in the answer).
+ */
+/**
+ * The adopted item text (0059) into every published language that is not its
+ * own — the archive's source language (English) included, which the record
+ * sweep skips because the record itself is written in it. One batched call;
+ * what is cached costs nothing. Nothing to do when there is no item text.
+ */
+export async function translateItemText(itemId: string, options: { deadline?: number } = {}): Promise<Sweep> {
+  const { data, error } = await createAdminSupabase().from('items').select('id, item_text, item_text_lang').eq('id', itemId).is('deleted_at', null).maybeSingle();
+  if (error) {
+    if (isMigrationMissing(error)) return { made: [], quota: false };
+    throw error;
+  }
+  const row = data as { id: string; item_text: string | null; item_text_lang: string | null } | null;
+  if (!row?.item_text?.trim()) return { made: [], quota: false };
+  return translateItemEverywhere({ id: row.id, language: row.item_text_lang, item_text: row.item_text }, { skipSource: false, ...options });
+}
+
+export async function translateRecordInto(itemId: string, lang: string, options: { deadline?: number } = {}): Promise<Rendered | null> {
+  const item = await loadTranslatable(itemId);
+  if (!item) return null;
+  return translateItem(item, lang, options);
 }
 
 /**

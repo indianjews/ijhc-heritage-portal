@@ -57,6 +57,9 @@ export interface Item {
    * linked, checked, and used to notice the same article arriving twice.
    */
   source_url: string | null;
+  /** Text written in the item, adopted by an expert (0059); published with the record. Absent before 0059. */
+  item_text?: string | null;
+  item_text_lang?: string | null;
   keywords: string[];
   language: string | null;
   period: string | null;
@@ -145,6 +148,8 @@ export interface AiAnalysis {
   transcript: string | null;
   /** What a person says the item reads, beside what the model said. See 0030. */
   ocr_text_corrected: string | null;
+  /** The reading's own Hebrew/English of its summary and OCR text (0059); experts only. */
+  translations?: unknown;
   transcript_corrected: string | null;
   corrected_by: string | null;
   corrected_at: string | null;

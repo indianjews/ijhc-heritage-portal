@@ -41,6 +41,7 @@ export function createMockProvider(): AIProvider {
         offTopicReason: null,
         // A simulation invents nothing a reviewer might lean on.
         relevance: null,
+        translations: null,
         suggestedPeriod: null,
         suggestedOrigin: null,
         reasoning: null,

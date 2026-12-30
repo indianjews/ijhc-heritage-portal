@@ -18,6 +18,8 @@ export const TRANSLATABLE_FIELDS = [
   'period',
   'origin_place',
   'transcript',
+  // 0059: the text written in the item, adopted by an expert into the record — published like the title.
+  'item_text',
 ] as const;
 
 export type TranslatableField = (typeof TRANSLATABLE_FIELDS)[number];
