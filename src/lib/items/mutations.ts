@@ -335,6 +335,7 @@ function withoutRelevance(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const copy = { ...(raw as Record<string, unknown>) };
   delete copy.relevance;
+  delete copy.translations; // reviewers' translations (0059) are made on the server, never taken from a browser
   return copy;
 }
 
@@ -704,6 +705,12 @@ export interface ReviewInput {
    * not have, and the only way to express that is by its absence.
    */
   fields: { key: string; value: string }[];
+  /**
+   * The text written in the item (0059), as the reviewer adopted it — from the
+   * reading or typed. Absent: unchanged. Null or blank: cleared. Only a person's
+   * explicit act sends it (AGENTS.md rule 1).
+   */
+  itemText?: { text: string | null; lang: string | null };
 }
 
 export type ReviewOutcome =
@@ -759,8 +766,7 @@ export async function reviewItem(input: ReviewInput): Promise<ReviewOutcome> {
    * problem. A pending account calling it still fails items_volunteer_update
    * and gets a null row back.
    */
-  const { data: updated, error: updateError } = await supabase
-    .rpc('review_item', {
+  const params = {
       p_item_id: input.itemId,
       p_status: input.status,
       p_title: input.title,
@@ -776,8 +782,16 @@ export async function reviewItem(input: ReviewInput): Promise<ReviewOutcome> {
       p_fields: input.fields
         .map(({ key, value }) => ({ key, value: value.trim() }))
         .filter(({ key, value }) => fieldDef(key) && !fieldDef(key)?.column && isValidValue(key, value)),
-    })
-    .maybeSingle();
+  };
+  // With the item text (0059) only when the reviewer acted on it: the same decision and the text in one transaction.
+  let { data: updated, error: updateError } = input.itemText === undefined
+    ? await supabase.rpc('review_item', params).maybeSingle()
+    : await supabase.rpc('review_item_with_text', { ...params, p_item_text: input.itemText.text, p_item_text_lang: input.itemText.lang }).maybeSingle();
+  if (updateError && input.itemText !== undefined && isMigrationMissing(updateError)) {
+    // Before 0059: the decision is saved; the item text cannot be yet.
+    console.warn('[review] 0059 is not applied: the item text was not saved', input.itemId);
+    ({ data: updated, error: updateError } = await supabase.rpc('review_item', params).maybeSingle());
+  }
 
   if (updateError) throw updateError;
   if (!updated) {
@@ -795,6 +809,8 @@ export async function reviewItem(input: ReviewInput): Promise<ReviewOutcome> {
       community: input.community,
       language: input.language,
       keywords: input.keywords,
+      // The item text (0059): whether the reviewer set or cleared it in this decision; never the text itself.
+      ...(input.itemText !== undefined ? { item_text: input.itemText.text?.trim() ? 'set' : 'cleared' } : {}),
       // Recorded because withholding a record from the public is a decision
       // somebody may have to account for later.
       access: input.access,

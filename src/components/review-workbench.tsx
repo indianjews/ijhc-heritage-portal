@@ -9,6 +9,8 @@ import { cloneElement, isValidElement, useId, useRef, useState } from 'react';
 import { ReviewServerActions } from '@/components/review-server-actions';
 import { GeneratePreview } from '@/components/generate-preview';
 import { RelevanceAssessment } from '@/components/relevance-indicator';
+import { ReviewerTranslation } from '@/components/reviewer-translation';
+import { ItemTextEditor } from '@/components/item-text-editor';
 import { relevanceOf } from '@/lib/ai/relevance';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from '@/components/review-decision-buttons';
 import { useRouter } from 'next/navigation';
@@ -93,6 +95,9 @@ export function ReviewWorkbench({
 
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? '');
+  // The text written in the item (0059): what the record holds; changed only by the reviewer's own act.
+  const [itemText, setItemText] = useState({ value: item.item_text ?? '', lang: item.item_text_lang ?? '' });
+  const itemTextChanged = itemText.value.trim() !== (item.item_text ?? '').trim() || (itemText.value.trim() !== '' && itemText.lang.trim() !== (item.item_text_lang ?? '').trim());
   const [category, setCategory] = useState<ItemCategory | ''>(item.category ?? '');
   const [community, setCommunity] = useState<Community | ''>(item.community ?? '');
   const [provenance, setProvenance] = useState(item.provenance ?? '');
@@ -165,6 +170,8 @@ export function ReviewWorkbench({
           fields: fields
             .filter((f) => f.value.trim().length > 0)
             .map((f) => ({ key: f.key, value: f.value.trim() })),
+          // Sent only when the reviewer changed it: adopting, editing or clearing the item's text is their decision.
+          ...(itemTextChanged ? { itemText: itemText.value.trim() || null, itemTextLang: itemText.lang.trim() || null } : {}),
         }),
       });
       const body = await res.json();
@@ -473,6 +480,14 @@ export function ReviewWorkbench({
         {simulated && <SimulatedNotice label={t('common.simulated')} className="mb-5" />}
         {/* The AI relevance score (0057): advisory only, for this reviewer; it decides nothing. */}
         <div className="mb-5"><RelevanceAssessment relevance={relevanceOf(analysis)} /></div>
+        {/* PR #56: the record in the reviewer's language, made without a click (once, cached, metered). */}
+        <ReviewerTranslation itemId={item.id} lang={siteLanguage}
+          originals={{
+            title: item.title, description: item.description, summary: analysis?.summary,
+            transcript: analysis?.transcript_corrected ?? analysis?.transcript ?? analysis?.ocr_text_corrected ?? analysis?.ocr_text,
+            itemText: item.item_text,
+          }}
+          readingTranslations={analysis?.translations} readingOcr={analysis?.transcript ? null : analysis?.ocr_text_corrected ?? analysis?.ocr_text} />
         {analysis?.status === 'queued' && (
           <p role="status" className="mb-5 rounded-lg border-s-[3px] border-rule-strong bg-paper-2 px-3 py-2 text-xs text-muted">
             {t('wb.readingQueued')}
@@ -664,6 +679,9 @@ export function ReviewWorkbench({
           before pressing Publish should be the five languages it will go out
           in, not the English they have already been through field by field.
         */}
+        <ItemTextEditor value={itemText.value} lang={itemText.lang} onChange={setItemText} disabled={busy !== null}
+          readText={(analysis?.ocr_text_corrected ?? analysis?.ocr_text)?.trim() || null} readLang={analysis?.language ?? null} />
+
         <div className="mt-8 border-t border-rule pt-6">
           <TranslationDeck itemId={item.id} siteLanguage={siteLanguage} />
         </div>

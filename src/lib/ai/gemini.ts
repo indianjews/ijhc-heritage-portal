@@ -1,4 +1,5 @@
 import { normalizeRelevance, relevanceSchemaFragment } from '@/lib/ai/relevance';
+import { normalizeReadingTranslations, readingTranslationsSchemaFragment } from '@/lib/ai/reading-translations';
 import { createPartFromUri, FileState, GoogleGenAI, Type, type Part } from '@google/genai';
 import { meteredClient } from '@/lib/ai/spend';
 import { EmptyModelResponse, describeTokens, emptyResponseDetails } from './model-errors';
@@ -101,6 +102,8 @@ function responseSchema(allowed: string[]) {
     },
     // 0057: the relevance score, in this same reading (no extra call). Not required: a reading without it is still a reading.
     relevance: relevanceSchemaFragment(Type),
+    // 0059: Hebrew and English of the summary and the text read, for reviewers, in this same reading. Optional.
+    translations: readingTranslationsSchemaFragment(Type),
     fields: {
       type: Type.ARRAY,
       description:
@@ -640,8 +643,10 @@ export function createGeminiProvider(): AIProvider {
       // Advisory, for reviewers (0057): normalised, and kept out of `raw` so it
       // travels only where it is meant to. Missing or malformed: null, logged.
       const relevance = normalizeRelevance(parsed.relevance);
-      const { relevance: _modelRelevance, ...answer } = parsed;
-      void _modelRelevance;
+      // For reviewers (0059): kept only where usable, and out of `raw` too.
+      const translations = normalizeReadingTranslations(parsed.translations, { summary: nonEmpty(parsed.summary), ocrText: nonEmpty(parsed.ocrText) });
+      const { relevance: _modelRelevance, translations: _modelTranslations, ...answer } = parsed;
+      void _modelRelevance; void _modelTranslations;
 
       return {
         provider: 'gemini',
@@ -691,6 +696,7 @@ export function createGeminiProvider(): AIProvider {
         reasoning: reasoningFrom(fields),
         evidence: ledgerFrom(fields),
         relevance,
+        translations,
         // The sources ride in the stored answer, beside the background they
         // belong to — that is where the workbench reads both from.
         raw: { ...answer, backgroundSources },

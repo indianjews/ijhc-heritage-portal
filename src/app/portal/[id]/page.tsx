@@ -22,6 +22,8 @@ import { RelatedValue } from '@/components/related-value';
 import { discreteField, fieldValue, personHref, portalHref, type Facet } from '@/lib/items/portal-facets';
 import { getPublishedItem, getRelatedValueCounts, getKeywordLabels } from '@/lib/items/queries';
 import { present } from '@/lib/translate/render';
+import { readTranslation } from '@/lib/translate';
+import { ItemTextSection } from '@/components/item-text-section';
 import { listItemFamilies } from '@/lib/vocabulary/queries';
 import { getMessages } from '@/lib/i18n';
 import { categoryKey, communityKey } from '@/lib/i18n/labels';
@@ -80,6 +82,13 @@ export default async function RecordPage({
   const { t, language } = await getMessages();
   const shown = reading.item;
   const keywordLabels = original === '1' ? {} : await getKeywordLabels(item.keywords, reading.language.code);
+  // The text written in the item (0059): the visitor's language leads when a translation exists — in English too,
+  // which the record overlay skips because the record itself is written in English. Never the machine's reading.
+  const itemText = (item as { item_text?: string | null }).item_text ?? null;
+  const itemTextLang = (item as { item_text_lang?: string | null }).item_text_lang ?? null;
+  const itemTextTranslated = itemText && original !== '1'
+    ? (await readTranslation(item.id, reading.language.code).catch(() => null))?.values.item_text ?? null
+    : null;
   function linked(key: Facet, value: string | null, children: React.ReactNode, accessibleValue = value ?? '') {
     return <RelatedValue filter={key} value={value} count={related[key].find(option => option.value === value)?.count ?? 0}
       label={t('record.related', { field: t(`filters.${key}`), value: accessibleValue })}>{children}</RelatedValue>;
@@ -269,6 +278,9 @@ export default async function RecordPage({
               {shown.description}
             </p>
           )}
+
+          <ItemTextSection original={itemText} originalLang={itemTextLang} translated={itemTextTranslated} readerLang={reading.language.code}
+            labels={{ heading: t('itemText.publicHeading'), translatedNote: t('itemText.translatedNote'), showOriginal: t('itemText.showOriginal'), asWritten: t('itemText.asWritten') }} />
 
           {item.keywords.length > 0 && (
             <ul aria-label={t('rd.portal.tags')} className="mt-6 flex flex-wrap gap-2">

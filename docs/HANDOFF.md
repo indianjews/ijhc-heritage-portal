@@ -4,12 +4,17 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 25.12.2026 (PR #54)
+Updated: 30.12.2026 (PR #56)
 
 ## Current status
 
-- **`master`:** PRs #18–#53 are merged. The next PR (`features/backfill-relevance-workflow`: a manual GitHub
-  Actions workflow for the relevance backfill; no app change, no migration) is open as PR #54.
+- **`master`:** PRs #18–#54 are merged. PR #55 (`features/review-bulk-reject-pagination`) is open; it rotates #50
+  out of this file and folds the changelog. The next PR (`features/ocr-translation`: the text in an item on
+  `/portal/[id]` and reviewer translations without a button; migration 0059) is PR #56, branched before #55
+  merged. **When #55 merges:** merge master into it, keep #55's rotation, and rotate the oldest remaining
+  entry so this file lists five.
+- **`0059` (PR #56) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of the
+  deploy: without it readings save without translations and item text is not saved (the decision still is).
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
   (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
   locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
@@ -19,7 +24,7 @@ Updated: 25.12.2026 (PR #54)
   the deploy: without it readings save as before and no score shows.
 - **`0056` (PR #46) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side
   of the deploy: without it uploads work, posters are dropped, covers show, "Generate preview" answers 503.
-- **Latest migration:** `0058_own_staging_drafts.sql` (PR #50), after `0057_item_relevance_score.sql` (PR #49) and `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
+- **Latest migration:** `0059_item_text_and_reading_translations.sql` (PR #56), after `0058_own_staging_drafts.sql` (PR #50), after `0057_item_relevance_score.sql` (PR #49) and `0056_file_thumbnails.sql` (PR #46). Before it `0055_banner_archive_items.sql` (PR #38) and `0054` (PR #37); neither
   applied yet, both safe either side of the deploy (without 0054: automatic photograph, no
   picker; without 0055: choosing an archive photograph answers 503).
 - **`0053` (PR #35) still needs applying** before sharing works (undo SQL in `docs/RUNBOOK.md`).
@@ -45,6 +50,23 @@ Updated: 25.12.2026 (PR #54)
   (`docs/RUNBOOK.md` → "The museum design (public pages)").
 
 ## Last 5 PRs
+
+- **PR #56 — Text in this item on /portal/[id]; reviewer translations without a button** *(not opened yet)*
+  - 0059: `items.item_text`/`item_text_lang` (public, set only by a reviewer through `review_item_with_text`),
+    `item_translations` field `item_text`, `ai_analyses.translations` (experts only). Decision:
+    `docs/decisions-item-text.md`.
+  - The reading prompt also returns Hebrew/English of its summary and OCR text (same call;
+    `src/lib/ai/reading-translations.ts`, fingerprinted so a corrected text shows no stale line), stored by the
+    queued path only; the live `/upload` path drops it.
+  - `/review/[id]`: `ReviewerTranslation` ("In your language", "הצג מקור" `aria-pressed`); missing fields are
+    made once per item and language (`/api/items/[id]/reviewer-translation`, `translateRecordInto`, metered;
+    a quiet status past the cap). `ItemTextEditor`: "Use the text read from the file", edit, remove; sent with
+    the decision only when changed. `/review` cards show the cached summary translation with the same toggle.
+  - The Approve dialog's "with AI suggestions" fills and previews an empty item text (`fillFromAi`); "without"
+    never does; both keep existing text. Publication translates the item text into every language but its
+    own (`translateItemText`).
+  - `/portal/[id]`: `ItemTextSection`, `<h2>` "Text in this item", the visitor's language first, the original in
+    `<details>` with `lang`/`dir="auto"`; nothing without item text.
 
 - **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(open)*
   - `.github/workflows/backfill-relevance.yml`: `workflow_dispatch` only; inputs `dry_run` (default true), `status`
@@ -105,6 +127,14 @@ Updated: 25.12.2026 (PR #54)
     page redirects them to My Space. RLS (owner policies, no grants), routes (`stagingActor`, `mayUseDraft`,
     `draftCreator` before service-role work) and pages agree. Tested on scratch Postgres 16.
 ## Known gaps / open items
+
+- **PR #56 gaps:**
+  - The nightly translation sweep (`/api/cron/translate`) does not cover the item text; it is translated on
+    publication only. A failed attempt is logged, and re-saving the record retries.
+  - A reviewer working in Hindi, Marathi or Malayalam gets no automatic card; the manual TranslationDeck
+    still serves them.
+  - Readings made before 0059 have no `translations`, so their summaries show untranslated on `/review`
+    until the record is opened (opening translates the record fields, not the summary).
 
 - **Family sharing (PR #35):** every registered account can share unless blocked,
   contributors included; without the administrators' pending-item permission (off by

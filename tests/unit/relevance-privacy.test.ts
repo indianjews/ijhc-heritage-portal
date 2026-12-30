@@ -128,7 +128,7 @@ describe('no public or contributor path reads it', () => {
   it('the only query that selects the columns is the reviewer queue; the public portal selects no readings at all', () => {
     const queries = fs.readFileSync(path.join(root, 'lib/items/queries.ts'), 'utf8');
     const uses = queries.split('\n').filter((line) => line.includes('RELEVANCE_COLUMNS'));
-    expect(uses.length).toBe(2); // the import and the reviewer queue
+    expect(uses.length).toBe(3); // the import and the reviewer queue's two reads (with the 0059 translations, and without)
     expect(queries.slice(queries.indexOf('export async function listReviewQueue'), queries.indexOf('export async function listReviewQueue') + 1500)).toContain('RELEVANCE_COLUMNS');
   });
 

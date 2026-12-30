@@ -16,6 +16,9 @@ export interface ApprovalSource {
     title: string; description: string | null; community: string | null; provenance: string | null;
     language: string | null; period: string | null; origin_place: string | null;
     fields: Pick<ItemField, 'field_key' | 'value' | 'source'>[];
+    /** Already in the record (0059): sent back unchanged so neither choice clears it, and AI never replaces it. */
+    item_text?: string | null;
+    item_text_lang?: string | null;
   };
   familyIds: string[];
 }
@@ -29,5 +32,6 @@ export function approvalReview(source: ApprovalSource, choice: { category: ItemC
     keywords: choice.keywords, familyIds: source.familyIds,
     fields: item.fields.filter((field) => field.source !== 'ai' && !fieldDef(field.field_key)?.column)
       .map((field) => ({ key: field.field_key, value: field.value })),
+    ...(item.item_text?.trim() ? { itemText: item.item_text, itemTextLang: item.item_text_lang ?? null } : {}),
   };
 }

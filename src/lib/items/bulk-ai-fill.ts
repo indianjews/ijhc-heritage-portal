@@ -20,12 +20,13 @@ export interface AiFillFlags {
 }
 
 export type AiFillSource = {
-  analysis: Pick<AiAnalysis, 'status' | 'provider' | 'off_topic' | 'summary' | 'suggested_category' | 'suggested_community' | 'language' | 'suggested_period' | 'suggested_origin' | 'keywords'> | null;
+  analysis: (Pick<AiAnalysis, 'status' | 'provider' | 'off_topic' | 'summary' | 'suggested_category' | 'suggested_community' | 'language' | 'suggested_period' | 'suggested_origin' | 'keywords'>
+    & Partial<Pick<AiAnalysis, 'ocr_text' | 'ocr_text_corrected'>>) | null;
   fields: Pick<ItemField, 'field_key' | 'value' | 'source'>[];
 };
 
 /** The limits of the review body (review-handler.ts), so a filled row never fails on length. */
-const LIMITS = { description: 4000, language: 60, period: 120, originPlace: 200, keyword: 80, field: 2000 } as const;
+const LIMITS = { description: 4000, language: 60, period: 120, originPlace: 200, keyword: 80, field: 2000, itemText: 60000 } as const;
 
 export function isEmptyValue(value: unknown): boolean {
   return value == null || (typeof value === 'string' && value.trim() === '');
@@ -83,6 +84,14 @@ export function fillFromAi(
     if (value && isEmptyValue(next[key])) { next[key] = value; filled.push(key); }
   }
 
+  // The text read from the file (0059), corrected first, as the item's text — only when the record has none.
+  const read = clip(analysis.ocr_text_corrected ?? analysis.ocr_text, LIMITS.itemText);
+  if (read && isEmptyValue(next.itemText)) {
+    next.itemText = read;
+    next.itemTextLang = clip(analysis.language, 40);
+    filled.push('itemText');
+  }
+
   const community = analysis.suggested_community;
   if (isEmptyValue(next.community) && community && (COMMUNITIES as string[]).includes(community)) {
     next.community = community;
@@ -132,6 +141,8 @@ export interface AiPreview {
   originPlace?: string;
   keywords?: string[];
   fields?: { key: string; value: string }[];
+  /** The text read from the file, as "with AI suggestions" would publish it (0059). */
+  itemText?: string;
 }
 
 export function aiPreviewFor(

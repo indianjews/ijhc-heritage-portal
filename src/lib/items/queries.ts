@@ -433,7 +433,11 @@ export async function listReviewQueue(): Promise<ReviewQueueItem[]> {
     .is('deleted_at', null)
     .order('created_at', { ascending: true }).order('id').range(from, to));
   const QUEUE_ANALYSIS = 'id, file_id, provider, model, status, error, summary, keywords, confidence, off_topic, off_topic_reason, created_at';
-  const data = await readQueue(`${QUEUE_ANALYSIS}, ${RELEVANCE_COLUMNS}`).catch((error: unknown) => {
+  // Newest first: the reading's translations (0059) and its relevance score (0057); a database without them still reads.
+  const data = await readQueue(`${QUEUE_ANALYSIS}, ${RELEVANCE_COLUMNS}, translations`).catch((error: unknown) => {
+    if (!isMigrationMissing(error)) throw error;
+    return readQueue(`${QUEUE_ANALYSIS}, ${RELEVANCE_COLUMNS}`);
+  }).catch((error: unknown) => {
     if (isMigrationMissing(error)) return readQueue(QUEUE_ANALYSIS);
     throw error;
   });

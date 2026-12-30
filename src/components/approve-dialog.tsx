@@ -36,6 +36,8 @@ type Loaded = {
     provenance: string | null; language: string | null; period: string | null; origin_place: string | null;
     access: AccessLevel; keywords: string[]; fields: Pick<ItemField, 'field_key' | 'value' | 'source'>[];
     contributor_delete_requested: boolean;
+    item_text?: string | null;
+    item_text_lang?: string | null;
   };
   familyIds: string[];
   suggestedCategory: ItemCategory | null;
@@ -109,6 +111,8 @@ export function ApproveDialog({ itemId, itemTitle, onClose, onApproved }: {
     ...(preview.period ? [[t('approve.field.period'), <bdi key="p" dir="auto">{preview.period}</bdi>] as [string, React.ReactNode]] : []),
     ...(preview.originPlace ? [[t('approve.field.origin'), <bdi key="o" dir="auto">{preview.originPlace}</bdi>] as [string, React.ReactNode]] : []),
     ...(preview.keywords?.length ? [[t('approve.field.tags'), <span key="k" dir="auto">{preview.keywords.join(', ')}</span>] as [string, React.ReactNode]] : []),
+    // The text read from the file (0059): what "with AI suggestions" would publish on the record page.
+    ...(preview.itemText ? [[t('approve.field.itemText'), <span key="it" dir="auto" className="line-clamp-4 whitespace-pre-wrap" data-preview-item-text>{preview.itemText}</span>] as [string, React.ReactNode]] : []),
     ...(preview.fields ?? []).map((field) => [fieldDef(field.key)?.label ?? field.key, <span key={field.key} dir="auto">{field.value}</span>] as [string, React.ReactNode]),
   ] : [];
 

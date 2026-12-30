@@ -27,10 +27,12 @@ it('creates a workbench free-text term inline, then includes it in the explicit 
   fireEvent.click(screen.getByRole('button', { name: 'Create and add “Family album”' }));
   expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
   await screen.findByRole('button', { name: 'Remove Family album' });
-  expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({ term: 'Family album', community: null });
+  // The record-in-your-language card (PR #56) also fetches on open: find the keyword call by its address.
+  expect(JSON.parse(fetcher.mock.calls.find(([url]) => url === '/api/manage/keywords')![1]!.body as string)).toEqual({ term: 'Family album', community: null });
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-  expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string).keywords).toEqual(['Family album']);
+  const review = () => fetcher.mock.calls.find(([url]) => url === '/api/items/one/review');
+  await waitFor(() => expect(review()).toBeTruthy());
+  expect(JSON.parse(review()![1]!.body as string).keywords).toEqual(['Family album']);
 });
 
 it('preserves choices made elsewhere while a tag creation is in flight', async () => {
