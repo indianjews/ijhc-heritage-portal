@@ -3,10 +3,12 @@ import { SearchInput } from '@/components/search-input';
 import { RelevanceStrip } from '@/components/relevance-indicator';
 import { matchesRelevance, relevanceOf, type RelevanceFilter } from '@/lib/ai/relevance';
 import Link from 'next/link';
-import { AlertOctagon, AlertTriangle, Copy } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, ChevronLeft, ChevronRight, Copy, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ApproveButton, BinIconButton, DecisionDialog, RejectIconButton } from './review-decision-buttons';
 import { ApproveDialog } from './approve-dialog';
+import { BulkDecisionDialog } from './bulk-decision-dialog';
+import { RecycleBinIcon } from './review-decision-buttons';
 import { FilePreview } from './file-preview';
 import { ReadingBadge, readingKindKey, readingReasonKey } from './reading-status';
 import { ReviewBulkTable } from './review-bulk-table';
@@ -20,6 +22,8 @@ import type { Community, ItemCategory, ReviewQueueItem } from '@/lib/types';
 
 type QueueItem = ReviewQueueItem;
 const button = 'min-h-11 rounded-full border border-rule-strong bg-paper px-5 focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50';
+/** Bulk Reject / bin (PR #55): the calm white tile of PR #52's card decisions, as a labelled button (#6f8bbf edge ≥ 3:1). */
+const bulkButton = 'inline-flex min-h-11 items-center gap-1.5 rounded-md border border-[#6f8bbf] bg-white px-4 font-medium hover:bg-[#eef4fb] disabled:opacity-50';
 /**
  * `duplicateFiles` (24.12.2026): record id → the identical-file pair it is in
  * (src/lib/duplicates/file-pairs.ts). Those cards carry a "Duplicate file"
@@ -50,6 +54,36 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
    */
   const [asking, setAsking] = useState<{ kind: 'reject' | 'bin'; item: QueueItem } | null>(null);
   const [approving, setApproving] = useState<QueueItem | null>(null);
+  // Bulk Reject / bin (PR #55): the same decisions as the cards, for every selected record, after a dialog.
+  const [bulk, setBulk] = useState<{ kind: 'reject' | 'bin'; ids: string[] } | null>(null);
+  const [bulkState, setBulkState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  async function confirmBulk(reason: string) {
+    if (!bulk) return;
+    setBulkState({ busy: true, error: null });
+    try {
+      const response = await fetch('/api/items/bulk-decide', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: bulk.kind, ids: bulk.ids, ...(bulk.kind === 'bin' && reason ? { reason } : {}) }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.ok) throw new Error(body?.error?.message ?? t('error.decisionNotSaved'));
+      const results = body.data.results as { id: string; ok: boolean; error?: { message: string } }[];
+      const succeeded = results.filter(result => result.ok).map(result => result.id);
+      const failed = results.filter(result => !result.ok);
+      setDone(previous => [...new Set([...previous, ...succeeded])]);
+      setSelected([]);
+      setBulk(null);
+      setBulkState({ busy: false, error: null });
+      // Exact counts, and which records did not go through and why.
+      const titleOf = (id: string) => items.find(item => item.id === id)?.title ?? id;
+      const head = t(bulk.kind === 'reject' ? 'bulk4.rejectedCount' : 'bulk4.binnedCount', { done: succeeded.length, count: results.length });
+      setOutcome(failed.length
+        ? `${head} ${t('bulk4.failedCount', { count: failed.length })} ${failed.map(result => `${titleOf(result.id)} — ${result.error?.message ?? ''}`).join('; ')}`
+        : head);
+    } catch (error) {
+      setBulkState({ busy: false, error: error instanceof Error ? error.message : t('error.decisionNotSaved') });
+    }
+  }
   const [asked, setAsked] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [outcome, setOutcome] = useState<string | null>(null);
   const outcomeRef = useRef<HTMLParagraphElement>(null);
@@ -101,6 +135,27 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
   // A flagged item is never selected for bulk approval: it is opened and decided on its own.
   const selectable = visible.filter(item => !flaggedIds.has(item.id));
   const allSelected = selectable.length > 0 && selectable.every(item => selected.includes(item.id));
+  /*
+   * One pager, rendered twice (PR #55): above the cards and below them. Both
+   * drive the same page state, so they always agree; a filter change resets to
+   * page one as before. Each <nav> has its own label, so screen readers list
+   * two distinct landmarks.
+   */
+  function pager(where: 'top' | 'bottom') {
+    if (pageCount <= 1) return null;
+    const go = (next: number) => { setPage(next); setSelected([]); };
+    return <nav aria-label={t(where === 'top' ? 'bulk4.pagesTop' : 'bulk4.pagesBottom')} data-pager={where}
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <button type="button" className={`${button} inline-flex items-center gap-1`} disabled={currentPage === 0 || Boolean(batch)} onClick={() => go(currentPage - 1)}>
+        <ChevronRight size={16} className="ltr:rotate-180" aria-hidden />{t('review3.previous')}
+      </button>
+      <span aria-current="page">{t('review3.page', { page: currentPage + 1, count: pageCount })}</span>
+      <span className="text-sm text-muted">{t('bulk4.total', { count: remaining.length })}</span>
+      <button type="button" className={`${button} inline-flex items-center gap-1`} disabled={currentPage + 1 >= pageCount || Boolean(batch)} onClick={() => go(currentPage + 1)}>
+        {t('review3.next')}<ChevronLeft size={16} className="ltr:rotate-180" aria-hidden />
+      </button>
+    </nav>;
+  }
   return <section className="min-w-0 space-y-5">
     <div role="search" aria-label={t('review3.filterLabel')}>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
@@ -149,9 +204,27 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
         <button type="button" className={button} aria-pressed={view === 'list'} onClick={() => changeView('list')}>{t('review3.list')}</button>
       </div>
       <label className="flex min-h-11 cursor-pointer items-center gap-3"><input className="h-5 w-5 accent-[var(--color-accent-strong)]" type="checkbox" checked={allSelected} disabled={!selectable.length || Boolean(batch)} onChange={() => setSelected(allSelected ? [] : selectable.map(item => item.id))} />{t('review3.selectPage')}</label>
-      <button type="button" className={button} disabled={!selected.length || Boolean(batch)} onClick={() => setBatch([...selected])}>{t('review3.approveSelected', { count: selected.length })}</button>
+      {/* What can be done to the selection: approve (the table), reject, or move to the bin — the card's decisions, in bulk. */}
+      <div role="group" aria-label={t('bulk4.actions')} className="flex flex-wrap items-center gap-2" data-bulk-actions>
+        <button type="button" className={button} disabled={!selected.length || Boolean(batch)} onClick={() => setBatch([...selected])}>{t('review3.approveSelected', { count: selected.length })}</button>
+        <button type="button" disabled={!selected.length || Boolean(batch) || Boolean(bulk)} data-bulk="reject"
+          onClick={() => { setOutcome(null); setBulkState({ busy: false, error: null }); setBulk({ kind: 'reject', ids: [...selected] }); }}
+          className={`${bulkButton} text-[#9f1239]`}>
+          <X size={16} strokeWidth={2.5} aria-hidden />{t('bulk4.reject', { count: selected.length })}
+        </button>
+        <button type="button" disabled={!selected.length || Boolean(batch) || Boolean(bulk)} data-bulk="bin"
+          onClick={() => { setOutcome(null); setBulkState({ busy: false, error: null }); setBulk({ kind: 'bin', ids: [...selected] }); }}
+          className={`${bulkButton} text-[#1b2a4a]`}>
+          <RecycleBinIcon size={16} />{t('bulk4.bin', { count: selected.length })}
+        </button>
+      </div>
     </div>
+    {/* Pagination above the cards too (PR #55): the same state as the bar below, its own label. */}
+    {pager('top')}
     <p ref={outcomeRef} tabIndex={-1} role="status" className={outcome ? 'rounded-lg border-s-[3px] border-positive bg-paper-2 px-4 py-2.5 font-medium' : 'sr-only'}>{outcome}</p>
+    {bulk && <BulkDecisionDialog kind={bulk.kind} titles={bulk.ids.map(id => items.find(item => item.id === id)?.title ?? id)}
+      busy={bulkState.busy} error={bulkState.error} onConfirm={reason => void confirmBulk(reason)}
+      onClose={() => { if (!bulkState.busy) { setBulk(null); setBulkState({ busy: false, error: null }); } }} />}
     {asking && <DecisionDialog kind={asking.kind} itemTitle={asking.item.title} busy={asked.busy} error={asked.error}
       onConfirm={() => void confirmAsked()} onClose={() => { setAsking(null); setAsked({ busy: false, error: null }); }} />}
     {approving && <ApproveDialog itemId={approving.id} itemTitle={approving.title} onClose={() => setApproving(null)}
@@ -241,11 +314,7 @@ export function ReviewQueue({ items, duplicateFiles = {} }: { items: QueueItem[]
       {view === 'list' ? <>{body}{rail}</> : <div className="flex min-w-0 flex-1 items-stretch gap-2.5 p-3">{body}{rail}</div>}
     </li>;
     })}</ul>
-    {pageCount > 1 && <nav aria-label={t('review3.pages')} className="flex flex-wrap items-center gap-3">
-      <button type="button" className={button} disabled={currentPage === 0 || Boolean(batch)} onClick={() => { setPage(currentPage - 1); setSelected([]); }}>{t('review3.previous')}</button>
-      <span>{t('review3.page', { page: currentPage + 1, count: pageCount })}</span>
-      <button type="button" className={button} disabled={currentPage + 1 >= pageCount || Boolean(batch)} onClick={() => { setPage(currentPage + 1); setSelected([]); }}>{t('review3.next')}</button>
-    </nav>}
+    {pager('bottom')}
   </section>;
 }
 

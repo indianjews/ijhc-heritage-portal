@@ -206,7 +206,12 @@ src/components/               presentational components; data arrives as props
                               new features are mounted as small components:
                               review-draft-*, review-candidates, review-read-only,
                               review-server-actions (duplicates, re-read), collector-credit-editor
-  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table; each card: the picture leads (shrink-0,
+  review-queue.tsx, review-bulk-table.tsx   list view and bulk approval table; the selection bar holds Approve
+                              selected (the table), Reject selected and Move selected to the recycle bin (PR #55,
+                              bulk-decision-dialog.tsx → POST /api/items/bulk-decide; succeeded cards leave, the
+                              selection clears, exact counts and each failure announced in the status line); one
+                              pager rendered twice, above and below the cards, on the same page state (labels
+                              "Pagination (top)" / "(bottom)"); each card: the picture leads (shrink-0,
                               4:3; list 112 px on phones, 240/288/320/360 px at sm/md/lg/xl in its own grid track;
                               since PR #52 list cards span the whole row (w-full, no max-w cap); grid full width), a
                               compact middle (SummaryFrame and SourceFrame — side by side from lg in the list,
@@ -220,6 +225,9 @@ src/components/               presentational components; data arrives as props
   relevance-indicator.tsx     RelevanceStrip (on /review cards: score · band with icon, community, reason in the
                               reader's language; nothing without a score) and RelevanceAssessment (/review/[id],
                               advisory card). Band colours ≥ 7.9:1; the Hebrew reason when `review6.reasonLang` is he
+  bulk-decision-dialog.tsx    "Reject N items?" / "Move N items to the recycle bin?" (PR #55): the count and the first
+                              8 titles, an optional shared reason for the bin only (Reject takes none, as on the
+                              card), Cancel focused, Escape closes, a failed request stays as role=alert
   approve-dialog.tsx          the card's Approve (PR #52): GET /api/items/bulk-review?id= → the server's `aiPreview`
                               (what "with AI" would fill: empty fields only, known tags only); "Approve with AI
                               suggestions" / "Approve without AI suggestions" (or one "Approve item" when there is
@@ -491,6 +499,7 @@ Roles (owners of items — 0052 — whatever their role, read their own items an
 | `POST /api/items` | creates an item: forces `pending`, stores checksums, flags duplicates, records contributor tag proposals, sets `uploaded_by` for **any signed-in account** (since 24.12.2026; expert-only: vocabulary writes and the archive-wide duplicate skip). Own-duplicate backstop: when every stored file is already one of the caller's own live records and `allowOwnDuplicates` is not set, `createItem` throws `OwnDuplicateRefused`, removes the uploaded copies and the route answers `409 own_duplicate` with own matches only | public, Zod |
 | `POST /api/items/[id]/reject` | reject from a /review queue card after the confirmation dialog: reads the stored record (`getItemDetail`) and passes it unchanged to `reviewItem` with status `rejected` (`rejectStoredRecord` in `src/lib/items/review-handler.ts`); the body is ignored; 401/403 as the review route, 409 on a refused transition | approved expert (`getCurrentVolunteer` + `reviewGuard` + RLS) |
 | `POST /api/items/[id]/review` / `POST /api/items/bulk-review` | the decision (same handler, `reviewRecord`); publishing needs a category. `GET /api/items/bulk-review` also answers each row's `aiPreview` (PR #52: what the fill would write, `aiPreviewFor`, null when nothing; never takes the answer down). Bulk takes `adoptAiCategory` / `adoptAiOtherFields` (default false): the route re-reads each record and fills only **empty** fields (null or whitespace; tags only when none chosen) from its primary reading when it `succeeded`, is not `mock` and not `off_topic` (`src/lib/items/bulk-ai-fill.ts`): category; then description, community, language, period, origin, tags already in the vocabulary (never new terms), and the AI's catalogue rows. What was filled is recorded as `item_events.changes.ai_filled`. The screen asks for an explicit confirmation checkbox, then offers two equal buttons (fill / don't fill other fields); `GET` gives each row's usable `suggestedCategory` | expert; accepted records need the 0036 rule |
+| `POST /api/items/bulk-decide` | PR #55: `{ action: 'reject' \| 'bin', ids (1–50, unique), reason? (bin only, ≤ 300) }` → per record exactly the single decisions: `rejectStoredRecord` (the stored record, status rejected, `review_item` transitions and events) or `binStoredRecord` (`deleted_at`/`deleted_by`/`deleted_reason`), each with `reviewGuard`; one failure never stops the rest; answers `results[]` with each id's ok/status/error, and the counts | expert (route + RLS; 401 signed out, 400 malformed) |
 | `PUT/DELETE /api/items/[id]/draft` | review drafts | expert, own |
 | `/api/items/[id]/duplicates` | not-a-duplicate / merge into older | expert (+0036 rule for published) |
 | `/api/items/[id]/reread`, `/api/cron/reread` | retry a failed reading (cron daily 01:15 UTC, ≤ `AI_RETRY_DAILY`, 3 tries max) | expert / cron secret |
