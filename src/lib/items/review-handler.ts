@@ -265,12 +265,31 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
       // No body is the ordinary case.
     }
 
-    const removed = await binItem(id, volunteer.id, reason);
+    return await binStoredRecord(id, reason, volunteer.id);
+  } catch (error) {
+    return unexpected(error, '/api/items/[id]/review');
+  }
+}
+
+/**
+ * Move one record to the bin: the single DELETE above and the bulk action on
+ * /review (POST /api/items/bulk-decide) both end here, so the gates are the
+ * same — an approved expert, `reviewGuard`, RLS on the update — and the bin
+ * records who and why (`deleted_by`, `deleted_reason`) the same way.
+ */
+export async function binStoredRecord(id: string, reason: string | null, actorId?: string) {
+  try {
+    const volunteerId = actorId ?? (await getCurrentVolunteer())?.id;
+    if (!volunteerId) return fail(401, 'unauthenticated', 'Sign in to delete records.');
+    if (!actorId) {
+      const denied = await reviewGuard(id);
+      if (denied) return denied;
+    }
+    const removed = await binItem(id, volunteerId, reason?.slice(0, 300) ?? null);
     if (!removed) return fail(404, 'not_found', 'That record no longer exists.');
 
     revalidatePath('/review');
     revalidatePath('/portal');
-
     return ok({ id });
   } catch (error) {
     return unexpected(error, '/api/items/[id]/review');

@@ -4,15 +4,13 @@ Short on purpose: at most the **last 5 PRs**. Older ones are compressed into
 `docs/CHANGELOG_COMPACT.md`. Static facts are in `docs/ARCHITECTURE.md`.
 Maintenance rules: `CLAUDE.md` → "Session Memory & Handoff Protocol".
 
-Updated: 30.12.2026 (PR #56)
+Updated: 30.12.2026 (PR #56, after #55 merged)
 
 ## Current status
 
-- **`master`:** PRs #18–#54 are merged. PR #55 (`features/review-bulk-reject-pagination`) is open; it rotates #50
-  out of this file and folds the changelog. The next PR (`features/ocr-translation`: the text in an item on
-  `/portal/[id]` and reviewer translations without a button; migration 0059) is PR #56, branched before #55
-  merged. **When #55 merges:** merge master into it, keep #55's rotation, and rotate the oldest remaining
-  entry so this file lists five.
+- **`master`:** PRs #18–#55 are merged. The next PR (`features/ocr-translation`: the text in an item on
+  `/portal/[id]` and reviewer translations without a button; migration 0059) is open as PR #56, with master
+  (#55) merged in.
 - **`0059` (PR #56) needs applying** (Supabase SQL editor; undo in `docs/RUNBOOK.md`). Safe either side of the
   deploy: without it readings save without translations and item text is not saved (the decision still is).
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
@@ -67,8 +65,21 @@ Updated: 30.12.2026 (PR #56)
     own (`translateItemText`).
   - `/portal/[id]`: `ItemTextSection`, `<h2>` "Text in this item", the visitor's language first, the original in
     `<details>` with `lang`/`dir="auto"`; nothing without item text.
-
-- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)** *(open)*
+- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too**
+  - The selection bar holds Approve selected (the table, unchanged), **Reject selected** and **Move selected to
+    the recycle bin**, in a named group, as PR #52's calm white buttons (#6f8bbf edge, crimson / indigo text).
+    Each opens `bulk-decision-dialog.tsx` (an alertdialog: count, first 8 titles, Cancel focused, Escape closes,
+    focus back); the bin takes one optional reason for all, Reject none (as on the card).
+  - `POST /api/items/bulk-decide` runs the single decisions per record — `rejectStoredRecord`, and the bin route's
+    core now shared as `binStoredRecord` — with every gate (`getCurrentVolunteer`, `reviewGuard`, RLS) and the same
+    records (`review_item` events; `deleted_by`/`deleted_reason`). One failure never stops the rest; the screen
+    removes what succeeded, clears the selection and announces "Rejected 2 of 3. 1 could not be processed: <title> —
+    <reason>" in the status line.
+  - One pager rendered twice: above the cards and below, on the same page state (still React state, not a URL
+    parameter, as before); `<nav>` labels "Pagination (top)" / "(bottom)" ("דפדוף בעמודים (למעלה/למטה)"); a filter
+    change resets both to page one. Measured: ≥ 44 px targets, no horizontal overflow at 1280 and 390 px, he and en.
+  - Selection still skips cards whose contributor asked for deletion (they are opened one by one).
+- **PR #54 — Run the relevance backfill from GitHub Actions (manual only)**
   - `.github/workflows/backfill-relevance.yml`: `workflow_dispatch` only; inputs `dry_run` (default true), `status`
     (pending/all), `limit` (default 5; empty = all), `delay_ms` (default 1200). Inputs and secrets reach the shell
     only through `env:` and are validated first (limit empty or 1–999999, delay 0–60000); secrets checked with a
@@ -99,33 +110,6 @@ Updated: 30.12.2026 (PR #56)
     stands); none to add → one "Approve item". A record with no category gets a picker in the dialog ("with AI"
     may use the reading's). Same POST, same checks; the deletion-request rule unchanged. No AI title exists to
     suggest (`ai_analyses` has none). `/review/[id]` unchanged: it already adopts per field.
-- **PR #51 — Advanced Upload workbench: keyboard folders, enlarged previews, "None (AI will decide)", free bilingual tags**
-  - Pane 1: no Move up/down (order means nothing; the engine's `reorder` op stays). Arrow keys on a row (never in
-    a field): ↓ next, ↑ previous but not out of a folder from its first item, toward the folder (→ rtl / ← ltr)
-    closes it and returns to it, away on a folder opens it and goes to its first item; each move selects and
-    scrolls into view. From `lg` each pane is a sticky, viewport-high box that scrolls on its own.
-  - Pane 2: "Enlarge / הגדלת התצוגה" in the frame's corner and double-click (one click still plays a video) open
-    a wide `Modal` (~90%) for images, videos, PDFs and audio; Escape closes; focus returns; the trap reaches players.
-  - Pane 3: the inherit option reads "Inherit from parent / <the parent's category>" and names its folder; "None (AI
-    will decide) / ללא (ה-AI יחליט)" is its own value (`AI_DECIDES`, stored in the existing text column, stops an
-    inherited category, publishes none). Tags: any text, as a combobox with similar existing terms in Hebrew and
-    English as you type (`lib/vocabulary/similar.ts`: exact/prefix/typo over all names and translations + curated
-    bilingual concept groups; in the browser, no model call). Saves keep new tags as typed; on publish an expert's
-    new tags join the vocabulary (`ensureKeywords`, as on `/review`), a permitted uploader's become their own words
-    + suggestions for experts (no new permission).
-- **PR #50 — Collection Upload tidied; staging drafts split by role ("Draft uploads" / My Space)**
-  - `/archive-upload`: no intro under the h1; ONE "Add files" window (experts: two pressed buttons —
-    this device / a Google Drive link — both panels mounted, `#drive-import` opens Drive); the year and
-    "Date unknown" on one row; the compact attribution beside the consent (2 columns from md); the
-    filename-grouping rules moved out of the intro and the panels into a closed `<details>` at the bottom.
-    The grouping itself is untouched.
-  - Drafts split by role (owner's decision, `docs/decisions-own-drafts.md`; **0058**): staff see every draft
-    on `/archive-upload/drafts` ("Draft uploads / העלאות טיוטה", archive menu); anyone who may use
-    Collection Upload sees their own in My Space (`#my-drafts`). A pending account inside its window may
-    now organise ITS OWN drafts (local files only; no attribution; no Drive), and publish them into
-    `/review` as pending. Anyone else's draft is 404 on every route and in the workbench page; the staff
-    page redirects them to My Space. RLS (owner policies, no grants), routes (`stagingActor`, `mayUseDraft`,
-    `draftCreator` before service-role work) and pages agree. Tested on scratch Postgres 16.
 ## Known gaps / open items
 
 - **PR #56 gaps:**
