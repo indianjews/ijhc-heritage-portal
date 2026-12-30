@@ -9,7 +9,7 @@ Updated: 30.12.2026 (PR #55)
 ## Current status
 
 - **`master`:** PRs #18–#54 are merged. The next PR (`features/review-bulk-reject-pagination`: bulk Reject and
-  bulk recycle bin on /review, pagination above the cards too; no migration) is not opened yet.
+  bulk recycle bin on /review, pagination above the cards too; no migration) is open as PR #55.
 - **After 0057 is applied:** run the relevance backfill once — from GitHub Actions ("Backfill AI relevance
   (manual)": the dry-run default, then `limit` 5, then empty) after adding its three repository secrets, or
   locally with `scripts/backfill-relevance.ts` (`docs/RUNBOOK.md`).
@@ -46,7 +46,7 @@ Updated: 30.12.2026 (PR #55)
 
 ## Last 5 PRs
 
-- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too** *(not opened yet)*
+- **PR #55 — /review: bulk Reject and bulk recycle bin; pagination above the cards too** *(open)*
   - The selection bar holds Approve selected (the table, unchanged), **Reject selected** and **Move selected to
     the recycle bin**, in a named group, as PR #52's calm white buttons (#6f8bbf edge, crimson / indigo text).
     Each opens `bulk-decision-dialog.tsx` (an alertdialog: count, first 8 titles, Cancel focused, Escape closes,
